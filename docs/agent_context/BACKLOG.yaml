@@ -229,6 +229,16 @@ milestones:
         labels: [device, schedule, p1]
         notes:
           - "The owner's step: 100% until 16:10, then 40%. Brightness is fixed when the sink starts today (tools/board_frame_sink.py --brightness)."
+      - id: M5-009
+        title: "One app per board: a newer app takes the board, and the one it replaces exits instead of fighting back"
+        labels: [app, device, p1]
+        notes:
+          - "The user, 2026-11-29: 'per-board handling such that two procs can't compete for space; elder dies to the younger.' The same rule as the sink lock (#138): the newest launch wins, since a newer launch means the older one is stale."
+          - "Why: the sink lock settles two receivers on the Pi, but not two apps. The displaced app's SinkProcess starts a new receiver 5 s after its own drops (frame_stream.py RESPAWN_AFTER), and that receiver displaces the newer app's. So two apps would trade the panel every few seconds. Both would also spend the same provider quotas (BALLDONTLIE's 60 a minute, the NFLMeta plan), and write the same run log and quota store."
+          - "The board tells the app. A receiver displaced by a newer one is stopped with a signal of its own, so it can tell that from an ordinary stop. It replies DISPLACED before it blanks, and exits with a distinct status, which survives SSH; today every receiver exits 0 (board_frame_sink.py os._exit). The app takes either as final: no respawn, a log line, then its normal clean shutdown (writers closed, quota saved, the expiry sweep). Any other drop keeps today's respawn."
+          - "The launching host holds a lock too. Before it polls anything, an app takes a per-board lock, keyed by the board's identity (its sink target, or a --board-id), and writes its pid. It stops the app holding the lock: SIGINT for the clean shutdown, then SIGTERM after a grace. As the sink lock does, it checks /proc that the holder is an omni.app before signalling, never signals anything else, and a newer waiter wins over an older one."
+          - "The board's signal covers two apps on different machines, and later the native app (A1b) against a dev-machine app. The host lock stops the older app before it spends any quota. On the Pi, the native service's unit also refuses a second copy."
+          - "Builds on the safety batch's sink-lock fix (one /run/lock path that fails closed). Tests: a fake receiver that replies DISPLACED ends the app with no respawn; an ordinary drop still respawns; two takeovers settle on the newest; a holder that isn't an app is never signalled."
 
       - id: M5-002
         title: "Safe systemd updater with rollback"
