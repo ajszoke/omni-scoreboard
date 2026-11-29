@@ -482,7 +482,7 @@ def test_a_run_takes_the_stacks_panel_from_the_line_score_on_one_line_but_never_
     drawn = [(op.text, op.y, op.color) for op in _ops(_live(run=run), STACK).texts() if op.y > 50]
     assert drawn == [("MIN 9-0", 55, WHITE), ("OBS", 55, SECONDARY)]  # one line, centered between the panel's two
     timeout = CaptionPanel(caption=TimeoutTaken(side=HomeAway.AWAY, left=3))
-    assert _bottom(_live(run=run, bottom=timeout)) == ["TIMEOUT POR", "3 LEFT"]
+    assert _bottom(_live(run=run, bottom=timeout)) == ["POR: TIMEOUT", "3 LEFT"]
 
 
 def test_a_finals_best_player_line_takes_as_many_numbers_as_fit() -> None:

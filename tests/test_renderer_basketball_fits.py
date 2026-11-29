@@ -18,7 +18,20 @@ from omni.core.clock import MonotonicTime
 from omni.core.enum import HomeAway, PanelProfile
 from omni.domain.baseball import WinLossRecord
 from omni.domain.basketball import BySide
-from omni.events.basketball import BasketballCaption, FreeThrow, TechnicalFoul
+from omni.domain.basketball import CallChange, PlayerCallChange
+from omni.events.basketball import (
+    BasketballCaption,
+    CallReversed,
+    CaptionLines,
+    ChallengeWon,
+    FieldGoalMade,
+    FreeThrow,
+    FreeThrows,
+    PersonalFoul,
+    ShotValue,
+    TechnicalFoul,
+    TimeoutTaken,
+)
 from omni.panels.geometry import geometry_for
 from omni.providers.nba_teams import NBA_TEAMS
 from omni.renderers.canvas import DrawOp, RecordingCanvas
@@ -219,13 +232,14 @@ def test_the_widest_code_and_digit() -> None:
     assert _widest("6x10") == _widest("5x7") == _widest("4x6") == ("ATL", "0")
 
 
-# --- the free throw and technical captions in the bottom panel ------------------------------------------------
+# --- the captions in the bottom panel ----------------------------------------------------------------------------
 
 _PANEL_TOP = {QUAD: 40, STACK: 50}  # the divider's row: the caption's lines sit under it
 
 
 def _panel_texts(caption: BasketballCaption, profile: PanelProfile, up: float) -> list[str]:
-    """The text a live card draws under its divider ``up`` seconds into the turn, with ``caption`` in the panel."""
+    """The text a live card draws under its divider ``up`` seconds into the turn, with ``caption`` in the panel since
+    the turn began."""
     payload = live(
         side(58, 4, False, (26, 25, 7)),
         side(68, 5, True, (26, 33, 9)),
@@ -235,12 +249,16 @@ def _panel_texts(caption: BasketballCaption, profile: PanelProfile, up: float) -
         bottom=CaptionPanel(caption=caption),
     )
     width, height = geometry_for(profile).size
-    canvas = RecordingCanvas(width, height)
+    card = game_card(payload, away="ATL")  # the widest code
     lanes = LaneClock()
-    lanes.frame("card", MonotonicTime(0.0)).commit()
+    first = lanes.frame("card", MonotonicTime(0.0))
+    context = RenderContext(profile=profile, now=T, marquee=Marquee(clock=first))
+    LiveBasketballRenderer().render(card, context, RecordingCanvas(width, height))
+    first.commit()
+    canvas = RecordingCanvas(width, height)
     context = RenderContext(profile=profile, now=T, marquee=Marquee(clock=lanes.frame("card", MonotonicTime(up))))
-    LiveBasketballRenderer().render(game_card(payload, away="ATL"), context, canvas)  # the widest code
-    return [op.text for op in canvas.texts() if op.y > _PANEL_TOP[profile] and not op.text[0].isdigit()]
+    LiveBasketballRenderer().render(card, context, canvas)
+    return [op.text for op in canvas.texts() if op.y > _PANEL_TOP[profile]]
 
 
 # The widest each new caption reads with an eight-character name (the common short form) and two-digit game lines.
@@ -266,3 +284,32 @@ def test_the_stacks_narrow_words_fit_its_16_character_lanes_whole_at_both_halves
     for up, lines in ((1.0, words.narrow[0]), (7.0, words.narrow[1])):
         assert _panel_texts(caption, STACK, up) == [lines.headline, lines.detail]
         assert all(text_width(line, "4x6") <= 64 for line in (lines.headline, lines.detail))
+
+
+# The widest each caption's headline reads: the widest code, the longest words and two-digit counts.
+_HEADLINES = (
+    FieldGoalMade(side=A, shooter=_EDWARDS, value=ShotValue.THREE, assister="J.Holiday"),
+    FreeThrows(side=A, shooter=_EDWARDS, made=2, attempted=2, game_made=18, game_attempted=19),
+    FreeThrows(side=A, shooter=_EDWARDS, made=1, attempted=1, game_made=18, game_attempted=19),
+    FreeThrows(side=A, shooter=_EDWARDS, made=2, attempted=3, game_made=18, game_attempted=19),
+    FreeThrows(side=A, shooter=_EDWARDS, made=0, attempted=2, game_made=17, game_attempted=19),
+    FreeThrows(side=A, shooter=_EDWARDS, made=0, attempted=1, game_made=17, game_attempted=19),
+    FreeThrow(side=A, shooter=_EDWARDS, place=3, made=False, game_made=18, game_attempted=19),
+    PersonalFoul(side=A, player=_EDWARDS, count=6),
+    TechnicalFoul(side=A, shooter=_EDWARDS, made=False, game_made=8, game_attempted=9),
+    TimeoutTaken(side=A, left=6),
+    ChallengeWon(side=A, change=PlayerCallChange(change=CallChange.FOUL_TO_BLOCK, player=_EDWARDS)),
+    CallReversed(change=PlayerCallChange(change=CallChange.OFFENSIVE_FOUL_OFF, player=_EDWARDS)),
+)
+
+
+@pytest.mark.parametrize("caption", _HEADLINES, ids=lambda caption: repr(caption.words(BySide("ATL", "MIN")).headline))
+def test_every_headline_fits_the_quads_lane_and_the_stacks_whole_at_both_halves(caption: BasketballCaption) -> None:
+    words = caption.words(BySide("ATL", "MIN"))
+    assert text_width(words.headline, "6x10") <= 128
+    assert _panel_texts(caption, QUAD, 1.0)[0] == words.headline  # drawn whole: one that overflowed would be clipped
+    full = CaptionLines(words.headline, words.detail)
+    halves = words.narrow if words.narrow is not None else (full, full)
+    for up, lines in zip((1.0, 7.0), halves):
+        assert text_width(lines.headline, "4x6") <= 64
+        assert _panel_texts(caption, STACK, up)[0] == lines.headline
