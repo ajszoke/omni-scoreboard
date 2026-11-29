@@ -69,6 +69,16 @@ its expiry. These are applied at ingress, at the rendering egress, in diagnostic
 
 ## Setup and claim: QR-first, assigned at handoff, authorized browsers (2026-11-29)
 
+> **The owner's pivot, later on 2026-11-29:**
+> - **A RESET button.** Every board ships with a hard RESET button. Holding it for 10 s factory-resets the board, with
+>   the settings restored on request, searches for updates, and does basic self-recovery.
+> - **No paper.** No printed setup card if it can be avoided: scan a QR, a quick walkthrough, and the board comes to
+>   life.
+> - **The Danger Zone.** The lighter tier covers everything outside it (see "Authorized devices").
+>
+> The button's behavior and the paper-free Wi-Fi handoff are out for a second review follow-up. Until it returns, the
+> card, the recovery secret and the 45-second cold-boot window below are **superseded and not to be built**.
+
 **Bench and handoff:**
 - **Registered at the bench:** each board gets a random board ID, a printed label, a per-installation public key and a
   generation. It's preassigned to the recipient's invite-only account (its immutable Cognito `sub`).
@@ -93,8 +103,21 @@ its expiry. These are applied at ingress, at the rendering egress, in diagnostic
 **Authorized devices:**
 - **What one is:** an approved **browser profile** (an opaque `__Host-` grant cookie) plus a user-verified **passkey**.
   A web app can't see a MAC address, and phones rotate theirs.
-- **Settings and management** (link or remove a board, restart, update, reset, transfer, browser approval) each need a
-  fresh passkey assertion, bound to that exact action and payload.
+- **An approved browser alone** (no passkey prompt) may change anything observable (owner's decision, 2026-11-29):
+  - favorites, leagues and ranking;
+  - mutes and weights;
+  - per-league delays;
+  - brightness and its schedule, and sleep;
+  - scroll speed, period style and other display options.
+- **The Danger Zone** needs a fresh passkey assertion, bound to that exact action and payload. It's shown as a
+  red-bordered section, as on GitHub. It covers:
+  - Wi-Fi and networking;
+  - admin actions that touch the hardware: restart, reboot, update, rollback, factory reset, panel topology;
+  - linking, removing or transferring a board;
+  - adding or revoking browsers and passkeys;
+  - account and identity, and data export or deletion.
+
+  The final list comes with the second follow-up.
 - **Viewing** needs only the signed-in account.
 - **Owners add and remove browsers themselves.** A new browser is approved from an already-approved one.
 - **When every browser is lost:** a fresh email code, then an **8-character code shown on a linked board** (valid
