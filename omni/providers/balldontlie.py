@@ -335,7 +335,13 @@ class SlateGame:
     def result(self) -> GameResult | None:
         """The final as it counts toward the clubs' records; None until it's final, and for a game that doesn't count:
         the postseason, and the NBA Cup's championship."""
-        winner = self.read.state.winner if self.read is not None else None
+        return self.result_of(self.read.state) if self.read is not None else None
+
+    def result_of(self, state: BasketballGameState) -> GameResult | None:
+        """``state``, a read of this game, as it counts toward the clubs' records: None unless it's a final, and for a
+        game that doesn't count. A board that holds its finals through a delay counts the one it has shown, which
+        may be older than this row's own."""
+        winner = state.winner
         if winner is None or self.game.stage is not SeasonStage.REGULAR or self.cup is CupStage.CHAMPIONSHIP:
             return None
         return GameResult(game=self.game.id, away=self.game.away, home=self.game.home, winner=winner)

@@ -883,6 +883,21 @@ def test_a_host_that_sleeps_takes_no_step_while_the_world_runs_on_and_wakes_with
     assert timedelta(0) <= SHORT + timedelta(minutes=55) - awake[-1].world < timedelta(seconds=5)  # a health tick
 
 
+def test_an_nfl_final_held_when_the_host_sleeps_is_read_again_and_airs_its_full_delay_after_that_read() -> None:
+    """DAL@PHI goes final at 12:02 (read at 120 s on the running clock, held to 165 s), and the host sleeps from
+    12:02:20 for ten minutes: on waking, its game is read again at its next read (150 s), and its final airs 45 s after
+    that, still ended at 12:02."""
+    game = _Football("401", "DAL", "PHI", SHORT).listed(SHORT).live(SHORT, _kickoff())
+    game.final(SHORT + timedelta(minutes=2), 17, 13)
+    sleep = Wake(at=SHORT + timedelta(minutes=2, seconds=20), slept=timedelta(minutes=10))
+    run = run_mixed(
+        _short(_playing(), nfl=tuple(game.frames), end=timedelta(minutes=16), faults=(sleep,)), profile=QUAD
+    )
+    assert _asked(run, NFL_SHARED, PollSource.GAME_FEED) == [0.0, 30.0, 60.0, 90.0, 120.0, 150.0]
+    finals = [line for line in run.decisions if line.split()[1] == "final" and "nfl:" in line]
+    assert finals == ["   195.0  final   nfl:nflmeta:401:final  (ended 12:02:00, first seen final)"]
+
+
 def _naive_start() -> MixedTimeline:
     return MixedTimeline(zone=ZONE, start=SHORT.replace(tzinfo=None), end=SHORT, mlb=tuple(_playing().frames))
 

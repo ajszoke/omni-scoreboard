@@ -33,7 +33,8 @@ the game for its phase:
   answer with a different result is a new observation, held through the delay from its own receipt, and then
   corrects the card in place, within the card's own window; a final whose window is over stays gone. While the
   schedule calls a game final and its feed doesn't yet, the live card carries on, and goes stale `confirm_within`
-  after the schedule first said so.
+  after the schedule first said so. A host's gap drops a final not yet shown, which then reveals only from an
+  answer after it (`interrupted`).
   - **The drain.** The feed is read for a while after the final, for late plays and fixes. A play it brings that
     decided the game (`InterruptClass.DECISIVE_LATE_WINNER`, read against the last live state) updates the revealed
     final once, as its caption and the play that decided it; one that can't (the final's window is over, or it
@@ -279,6 +280,7 @@ class _Live:
     awaiting: AwaitingSuccessor[_ReleasedPlay] = field(default_factory=AwaitingSuccessor)  # the state after?
     released: dict[str, int] = field(default_factory=dict)  # each play's newest revision released, by its moment
     cards: dict[str, _PlayCard] = field(default_factory=dict)  # each offered play's own card, by its moment
+    ended: datetime | None = None  # when its final was first answered, for one a host's gap left unshown
 
 
 @dataclass(slots=True)
@@ -474,7 +476,7 @@ class LiveFootballPipeline:
         if state is None:
             return  # before kickoff: nothing to show
         if snapshot.phase is NflPhase.POST:
-            self._confirm_final(game, state, arrival, at)
+            self._confirm_final(game, live, state, arrival, at)
         elif game.id not in self._finals:
             # A final's plays are read against the last live state; the next answer's read the market from its arrival.
             live.last, live.last_arrived = state, reading.arrived
@@ -643,15 +645,19 @@ class LiveFootballPipeline:
 
     # --- the final --------------------------------------------------------------------------------------------
 
-    def _confirm_final(self, game: TeamGame, state: FootballGameState, arrival: Arrival, at: ClockReading) -> None:
-        """An answer that says the game is over: the first starts its reveal, and each is held through the delay."""
+    def _confirm_final(
+        self, game: TeamGame, live: _Live, state: FootballGameState, arrival: Arrival, at: ClockReading
+    ) -> None:
+        """An answer that says the game is over: the first starts its reveal, and each is held through the delay. The
+        game ended when it was first answered final, before a host's gap or after."""
         final = self._finals.get(game.id)
         if final is not None:
             final.answers.push(state, arrival, at)
             return
         answers: DelayedFeed[FootballGameState] = DelayedFeed(self._guard)
         answers.push(state, arrival, at)
-        self._finals[game.id] = _Final(answers, seen=arrival.received.utc, reveal=self._guard.pin(arrival, at))
+        seen = live.ended if live.ended is not None else arrival.received.utc
+        self._finals[game.id] = _Final(answers, seen=seen, reveal=self._guard.pin(arrival, at))
         # The feed agrees with the schedule now, and the live card is held for the reveal.
         self._unconfirmed.pop(game.id, None)
         self._stale.pop(game.id, None)
@@ -1011,15 +1017,35 @@ class LiveFootballPipeline:
     # --- a host's interruption ---------------------------------------------------------------------------------
 
     def interrupted(self, interruption: Interruption) -> None:
-        """The host slept or stalled (`BOARD_POLICY.md` §6, "Wake or output loss"): what the pipeline held from before
-        the gap is history. Each live game's states, plays and break evidence still in the delay go, with its caption
-        and the offers waiting; its next answer's plays are set aside, as a first answer's are, so a batch the gap
-        held back can't caption or promote; and the field its card shows, released before the gap, is drawn stale
-        from the gap's end (coming down `stale_for` later) until a state answered after it clears the delay. A final
-        stands. Its meter's reading goes too. (An output loss is the display's: the loop tells the pipelines only of a
-        host's gap.)"""
+        """The host slept or stalled (`BOARD_POLICY.md` §6, "Wake or output loss": a complete fresh reading is
+        required): what the pipeline held from before the gap is history. Each live game's states, plays and break
+        evidence still in the delay go, with its caption and the offers waiting; its next answer's plays are set
+        aside, as a first answer's are, so a batch the gap held back can't caption or promote; and the field its card
+        shows, released before the gap, is drawn stale from the gap's end (coming down `stale_for` later) until a
+        state answered after it clears the delay. Its meter's reading goes too. (An output loss is the display's: the
+        loop tells the pipelines only of a host's gap.)
+
+        A final not yet shown goes too: its game is live again, and its final reveals only from a final answer after
+        the gap, the full delay later (still ordered by when its game was first answered final). A final already
+        shown stands; a later final answer, or a play the drain brought, still in the delay goes, and so do the plays
+        in its next answer, as a live game's do. The feeds are asked to read each game whose final answer went
+        (`NflFeeds.read_again`)."""
         self._guard.distrust(interruption.after)  # what a wake admits waits its full delay until the clock settles
         self._woke = interruption.after.monotonic
+        again: list[LeagueScopedId] = []
+        for game_id, final in list(self._finals.items()):
+            if final.key is None:
+                del self._finals[game_id]
+                self._live[game_id].ended = final.seen  # its game is still carded live, until its final shows
+                again.append(game_id)
+                continue
+            if final.answers.pending():
+                again.append(game_id)
+            final.answers = DelayedFeed(self._guard)
+            drained = final.live
+            assert drained is not None  # a revealed final keeps its game's plays
+            drained.plays, drained.awaiting = DelayedEventStream(self._guard), AwaitingSuccessor()
+            drained.primed = False  # its next answer's plays are history, as a live game's are
         for game_id, live in self._live.items():
             self._forget_plays(live)  # a play's own card from before the gap is history, as its offer is
             live.states, live.plays = DelayedFeed(self._guard), DelayedEventStream(self._guard)
@@ -1030,6 +1056,7 @@ class LiveFootballPipeline:
         self._offers = StandingOffers()
         with self._lock:
             self._presented.clear()  # a confirmation from before the gap starts nothing after it
+        self._feeds.read_again(again)
 
     def _woken_field(self, game_id: LeagueScopedId, live: _Live) -> bool:
         """Whether a game's card still shows the field it showed when the host's gap ended."""

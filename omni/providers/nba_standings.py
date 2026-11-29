@@ -16,6 +16,10 @@ game, which the NBA doesn't count toward the records (the Cup's other games coun
 final as it happens, without another read. A game is counted once however often it's folded. A full read replaces
 everything it has, and a final folded since that the read doesn't have yet (it went final while the read was being
 made) stays counted. So at a final, the clubs' records already include it.
+
+**Corrections:** `revise` counts a final as it now stands, in place of whatever was counted for its game, so a
+corrected winner moves each club's record once, however often it's revised; `withdraw` stops counting a game (one a
+board holds back until it has shown its final).
 """
 
 from __future__ import annotations
@@ -58,8 +62,8 @@ class NbaStandings:
             if club.conference is None or club.division is None:
                 raise ValueError(f"{abbreviation} needs its conference and division to be ranked")
             self._clubs[abbreviation] = club
-        self._read: dict[LeagueScopedId, GameResult] = {}  # the last full read's finals
-        self._folded: dict[LeagueScopedId, GameResult] = {}  # finals folded since that the read didn't have
+        self._read: dict[LeagueScopedId, GameResult] = {}  # the last full read's finals, as revised since
+        self._folded: dict[LeagueScopedId, GameResult] = {}  # finals counted since that the read didn't have
         self._tally = {abbreviation: [0, 0] for abbreviation in self._clubs}  # wins and losses
 
     def replace(self, results: Iterable[GameResult]) -> None:
@@ -77,6 +81,28 @@ class NbaStandings:
             return False
         self._folded[result.game] = self._checked(result)
         self._count(result)
+        return True
+
+    def revise(self, result: GameResult) -> bool:
+        """Count one final as it now stands, in place of whatever was counted for its game; False when it's already
+        counted so."""
+        checked = self._checked(result)
+        counted = self._read if result.game in self._read else self._folded
+        before = counted.get(result.game)
+        if before == checked:
+            return False
+        if before is not None:
+            self._count(before, -1)
+        counted[result.game] = checked
+        self._count(checked)
+        return True
+
+    def withdraw(self, game: LeagueScopedId) -> bool:
+        """Stop counting a game's final, however it was counted; False when none was."""
+        counted = self._read.pop(game, None) or self._folded.pop(game, None)
+        if counted is None:
+            return False
+        self._count(counted, -1)
         return True
 
     def record(self, team: Team) -> WinLossRecord:
@@ -105,10 +131,11 @@ class NbaStandings:
         self._club(result.home)
         return result
 
-    def _count(self, result: GameResult) -> None:
+    def _count(self, result: GameResult, step: int = 1) -> None:
+        """Count a final (``step`` 1) or stop counting it (-1)."""
         won, lost = (result.away, result.home) if result.winner is HomeAway.AWAY else (result.home, result.away)
-        self._tally[won.abbreviation][0] += 1
-        self._tally[lost.abbreviation][1] += 1
+        self._tally[won.abbreviation][0] += step
+        self._tally[lost.abbreviation][1] += step
 
 
 def _standing(abbreviation: str, wins: int, losses: int) -> tuple[Fraction, int, int, str]:

@@ -769,3 +769,30 @@ def test_a_plan_without_nfl_s_reads_or_their_account_doesn_t_build_the_nfl_board
     for wrong in ({"fresh_for": timedelta(0)}, {"recheck_empty": -S}, {"recheck_from": -S}, {"recheck_after": -S}):
         with pytest.raises(ValueError, match="must be positive"):
             NflSchedulePolicy(**wrong)
+
+
+def test_a_settled_final_the_pipeline_held_at_a_host_s_gap_is_read_by_id_within_the_quota_until_answered() -> None:
+    board = _board(_et(SUNDAY, 15))
+    _sunday(board, CAR_ATL, PIT_CIN)
+    _end(board, 101, 102)  # both final when the day is listed: settled, nothing more to read
+    board.run(_et(SUNDAY, 15, 1))
+    assert board.nflmeta.asked(game_id=101) == board.nflmeta.asked(game_id=102) == []
+    gap = Interruption(
+        serial=1, reason=InterruptionReason.PROCESS_STALL, before=board.clock.read(), after=board.clock.read()
+    )
+    board.planned.interrupted(gap, held=board.store.scopes, contests=[each.id for each in board.store.contests])
+    stranger = LeagueScopedId(League.NFL, NFLMETA_SOURCE, "999")  # a game the plan doesn't know
+    board.planned.read_again([_game(board, 101).id, _game(board, 102).id, stranger])
+    board.ledger.pause(NFL, board.clock.monotonic() + 10 * S)  # NFLMeta said to wait
+    board.nflmeta.down = True  # and its first answer fails
+    board.step()
+    assert board.nflmeta.asked(game_id=101) == [] and board.planned.held_back(_scope(SUNDAY)) is not None
+    board.run(_et(SUNDAY, 15, 1, 15))
+    failed = board.nflmeta.asked(game_id=101)
+    assert failed and failed == board.nflmeta.asked(game_id=102)  # each asked once admitted, favorite or not
+    board.nflmeta.down = False
+    board.run(_et(SUNDAY, 15, 10))
+    answered = board.nflmeta.asked(game_id=101)
+    assert len(answered) == len(failed) + 1 and len(board.nflmeta.asked(game_id=102)) == len(failed) + 1
+    board.run(_et(SUNDAY, 15, 20))
+    assert board.nflmeta.asked(game_id=101) == answered  # answered: read no more

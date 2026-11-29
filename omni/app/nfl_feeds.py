@@ -4,16 +4,21 @@ The NFL pipeline consumes this; the planned NFL source (NFLMeta behind the poll 
 provides it. Each answer is taken once, oldest first, so no play the feed delivered between two refreshes is
 lost; the newest answer stays readable for the card's state. Beside them it hands on a game's win probability as it
 stood at a moment, None when nothing is read for it.
+
+After a host's gap the pipeline names the games whose finals it was holding (`read_again`): it shows none of them
+until an answer from after the gap, so the source reads each again, though its final had settled.
 """
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Protocol
 
 from omni.app.pipeline import MeterReading
 from omni.core.clock import ClockReading
+from omni.core.ids import LeagueScopedId
 from omni.domain.contest import TeamGame
 from omni.providers.nflmeta import NflLiveSnapshot
 
@@ -43,6 +48,11 @@ class NflFeeds(Protocol):
 
     def latest(self, game: TeamGame) -> NflReading | None:
         """The newest answer about ``game``, taken or not; None before the first."""
+        ...  # pragma: no cover
+
+    def read_again(self, games: Collection[LeagueScopedId]) -> None:
+        """Read each of ``games`` again, until an answer about it arrives: the pipeline dropped what it held of its
+        final at a host's gap, and needs an answer from after it."""
         ...  # pragma: no cover
 
     def win_probability(self, game: TeamGame, as_of: ClockReading) -> MeterReading | None:

@@ -9,16 +9,21 @@ Beside the reads it hands on what a card shows besides the game itself: the slat
 its phase, its NBA Cup stage), the newest complete read of the season's finals, for the records and ranks, whether
 the players' lines are read at all (only BALLDONTLIE's ALL-STAR tier has them), an upcoming game's favorite line, and a
 game's win probability as it stood when a read arrived, each None when nothing is read for it.
+
+After a host's gap the pipeline names the games whose finals it was holding (`read_again`): it shows none of them
+until a read from after the gap, so the source reads each again, though its slate says it's over.
 """
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Protocol
 
 from omni.app.pipeline import MeterReading
 from omni.core.clock import ClockReading
+from omni.core.ids import LeagueScopedId
 from omni.domain.basketball import FavoriteLine
 from omni.domain.basketball_reads import LinesRead, SlateRead
 from omni.domain.contest import TeamGame
@@ -63,6 +68,11 @@ class NbaFeeds(Protocol):
 
     def latest(self, game: TeamGame) -> NbaReading | None:
         """The newest read of ``game``, taken or not; None before the first."""
+        ...  # pragma: no cover
+
+    def read_again(self, games: Collection[LeagueScopedId]) -> None:
+        """Read each of ``games`` again, until a read of it arrives: the pipeline dropped what it held of its final at
+        a host's gap, and needs a read from after it."""
         ...  # pragma: no cover
 
     def slate_game(self, game: TeamGame) -> SlateGame | None:

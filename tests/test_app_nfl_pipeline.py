@@ -7,6 +7,7 @@ unless it says otherwise. Plays and states are synthetic.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Collection
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -106,6 +107,7 @@ class FakeNflFeeds:
         self.newest: dict[LeagueScopedId, NflReading] = {}
         self.taken: list[LeagueScopedId] = []
         self.market: list[MeterReading] = []
+        self.again: list[LeagueScopedId] = []  # each game the pipeline asked to be read again
 
     def answer(
         self,
@@ -142,6 +144,9 @@ class FakeNflFeeds:
 
     def latest(self, game: TeamGame) -> NflReading | None:
         return self.newest.get(game.id)
+
+    def read_again(self, games: Collection[LeagueScopedId]) -> None:
+        self.again.extend(games)
 
     def win_probability(self, game: TeamGame, as_of: ClockReading) -> MeterReading | None:
         arrived = [reading for reading in self.market if reading.received.monotonic <= as_of.monotonic]

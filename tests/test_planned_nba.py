@@ -608,3 +608,31 @@ def test_without_a_sportsbook_or_a_market_nothing_is_asked() -> None:
     game = board.game(1)
     assert board.nba.line(game) is None and board.nba.win_probability(game, board.clock.read()) is None
     assert PollKey(PollSource.GAME_LINES, game.id) not in board.plan._entries
+
+
+def test_a_final_the_pipeline_held_at_a_host_s_gap_has_its_date_read_again_within_the_quota_until_answered() -> None:
+    late = _final(5, "POR", "SAC", _tip(TUESDAY, 22, 30), day=TUESDAY)
+    board = _board(_et(WEDNESDAY, 0, 30), days={TUESDAY: [late], WEDNESDAY: []})
+
+    def tuesday() -> int:
+        return len([each for each in board.bdl.reads("slate") if each["dates[]"] == [TUESDAY.isoformat()]])
+
+    board.step()
+    board.run(60 * S)
+    assert tuesday() == 1  # found, and over: not read again
+    gap = Interruption(
+        serial=1, reason=InterruptionReason.PROCESS_STALL, before=board.clock.read(), after=board.clock.read()
+    )
+    board.nba.interrupted(gap, held=(), contests=())
+    board.nba.read_again([_id(5), _id(9)])  # game 9: one the plan doesn't know
+    board.ledger.pause(BDL, board.clock.monotonic() + 10 * S)  # BALLDONTLIE said to wait
+    board.step()
+    assert tuesday() == 1 and board.nba.held_back(_scope(TUESDAY)) is not None  # asked only once admitted
+    board.bdl.days[TUESDAY.isoformat()] = [{**late, "status_state": "unknown"}]  # its row can't be read
+    board.run(10 * S)
+    assert tuesday() == 2
+    board.bdl.days[TUESDAY.isoformat()] = [late]
+    board.run(60 * S)
+    assert tuesday() == 3  # read again at its date's pace, since that answer didn't have it
+    board.run(2 * 60 * S)
+    assert tuesday() == 3  # answered for it: read no more
