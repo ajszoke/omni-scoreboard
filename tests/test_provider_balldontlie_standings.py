@@ -179,6 +179,29 @@ def _standings_results() -> tuple[GameResult, ...]:
     return provider.read_season(2026).results
 
 
+def test_a_revised_final_replaces_its_game_s_credit_once_and_a_withdrawn_one_counts_no_more() -> None:
+    standings = _standings()  # LAL 2-0, UTA 2-2
+    (first,) = [result for result in _standings_results() if result.game.raw == "1"]  # UTA at LAL: LAL won
+    flipped = dataclasses.replace(first, winner=AWAY)
+    assert standings.revise(flipped) and (_record(standings, "LAL"), _record(standings, "UTA")) == ("1-1", "3-1")
+    assert not standings.revise(flipped) and (_record(standings, "LAL"), _record(standings, "UTA")) == ("1-1", "3-1")
+    provider, _ = _provider(ok(_final(20, "LAL", "PHX", AWAY)))
+    (game,) = provider.poll_slate(date(2026, 11, 18)).games
+    assert game.result is not None
+    assert standings.revise(game.result) and _record(standings, "LAL") == "2-1"  # a game not counted yet
+    assert not standings.revise(game.result) and _record(standings, "LAL") == "2-1"
+    lost = dataclasses.replace(game.result, winner=HOME)
+    assert standings.revise(lost) and (_record(standings, "LAL"), _record(standings, "PHX")) == ("1-2", "2-1")
+    assert standings.withdraw(game.result.game) and (_record(standings, "LAL"), _record(standings, "PHX")) == (
+        "1-1",
+        "1-1",
+    )
+    assert not standings.withdraw(game.result.game) and _record(standings, "LAL") == "1-1"
+    assert standings.withdraw(first.game) and (_record(standings, "LAL"), _record(standings, "UTA")) == ("1-0", "2-1")
+    standings.replace(_standings_results())  # the next read counts it as it has it
+    assert (_record(standings, "LAL"), _record(standings, "UTA")) == ("2-0", "2-2")
+
+
 def test_a_game_counts_once_it_is_a_regular_season_final() -> None:
     provider, _ = _provider(ok(*SEASON))
     games = provider.poll_slate(date(2026, 11, 18)).games

@@ -19,8 +19,9 @@ on ALL-STAR, which the ledger holds to 55. Its reads:
   the slate alone: no captions, and the line score in the bottom panel. It's never asked again.
 - **The season** (`PollSource.SEASON_RESULTS`), once a day, a page at a time (``/v1/games?seasons[]=``, a request a
   page, every 10 s), for the records and ranks: the finals of games filed before the day it's read on, so none of the
-  night's own finals reaches a record before the board has shown it. The pipeline folds each final in as it reveals
-  it. A page that fails is asked again from where the read stood.
+  night's own finals reaches a record before the board has shown it. The pipeline counts each final in as it reveals
+  it, and leaves out of the read any game it still holds (yesterday's late final, read just after midnight, say). A
+  page that fails is asked again from where the read stood.
 
 **The quota arithmetic.** On ALL-STAR, with eight games under way (about 210 rows, three pages of lines): 12 slate
 reads a minute and 36 pages of lines, 48 of the 55; a season of 13 pages fits the minutes before the first tip. On
