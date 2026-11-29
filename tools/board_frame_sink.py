@@ -8,7 +8,12 @@ its path: from ``omni/app/receiver.py`` beside this file (the board's ``~/omni``
 on the panel, keeps at most one frame waiting (a newer one replaces it), ignores frames from a session older than
 the newest it has heard, and blanks the panel, saying so, once an app that sends heartbeats has sent neither a
 frame nor a heartbeat for 8 seconds, even while the frame is unchanged. An older app (``OMN2`` or ``OMNF`` frames,
-no heartbeats) is served as before, without the watchdog. The panel blanks when the stream ends.
+no heartbeats) is served as before, without the watchdog. The panel blanks when the stream ends, and on SIGTERM or
+SIGHUP, which end the sink cleanly.
+
+It is the panel's only display process: before it opens the matrix it takes the panel's lock
+(``/run/lock/omni-board-sink.lock``), stopping the sink that held it, as `omni/app/sink_lock.py` (loaded the same
+way) says. The newest sink wins, and it says on stderr which one it replaced.
 
     python -m omni.app --profile quad_128x64 --sink-command "ssh omni-board sudo python3 omni/board_frame_sink.py"
 
@@ -19,6 +24,7 @@ import argparse
 import importlib.util
 import os
 import secrets
+import signal
 import sys
 import threading
 import time
@@ -27,20 +33,20 @@ from PIL import Image
 from rgbmatrix import RGBMatrix, RGBMatrixOptions
 
 
-def load_protocol():
-    """`omni/app/receiver.py`, loaded on its own: the ``omni`` package needs a newer Python than the board's."""
+def load(name):
+    """`omni/app/<name>.py`, loaded on its own: the ``omni`` package needs a newer Python than the board's."""
     here = os.path.dirname(os.path.abspath(__file__))
     for path in (
-        os.path.join(here, "omni", "app", "receiver.py"),
-        os.path.join(here, "..", "omni", "app", "receiver.py"),
+        os.path.join(here, "omni", "app", name + ".py"),
+        os.path.join(here, "..", "omni", "app", name + ".py"),
     ):
         if os.path.exists(path):
-            spec = importlib.util.spec_from_file_location("omni_receiver", path)
+            spec = importlib.util.spec_from_file_location("omni_" + name, path)
             module = importlib.util.module_from_spec(spec)
-            sys.modules["omni_receiver"] = module  # its dataclasses look their module up
+            sys.modules["omni_" + name] = module  # its dataclasses look their module up
             spec.loader.exec_module(module)
             return module
-    raise SystemExit("board_frame_sink: omni/app/receiver.py isn't beside it; copy it from the repo")
+    raise SystemExit(f"board_frame_sink: omni/app/{name}.py isn't beside it; copy it from the repo")
 
 
 def say(stream, replies):
@@ -82,8 +88,47 @@ def main():
     parser.add_argument("--limit-refresh", type=int, default=128)
     args = parser.parse_args()
 
-    protocol = load_protocol()
-    matrix = RGBMatrix(options=matrix_options(args))
+    protocol = load("receiver")
+    panel = load("sink_lock")
+    for stop_signal in panel.STOP_SIGNALS:
+        signal.signal(stop_signal, panel.stop)
+    try:
+        lock = panel.open_lock()  # held, by this process, until it exits
+        replaced = panel.take_panel(lock, panel.SystemHost(), os.getpid()).line()
+    except panel.Stopped:
+        return  # a newer sink stopped this one before it opened the matrix
+    except panel.PanelUnavailable as exc:
+        raise SystemExit(f"board_frame_sink: {exc}") from None
+    if replaced:
+        sys.stderr.write(replaced)
+    matrix = None
+    try:
+        matrix = RGBMatrix(options=matrix_options(args))
+        show(protocol, matrix)
+    except KeyboardInterrupt:
+        pass
+    except panel.Stopped as stopped:
+        sys.stderr.write(f"board_frame_sink: stopping on {stopped.by.name}\n")
+    finally:
+        if matrix is not None:
+            matrix.Clear()
+    matrix = None  # the library stops its refresh thread as it lets go of the matrix
+    leave()
+
+
+def leave():
+    """End the process without the interpreter's own exit. The frames thread may still be blocked reading stdin
+    (after a signal or Ctrl-C), and that exit aborts on a daemon thread holding stdin's lock."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except OSError:
+            pass
+    os._exit(0)
+
+
+def show(protocol, matrix):
+    """Show the app's frames on ``matrix`` until its stream ends."""
     canvas = matrix.CreateFrameCanvas()
     receiver = protocol.Receiver(secrets.token_hex(8))
     replies = sys.stdout.buffer
@@ -110,29 +155,24 @@ def main():
 
     say(replies, receiver.hello())
     threading.Thread(target=read, name="frames", daemon=True).start()
-    try:
-        while True:
+    while True:
+        with changed:
+            deadline = receiver.deadline()
+            timeout = max(deadline - time.monotonic(), 0.0) if deadline is not None else None
+            changed.wait_for(lambda: receiver.waiting or ended, timeout)
+            frame = receiver.take()
+            blank = receiver.expired(time.monotonic())
+        if blank:
+            matrix.Clear()
+            say(replies, blank)
+        if frame is not None:
+            canvas.SetImage(Image.frombytes("RGB", (frame.width, frame.height), frame.pixels))
+            canvas = matrix.SwapOnVSync(canvas)
             with changed:
-                deadline = receiver.deadline()
-                timeout = max(deadline - time.monotonic(), 0.0) if deadline is not None else None
-                changed.wait_for(lambda: receiver.waiting or ended, timeout)
-                frame = receiver.take()
-                blank = receiver.expired(time.monotonic())
-            if blank:
-                matrix.Clear()
-                say(replies, blank)
-            if frame is not None:
-                canvas.SetImage(Image.frombytes("RGB", (frame.width, frame.height), frame.pixels))
-                canvas = matrix.SwapOnVSync(canvas)
-                with changed:
-                    said = receiver.swapped(frame)
-                say(replies, said)
-            elif ended:
-                break
-    except KeyboardInterrupt:
-        pass
-    finally:
-        matrix.Clear()
+                said = receiver.swapped(frame)
+            say(replies, said)
+        elif ended:
+            break
 
 
 if __name__ == "__main__":
