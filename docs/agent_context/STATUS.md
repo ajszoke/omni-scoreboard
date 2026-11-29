@@ -78,6 +78,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
   - a timeout's onset during free throws;
   - win swings and play promotions, as NFL has;
   - Bovada's NBA coupon sometimes answers `{}`.
+  - **Which player a line names:** players with a 0 plus-minus and no stats are often picked for the player-line panel. The user deferred a better selector to the flagship (2026-11-28), so it's for review round 9.
 - **Cloud:** `ConsistentRead` on board tokens before a private fleet, and CI deploys.
 - **From the upstream review** (2026-11-25, worth porting, none urgent):
   - the batter's AVG and the pitcher's ERA on the quad;
@@ -89,7 +90,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 
 ## Next (suggested 2026-11-25; the user picks)
 
-1. **Friends' boards: the data path and terms.** Decide how a friend's board gets each league without the user's keys. Run it as review round 9, with the hardware findings.
+1. **Friends' boards: the data path and terms.** Decide how a friend's board gets each league without the user's keys. Run it as review round 9, with the hardware findings and the NBA player-line selector.
 2. **The app on the Pi:**
    - target a Zero 2 W with the Adafruit Triple LED Matrix Bonnet;
    - push one `SetImage` a frame;
