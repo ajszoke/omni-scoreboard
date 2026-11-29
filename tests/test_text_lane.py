@@ -74,7 +74,7 @@ def test_a_lane_needs_a_positive_width() -> None:
 
 def test_period_and_travel_durations() -> None:
     assert (_EXACT.acceleration, _EXACT.ramp_px) == (10.0, 5.0)
-    assert (_PLAN.ramp_time_s, _PLAN.travel_s, _PLAN.period_s) == (1.0, 6.0, 16.0)  # hold 2, out 6, hold 2, back 6
+    assert (_PLAN.ramp_time_s, _PLAN.travel_s, _PLAN.period_s) == (1.0, 6.0, 10.0)  # hold 2, out 6, hold 2
 
 
 @pytest.mark.parametrize(
@@ -90,14 +90,19 @@ def test_period_and_travel_durations() -> None:
         (7.5, 49),
         (8.0, 50),  # arrived -> holding at the tail
         (9.9, 50),  # still holding
-        (10.0, 50),  # the trip back begins at the tail
-        (10.5, 49),  # a mirror of the trip out
-        (13.0, 25),
-        (15.5, 1),
-        (16.0, 0),  # home, and the cycle repeats
+        (10.0, 0),  # the reset: straight from the tail to the head, with no trip back
+        (11.9, 0),  # the second cycle holds at the head as the first did
+        (12.0, 0),
+        (12.5, 1),
+        (13.0, 5),
+        (15.0, 25),
+        (17.5, 49),
+        (18.0, 50),
+        (19.9, 50),
+        (20.0, 0),  # and resets again
     ],
 )
-def test_offset_holds_ramps_cruises_and_comes_back(clock_s: float, offset: int) -> None:
+def test_offset_holds_ramps_cruises_holds_and_starts_over(clock_s: float, offset: int) -> None:
     assert _PLAN.offset_at(clock_s) == offset
 
 
@@ -117,14 +122,15 @@ def test_a_trip_too_short_to_reach_cruising_speed_turns_around_in_the_middle() -
 
 def test_offset_is_cyclic_with_the_period() -> None:
     # Same phase one and two periods later -> identical offset (no drift, no accumulation).
-    assert _PLAN.offset_at(5.0) == _PLAN.offset_at(21.0) == _PLAN.offset_at(37.0) == 25
+    assert _PLAN.offset_at(5.0) == _PLAN.offset_at(15.0) == _PLAN.offset_at(25.0) == 25
 
 
-def test_offset_never_jumps_on_the_way_back() -> None:
-    # The return trip retraces the path, rather than the text snapping back to the head.
-    samples = [_PLAN.offset_at(10.0 + i * 0.05) for i in range(121)]
-    assert samples == sorted(samples, reverse=True)
-    assert max(abs(a - b) for a, b in zip(samples, samples[1:])) <= 1  # 0.05s at 10 px/s is half a pixel
+def test_over_two_cycles_the_text_only_moves_forward_and_resets_in_one_frame() -> None:
+    samples = [_PLAN.offset_at(i / 20) for i in range(401)]  # 20 frames a second, 0 s to 20 s
+    steps = [b - a for a, b in zip(samples, samples[1:])]
+    assert all(0 <= step <= 1 for step in steps if step != -50)  # 0.05 s at 10 px/s is half a pixel
+    assert [i + 1 for i, step in enumerate(steps) if step < 0] == [200, 400]  # the frames at 10 s and 20 s
+    assert {samples[199], samples[399]} == {50} and {samples[200], samples[400]} == {0}  # tail, then head
 
 
 def test_offset_is_pure_in_its_argument() -> None:
@@ -251,9 +257,9 @@ def test_a_changed_line_starts_over_and_a_replaced_scroll_leaves_a_beat_of_nothi
 def test_a_line_keeps_its_place_however_long_its_lane_goes_undrawn() -> None:
     clock = LaneClock()
     _drawn(_LANE, _LONG, 0.0, clock)
-    resumed = _drawn(_LANE, _LONG, 30.0, clock)  # 30 s in: on its way back, a few pixels short of its head
+    resumed = _drawn(_LANE, _LONG, 30.0, clock)  # 30 s in: 90 px along its second trip out
     head = _drawn(_LANE, _LONG, 30.0, LaneClock())
-    assert resumed is not None and head is not None and resumed != head and resumed[1] == "ONG "
+    assert resumed is not None and head is not None and resumed != head and resumed[1] == "OWS "
 
 
 def test_a_new_presentation_starts_every_line_at_its_head() -> None:
@@ -269,6 +275,40 @@ def test_a_frame_the_display_never_took_starts_nothing() -> None:
     _drawn(_LANE, _LONG, 0.0, clock, commit=False)  # drawn, but it never reached the panel
     later = _drawn(_LANE, _LONG, 5.0, clock)
     assert later is not None and later[0] == 0 and _LONG.startswith(later[1])  # its line starts here, at its head
+
+
+_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"  # no glyph twice, so a drawn run says where the text is
+_WIDE = TextLane(x=0, y=0, width=24, font="4x6")  # 144 px of text, 120 to travel: a 14 s trip, an 18 s cycle
+
+
+def _offset(drawn: tuple[int, str] | None) -> int:
+    """How far left of its head a drawn run of `_LETTERS` has the text, in pixels."""
+    assert drawn is not None
+    x, run = drawn
+    return 4 * _LETTERS.index(run) - (x - _WIDE.x)
+
+
+def test_through_a_lane_clock_a_line_runs_forward_twice_and_resets_to_its_head_in_one_frame() -> None:
+    plan = MarqueePlan(distance=text_width(_LETTERS, _WIDE.font) - _WIDE.width)
+    assert (plan.distance, plan.travel_s, plan.period_s) == (120, 14.0, 18.0)
+    clock = LaneClock()
+    offsets = [_offset(_drawn(_WIDE, _LETTERS, 500.0 + i / 10, clock)) for i in range(361)]  # 10 fps, 36 s
+    assert offsets[:20] == [0] * 20  # the head's 2 s hold
+    assert offsets[160:180] == [120] * 20  # the tail's, as long
+    assert offsets[179] == offsets[359] == 120 and offsets[180] == offsets[360] == 0  # tail, then head: the reset
+    assert offsets[180:360] == offsets[:180]  # the second cycle repeats the first
+    falls = [i for i in range(1, len(offsets)) if offsets[i] < offsets[i - 1]]
+    assert falls == [180, 360]  # it never scrolls back: the only falls are the resets
+    assert max(b - a for a, b in zip(offsets, offsets[1:])) <= 2  # 0.1 s at 10 px/s, and rounding
+
+
+def test_a_line_that_fits_never_moves() -> None:
+    clock = LaneClock()
+    assert {_drawn(_LANE, "FITS", i / 10, clock) for i in range(400)} == {(0, "FITS")}  # 40 s, through the clock
+    stills = [RecordingCanvas(64, 8) for _ in range(40)]
+    for second, canvas in enumerate(stills):  # and 40 s off the render clock
+        draw_text_lane(canvas, _LANE, "FITS", _WHITE, now=NOW + timedelta(seconds=second))
+    assert all(canvas.ops == stills[0].ops for canvas in stills) and stills[0].texts()[0].x == 0
 
 
 def _up_for(clock: LaneClock, seconds: float, *, presentation: str = "card", commit: bool = True) -> float:
@@ -306,29 +346,28 @@ def test_speeds_raise_the_top_speed_at_one_acceleration_and_keep_the_holds() -> 
     assert Marquee() == Marquee(style=DEFAULT_MARQUEE, clock=None)
 
 
-def test_a_short_trip_turns_at_its_midpoint_without_overshooting() -> None:
+def test_a_short_trip_slows_from_its_midpoint_without_overshooting() -> None:
     plan = MarqueePlan(distance=5)  # too short for the default ramp to reach cruising speed
+    hold = DEFAULT_MARQUEE.hold_s
     assert plan._along(plan.ramp_time_s) == pytest.approx(2.5)  # exactly halfway, not a full ramp's 10px
-    assert plan.offset_at(DEFAULT_MARQUEE.hold_s + plan.travel_s / 2) in (2, 3)
-    back = 2 * DEFAULT_MARQUEE.hold_s + plan.travel_s + plan.travel_s / 2
-    assert plan.offset_at(back) in (2, 3)  # and the return trip doesn't swing past the head
+    assert plan.offset_at(hold + plan.travel_s / 2) in (2, 3)
+    assert plan.offset_at(hold + plan.travel_s) == 5  # it arrives at its tail, not past it
+    assert plan.offset_at(plan.period_s) == 0  # and starts over at its head
 
 
 @pytest.mark.parametrize("speed", list(ScrollSpeed))
 @pytest.mark.parametrize("distance", [1, 2, 5, 9, 10, 11, 19, 20, 21, 40, 75])
-def test_every_trip_moves_one_way_at_a_time_and_stays_in_bounds(speed: ScrollSpeed, distance: int) -> None:
+def test_every_cycle_moves_only_forward_and_stays_in_bounds(speed: ScrollSpeed, distance: int) -> None:
     plan = MarqueePlan(distance=distance, style=DEFAULT_MARQUEE.at(speed))
     hold, travel = plan.style.hold_s, plan.travel_s
+    assert plan.period_s == pytest.approx(2 * hold + travel)
     steps = 200
-    outward = [hold + travel * i / steps for i in range(steps + 1)]
-    inward = [2 * hold + travel + travel * i / steps for i in range(steps + 1)]
-    out = [plan.offset_at(t) for t in outward]
-    back = [plan.offset_at(t) for t in inward]
-    assert out == sorted(out) and back == sorted(back, reverse=True)
-    assert min(out + back) >= 0 and max(out + back) <= distance
-    assert out[-1] == distance and back[-1] in (0, distance)  # the tail at the end of the way out
+    out = [plan.offset_at(hold + travel * i / steps) for i in range(steps + 1)]
+    assert out == sorted(out) and out[0] == 0 and out[-1] == distance  # from the head to the tail, never back
+    tail = [plan.offset_at(hold + travel + hold * i / steps) for i in range(steps)]
+    assert set(tail) == {distance}  # the tail holds as long as the head
+    assert plan.offset_at(plan.period_s) == 0  # then, in one frame, the head again
     tick = travel / steps  # the largest step a frame of this length can take, at top speed
     top = plan.style.acceleration * plan.ramp_time_s
     limit = math.ceil(top * tick) + 1  # rounding can add a pixel
-    assert max(abs(a - b) for a, b in zip(out, out[1:])) <= limit
-    assert max(abs(a - b) for a, b in zip(back, back[1:])) <= limit
+    assert max(b - a for a, b in zip(out, out[1:])) <= limit
