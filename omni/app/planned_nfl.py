@@ -33,12 +33,15 @@ live game's plays (strategy F):
   listing has ended.
 - **Each other final** (`PollSource.FINAL_SCORE`, background): one read by id of a game the others' read has
   stopped listing, for its final score.
+- **A final read again** (`PollSource.FINAL_SCORE`, focus for a favorite's game, else background): a game whose final
+  the pipeline held at a host's gap (`read_again`) is read by id until an answer about it is filed, though its final
+  had settled: the pipeline shows none of it until an answer from after the gap.
 
 A game's first read on its own reads its plays so far, in pages: they are from before the board read it, so its
 answer hands none of them over, however the board saw the game before.
 
-Nothing is read before a game's kickoff, or after its final. Each read is a key the plan asks at its own cadence
-(`NFL_POLICIES`), dropped as soon as it isn't needed, so a read made once is asked once.
+Nothing is read before a game's kickoff, or after its final but for a final read again. Each read is a key the plan
+asks at its own cadence (`NFL_POLICIES`), dropped as soon as it isn't needed, so a read made once is asked once.
 
 **Scopes.** NFL's scope is (NFLMeta, NFL, the date NFLMeta files a game under: its kickoff's date in the league's
 own time zone). A date's games are those its day list listed, and each one's status is its freshest answer's. Each
@@ -179,6 +182,7 @@ class _Game:
     done: bool = False  # its final is in hand and settled: nothing is left to read
     hold_ends: MonotonicTime | None = None  # a followed game's halftime hold, once it has begun
     read_alone: bool = False  # a read of it on its own has answered: the plays the next brings are news
+    wanted_again: bool = False  # the pipeline asked for it again after a host's gap: no answer about it filed since
 
     @property
     def started(self) -> bool:
@@ -314,6 +318,16 @@ class PlannedNfl:
             known = self._games.get(game.id)
             return known.latest if known is not None else None
 
+    def read_again(self, games: Collection[LeagueScopedId]) -> None:
+        """Read each of ``games`` again, for a final the pipeline held at a host's gap: one whose final has settled is
+        read by id until an answer about it is filed since (one asked before the gap files nothing); any other is
+        read as it would be. One the plan doesn't know isn't read."""
+        with self._lock:
+            for game_id in games:
+                known = self._games.get(game_id)
+                if known is not None:
+                    known.wanted_again = True
+
     def win_probability(self, game: TeamGame, as_of: ClockReading) -> MeterReading | None:
         """``game``'s win probability as it stood at ``as_of``: the newest reading that arrived by then; None without a
         market, or with no reading by then."""
@@ -363,6 +377,11 @@ class PlannedNfl:
         for day in (today, yesterday):
             playing: list[int] = []
             for game in self._filed(day):
+                if game.done and game.wanted_again:  # its final, held at a host's gap, needs an answer from after it
+                    key = PollKey(PollSource.FINAL_SCORE, game.contest.id)
+                    priority = PollPriority.FOCUS if game.favorite else PollPriority.BACKGROUND
+                    wants[key] = _Want(self._final(game, self._current_for(key, priority)), priority, day)
+                    continue
                 if game.done or not (game.seen_in or game.contest.scheduled_start <= at.utc):
                     continue  # nothing left to read, or not kicked off yet
                 if game.favorite or self._every_game:
@@ -599,7 +618,7 @@ class PlannedNfl:
             game = self._games[snapshot.game.id] = _Game(
                 day=day, contest=snapshot.game, favorite=favorite, latest=reading
             )
-        game.contest, game.latest = snapshot.game, reading
+        game.contest, game.latest, game.wanted_again = snapshot.game, reading, False
         game.untaken.append(reading)
         game.ended = game.ended and snapshot.phase is NflPhase.POST  # an answer that has it still on calls it back
         game.seen_in = game.seen_in or snapshot.phase is NflPhase.IN

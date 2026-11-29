@@ -12,7 +12,9 @@ on ALL-STAR, which the ledger holds to 55. Its reads:
   ALL-STAR, 12 s on Free) while a game is under way or within `NbaSchedulePolicy.tip_lead` of its tip, and every
   minute otherwise: before the first tip, between windows, after the last final. Yesterday's is read at the live pace
   while one of its games is still being played (a late tip past midnight), and once, for a board started within
-  `NbaSchedulePolicy.late_span` of midnight, to find them.
+  `NbaSchedulePolicy.late_span` of midnight, to find them. A game the pipeline asks to be read again (`read_again`: a
+  final it held at a host's gap) keeps its date's slate read, at that date's pace, until a slate read since the gap
+  has answered for it.
 - **The players' lines** (`PollSource.PLAYER_LINES`, ALL-STAR only), one paged read of every game under way and of each
   game for `NbaSchedulePolicy.lines_after_final` after its final (``/v1/stats?game_ids[]=``), every 5 s. A 401 there
   (a key whose tier doesn't read them) turns the lines off for the run, said once in the log, and NBA's cards run on
@@ -314,6 +316,7 @@ class PlannedNba:
         self._wanted: dict[PollKey[Any], _Want] = {}
         self._lock = threading.Lock()  # what's known, shared with the poller's workers as their reads return
         self._epoch = 0  # host interruptions taken in: a read asked before the latest files nothing
+        self._again: set[LeagueScopedId] = set()  # games to read again, until their date's slate answers for them
 
     @property
     def source(self) -> SourceRef:
@@ -337,6 +340,7 @@ class PlannedNba:
         with self._lock:
             self._games = {key: game for key, game in self._games.items() if game.day in kept}
             self._days = {day: listing for day, listing in self._days.items() if day in kept}
+            self._again &= self._games.keys()  # a game the plan no longer knows can't be read
             wants = self._wants(today, yesterday, at)
             for key in self._wanted.keys() - wants.keys():
                 self._plan.drop(key)
@@ -375,6 +379,13 @@ class PlannedNba:
         with self._lock:
             known = self._games.get(game.id)
             return known.latest if known is not None else None
+
+    def read_again(self, games: Collection[LeagueScopedId]) -> None:
+        """Read each of ``games`` again, for a final the pipeline held at a host's gap: its date's slate is wanted,
+        though every game on it is over, until a read since the gap has answered for it (one asked before the gap
+        files nothing). One the plan doesn't know isn't read."""
+        with self._lock:
+            self._again |= set(games) & self._games.keys()
 
     def slate_game(self, game: TeamGame) -> SlateGame | None:
         """The slate's newest row for ``game``; None before the slate has read it."""
@@ -460,11 +471,11 @@ class PlannedNba:
 
     def _still_playing(self, yesterday: date, today: date, at: ClockReading) -> bool:
         """Whether yesterday's slate is still worth reading: to find its games, early enough after midnight that one
-        may still be under way; and while one of them is still to finish."""
+        may still be under way; while one of them is still to finish; and while one is to be read again."""
         if yesterday not in self._days:
             midnight = datetime.combine(today, time(), EASTERN)
             return at.utc < midnight + self._policy.late_span
-        return any(not game.over for game in self._filed(yesterday))
+        return any(not game.over or game.row.game.id in self._again for game in self._filed(yesterday))
 
     def _pressing(self, day: date, at: ClockReading) -> bool:
         """Whether a date's slate is read at the live pace: a game under way, or one within its lead of its tip."""
@@ -539,7 +550,10 @@ class PlannedNba:
                     self._file(row, day, arrived, current_for)
                 unread = {each.game for each in poll.unreadable}
                 for game_id, game in list(self._games.items()):
-                    if game.day == day and game.row.read is None and game_id not in listed | unread:
+                    if game.day != day or game_id in unread:
+                        continue
+                    self._again.discard(game_id)  # its date has answered for it since it was asked again
+                    if game.row.read is None and game_id not in listed:
                         del self._games[game_id]  # off the date before its tip: it has left it, not ended
             return poll
 

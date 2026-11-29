@@ -4,6 +4,7 @@ and a catch-up, the final with its best players and the night's result in its re
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -108,9 +109,13 @@ class _Feeds:
     results: SeasonResults | None = None
     odds: FavoriteLine | None = None
     market: list[MeterReading] = field(default_factory=list)  # the market's readings, as they arrived
+    again: list[LeagueScopedId] = field(default_factory=list)  # each game the pipeline asked to be read again
 
     def take(self, game: TeamGame) -> list[NbaReading]:
         return self.waiting.pop(game.id, [])
+
+    def read_again(self, games: Collection[LeagueScopedId]) -> None:
+        self.again.extend(games)
 
     def latest(self, game: TeamGame) -> NbaReading | None:
         return self.newest.get(game.id)

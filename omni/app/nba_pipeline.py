@@ -38,7 +38,8 @@ each once and in arrival order, through the game's own `BasketballFeedDeriver`, 
   live card as the one it replaces, and the finals air in the order their games ended (by when the slate first said
   so). Until it reveals, the live card carries on. Later reads drain into it: a different final result corrects it,
   newer lines its best players, while its window lasts. A winner a later final read corrects moves the records once
-  that read clears the delay, after the window too.
+  that read clears the delay, after the window too. A host's gap drops a final not yet shown, which then reveals only
+  from a read after it (`interrupted`).
 
 **Release.** Every hold (a state, a lines read, a caption, a timeout's onset or end, a result) is pinned when it's
 admitted, on the monotonic clock, by the board's `ReleaseGuard` for NBA's own delay, at receipt + the delay:
@@ -201,6 +202,7 @@ class _Live:
     halftime: datetime | None = None  # when the halftime on the card was first read
     view: PanelView | None = None  # what the card showed beside its panel at the last pass
     card: str | None = None  # its live card's dedupe key, while that card is staged
+    ended: datetime | None = None  # when its final was first read, for one a host's gap left unshown
 
 
 @dataclass(slots=True)
@@ -349,13 +351,32 @@ class LiveBasketballPipeline:
         return min((instant for instant in instants if instant is not None and instant > at.monotonic), default=None)
 
     def interrupted(self, interruption: Interruption) -> None:
-        """The host slept or stalled: what the pipeline held from before the gap is history. Each live game's reads
-        still in the delay go, with its deriver's memory (its next lines read is a fresh baseline) and its foul count
-        (the fouls in the gap went untold, so none shows until the new baseline's count clears), its panel's waiting
-        captions, its open timeouts and its run; the state its card shows, released before the gap, is drawn stale from
-        the gap's end until a state read after it clears the delay. A final stands."""
+        """The host slept or stalled: what the pipeline held from before the gap is history (`BOARD_POLICY.md` §6,
+        "Wake or output loss": a complete fresh reading is required). Each live game's reads still in the delay go,
+        with its deriver's memory (its next lines read is a fresh baseline) and its foul count (the fouls in the gap
+        went untold, so none shows until the new baseline's count clears), its panel's waiting captions, its open
+        timeouts and its run; the state its card shows, released before the gap, is drawn stale from the gap's end
+        until a state read after it clears the delay.
+
+        A final not yet shown goes too: its game is live again, and its final reveals only from a final read after the
+        gap, the full delay later (still ordered by when its game was first read final). A final already shown stands,
+        with its result in the records; a later final read or newer lines still in the delay go. The feeds are asked to
+        read each game whose final read went (`NbaFeeds.read_again`)."""
         self._guard.distrust(interruption.after)
         self._woke = interruption.after.monotonic
+        again: list[LeagueScopedId] = []
+        for game_id, final in list(self._finals.items()):
+            if final.key is None:
+                del self._finals[game_id]
+                self._live[game_id].ended = final.seen  # its game is still carded live, until its final shows
+                again.append(game_id)
+                continue
+            if final.answers.pending():
+                again.append(game_id)
+            final.answers = DelayedFeed(self._guard)
+            live = final.live
+            assert live is not None  # a revealed final keeps its game's reads
+            live.lines = DelayedFeed(self._guard)
         for game_id, live in self._live.items():
             live.states, live.lines = DelayedFeed(self._guard), DelayedFeed(self._guard)
             live.fouls = DelayedFeed(self._guard)
@@ -369,6 +390,7 @@ class LiveBasketballPipeline:
             self._woken[game_id] = live.shown
         with self._lock:
             self._presented.clear()
+        self._feeds.read_again(again)
 
     # --- what the display showed ------------------------------------------------------------------------------
 
@@ -503,7 +525,7 @@ class LiveBasketballPipeline:
         live.breaks.push(shown, None, arrival, at)
         if isinstance(read, SlateRead):
             if read.state.phase is BasketballPhase.FINAL:
-                self._confirm_final(game, read.state, arrival, at)
+                self._confirm_final(game, live, read.state, arrival, at)
             elif game.id not in self._finals:
                 live.states.push(read.state, arrival, at)
                 live.samples.push(_Sampled(read.state, reading.current_for), arrival, at)
@@ -641,15 +663,19 @@ class LiveBasketballPipeline:
 
     # --- the final --------------------------------------------------------------------------------------------
 
-    def _confirm_final(self, game: TeamGame, state: BasketballGameState, arrival: Arrival, at: ClockReading) -> None:
-        """A read that says the game is over: the first starts its reveal, and each is held through the delay."""
+    def _confirm_final(
+        self, game: TeamGame, live: _Live, state: BasketballGameState, arrival: Arrival, at: ClockReading
+    ) -> None:
+        """A read that says the game is over: the first starts its reveal, and each is held through the delay. The game
+        ended when it was first read final, before a host's gap or after."""
         final = self._finals.get(game.id)
         if final is not None:
             final.answers.push(state, arrival, at)
             return
         answers: DelayedFeed[BasketballGameState] = DelayedFeed(self._guard)
         answers.push(state, arrival, at)
-        self._finals[game.id] = _Final(answers, seen=arrival.received.utc, reveal=self._guard.pin(arrival, at))
+        seen = live.ended if live.ended is not None else arrival.received.utc
+        self._finals[game.id] = _Final(answers, seen=seen, reveal=self._guard.pin(arrival, at))
         self._stale.pop(game.id, None)
         self._answering.discard(game.id)
         self._current_until.pop(game.id, None)

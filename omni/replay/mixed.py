@@ -677,8 +677,8 @@ class _NflSlates:
 class _ReplayNfl:
     """NFL's feeds over the timeline, an `NflFeeds`: each game its slate lists live is read every `NFL_FEED_EVERY`
     from the first step it's live, as its feed answers at the world's time, and once more when it's final; then it's
-    left alone. A read brings the plays written since the last one. Each answer is taken once, and says it's current
-    for two of those reads.
+    left alone, unless the pipeline asks for it again after a host's gap. A read brings the plays written since the
+    last one. Each answer is taken once, and says it's current for two of those reads.
 
     ``served`` is each score a game's feed has answered with, and when it first did, once with any status and once
     as a final: the replay's MLB feed keeps the same, and the ids keep the leagues apart.
@@ -718,6 +718,10 @@ class _ReplayNfl:
 
     def latest(self, game: TeamGame) -> NflReading | None:
         return self._latest.get(game.id)
+
+    def read_again(self, games: Collection[LeagueScopedId]) -> None:
+        """A final the pipeline held at a host's gap: its game is read again at its next read, as any live game is."""
+        self._done.difference_update(games)
 
     def win_probability(self, game: TeamGame, as_of: ClockReading) -> MeterReading | None:
         return None  # the replay reads no market for NFL

@@ -678,8 +678,10 @@ Plays travel with each game's feed, not in `ProviderUpdate`.
   gap, polls asked before it file nothing, the pipelines drop what they held (states, plays, breaks, captions,
   offers, per-play cards), draw the field stale until a state answered after it clears the delay, and
   distrust the clock so the next reads wait their full delay; the director closes its leases and withdraws
-  pending promotions. On an output loss, accounting stops at the receiver's last word and the unknown time is
-  recorded; cooldowns, debt and an owed recovery stand.
+  pending promotions. NFL's and NBA's finals not yet shown are dropped too, and reveal only from an answer
+  after the gap (their sources read each such game again, through the quota ledger, though it's over); a
+  shown final stands, and a correction still in the delay is dropped. On an output loss, accounting stops at
+  the receiver's last word and the unknown time is recorded; cooldowns, debt and an owed recovery stand.
 
 ## Queue responsibilities
 
