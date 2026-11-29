@@ -12,8 +12,9 @@
     from leverage; only verified feats do (§4);
   - **records:** MLB's come from the pregame details, frozen at the start; NFL's are unknown (§10);
   - **break signals the feeds lack:** NFL TV timeouts, injury timeouts and reviews in progress; MLB
-    equipment and umpire stoppages. A break that can't be detected is never lent;
-  - **NBA** on the shared board.
+    equipment and umpire stoppages. A break that can't be detected is never lent.
+- **NBA** is on the shared board (#128): its breaks (§5: TV timeouts at 165 s from the inferred onset, later and
+  overtime ones at 60 s) and its odds, under the same proxy.
 - **Readings settled after review round 8 (2026-11-18)**, built in the closeout: leases anchored at the pinned
   release less the age at detection, and a guest's grant checked again at its first frame (§5); a new
   independent interval supersedes a shorter lease (§5); a promotion names a card fixed for its event's revision,
