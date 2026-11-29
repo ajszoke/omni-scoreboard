@@ -16,6 +16,7 @@ config (permissions/skills) lives in `.claude/` but carries no project knowledge
 
 - **Current status:** `docs/agent_context/STATUS.md` (living — update when state changes).
 - **Deep context:** `docs/agent_context/` — `ROADMAP.md`, `ARCHITECTURE_TYPED_DOMAIN.md`, `CLOCK_AND_SCHEDULING.md` (planned central clock/scheduler), `BOARD_POLICY.md` (which card the shared board shows, and when), `HARDWARE.md` (panels, Pi and adapter for family boards), `BACKLOG.yaml`, `SOURCES.md`.
+- **Dated records:** `docs/design/` (how a look was designed) and `docs/research/` (provider research). They keep the reasoning; the current decisions are in `STATUS.md` and `SOURCES.md`.
 - **Dev environment:** uv + project-local `.venv`; software emulator, no Pi needed — `docs/dev_setup.md`.
 - **Code:** `main.py` (entry), `renderers/`, `data/`, local packages `bullpen/ standings/ news/`; `starter_code/` holds typed-domain sketches to grow into `omni/`; `cloud/` is the AWS market service (see its `README.md`).
 - **Reference hardware:** a physical `quad_128x64` (2×2) board on the LAN; its SSH target is machine-local (`CLAUDE.local.md`, git-ignored). The shared app renders on the dev machine and pipes frames to the Pi's display process (`tools/board_frame_sink.py`). Use the `run-on-board` skill.

@@ -30,8 +30,8 @@ round-N.zip           ← plans/ (trio snapshot) + sources/ + round-N-prompt.md 
 - Build with `zip -r -q round-N.zip plans/ sources/ round-N-prompt.md`, after `tools/redact_run_log.py --check
   sources/` exits 0 (§3). **Verify** with `zipinfo -1` before handing off: the trio snapshot must be current and
   no junk leaked in.
-- Copy the final zip + prompt to a **user-reachable** location (e.g. `/mnt/c/Users/<user>/Downloads/
-  omni_review_round-N/`) so the user can upload them to the flagship.
+- The user uploads the zip and the prompt straight from `~/omni-review/rounds/`, which Windows reaches (SKILL.md,
+  "The artifacts"). Don't copy them anywhere else.
 
 ---
 
