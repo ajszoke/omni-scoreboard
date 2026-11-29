@@ -667,7 +667,9 @@ Plays travel with each game's feed, not in `ProviderUpdate`.
   the receiver's matching `SHOWN`, at the time it was heard; a frame replaced before it was confirmed is never
   credited, and one landing after its latest start or its grant is an accidental display (`LANDED_LATE`,
   `GRANT_LAPSED`). An unacknowledging (older) receiver is noted once; policy 2's choices then count for nothing
-  and policy 1's bands rotate.
+  and policy 1's bands rotate. The board says what each frame did (`CommitOutcome`: up, continued, void), and
+  NFL's and NBA's pipelines hear of a frame (`presented`: a final's caption starting, the NBA panel's turn) only
+  when it was confirmed and put its card up or continued it.
 - **The receiver** (`tools/board_frame_sink.py`, logic in `omni/app/receiver.py`): announces a boot id; takes
   sessioned frames and heartbeats (`OMN3`, `OMNH`), keeps one waiting frame, rejects an older session and one
   it has blanked, and blanks the panel 8 s after the host's last word, even on an unchanged frame. It asks the

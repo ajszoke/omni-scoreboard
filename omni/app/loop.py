@@ -120,6 +120,7 @@ from omni.tower.board import (
     BoardPayload,
     BoardPolicy,
     BoardSession,
+    CommitOutcome,
     FrameKind,
     SourceHealth,
 )
@@ -472,13 +473,18 @@ class AppLoop:
         return self._sent.popleft()
 
     def _commit(self, cue: BoardCue, context: RenderContext, shown: ClockReading, *, confirmed: bool) -> None:
-        """``cue``'s frame is on the panel as of ``shown``: tell the board, and note a card's first frame."""
+        """``cue``'s frame is on the panel as of ``shown``: tell the board, then the leagues' pipelines, and note a
+        card's first frame. The pipelines hear only of a frame the display confirmed and the board let stand (it put
+        its card up or continued it): a voided frame starts no caption and times no panel, nor does a frame credited
+        on a display's say-so."""
         payload = cue.payload
-        if self._football is not None and not isinstance(payload, BoardFrame):
-            self._football.presented(payload, shown)  # every shown frame: a caption it carried has gone up
-        if self._basketball is not None and not isinstance(payload, BoardFrame):
-            self._basketball.presented(payload, shown, occurrence=cue.occurrence)  # its panel's halves, its captions
-        if not self._board.committed(cue, shown, confirmed=confirmed):
+        outcome = self._board.committed(cue, shown, confirmed=confirmed)
+        if confirmed and outcome.stands and not isinstance(payload, BoardFrame):
+            if self._football is not None:
+                self._football.presented(payload, shown)  # a caption it carried has gone up
+            if self._basketball is not None:  # its panel's halves, its captions
+                self._basketball.presented(payload, shown, occurrence=cue.occurrence)
+        if outcome is not CommitOutcome.UP:
             return
         if self._resuming is not None:
             self._resumed, self._resuming = self._resuming, None  # the first frame up since the interruption

@@ -25,6 +25,7 @@ from omni.tower.board import (
     BoardHealth,
     BoardPolicy,
     BoardSession,
+    CommitOutcome,
     FrameKind,
     SourceHealth,
 )
@@ -143,8 +144,8 @@ def test_dwell_runs_from_the_first_committed_frame() -> None:
     cue = board.cue(_at(0))  # cued, but the display never drew it
     assert board.next_deadline(_at(0)) is None  # its dwell waits on a commit
     assert board.cue(_at(20)).occurrence == cue.occurrence  # still its turn: none of it has run
-    board.committed(cue, _at(20))
-    board.committed(cue, _at(25))  # a later frame of it changes nothing
+    assert board.committed(cue, _at(20)) is CommitOutcome.UP
+    assert board.committed(cue, _at(25)) is CommitOutcome.CONTINUED  # a later frame of it changes nothing
     assert board.cue(_at(31.9)).occurrence == cue.occurrence and board.cue(_at(32)).occurrence != cue.occurrence
 
 
@@ -409,5 +410,5 @@ def test_a_stale_cue_commits_nothing() -> None:
     board.committed(old, _at(0))
     _air(board, 12)
     board.changes()
-    board.committed(old, _at(13))  # a frame of what was up before: too late to start anything
+    assert board.committed(old, _at(13)) is CommitOutcome.VOID  # a frame of what was up before: too late to start
     assert board.changes() == []
