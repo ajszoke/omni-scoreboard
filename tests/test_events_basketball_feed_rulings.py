@@ -399,8 +399,8 @@ def test_a_grouped_trip_with_a_technical_tells_it_beside_the_foul_shooters_group
     game.bump(12, dreb=1)
     settled = game.lines()
     assert [held.caption for held in settled.held] == [sharpe, _technical("D.Avdija", 1, 1)]
-    game.bump(13, tov=1)
-    assert told(game.lines()) == [sharpe, _technical("D.Avdija", 1, 1)]
+    game.bump(13, tov=1)  # a turnover ends the trip
+    assert told(game.lines(), FreeThrows, TechnicalFoul) == [sharpe, _technical("D.Avdija", 1, 1)]
 
 
 def test_a_technical_told_before_its_trip_was_grouped_isnt_told_again() -> None:

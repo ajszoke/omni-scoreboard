@@ -31,6 +31,7 @@ from omni.events.basketball import (
     ShotValue,
     TechnicalFoul,
     TimeoutTaken,
+    Turnover,
 )
 from omni.panels.geometry import geometry_for
 from omni.providers.nba_teams import NBA_TEAMS
@@ -41,7 +42,7 @@ from omni.renderers.live_basketball import _RED as RED
 from omni.renderers.live_basketball import LiveBasketballRenderer
 from omni.renderers.text import text_width
 from omni.renderers.text_lane import LaneClock, Marquee
-from tests.basketball_fixtures import T, game_card, live, side
+from tests.basketball_fixtures import T, game_card, live, player, side
 
 QUAD, STACK, SINGLE = PanelProfile.QUAD_128X64, PanelProfile.STACK_64X64, PanelProfile.SINGLE_64X32
 A, H = HomeAway.AWAY, HomeAway.HOME
@@ -296,6 +297,8 @@ _HEADLINES = (
     FreeThrows(side=A, shooter=_EDWARDS, made=0, attempted=1, game_made=17, game_attempted=19),
     FreeThrow(side=A, shooter=_EDWARDS, place=3, made=False, game_made=18, game_attempted=19),
     PersonalFoul(side=A, player=_EDWARDS, count=6),
+    Turnover(side=A, player=_EDWARDS, stealer="J.Holiday"),
+    Turnover(side=A, player=_EDWARDS),
     TechnicalFoul(side=A, shooter=_EDWARDS, made=False, game_made=8, game_attempted=9),
     TimeoutTaken(side=A, left=6),
     ChallengeWon(side=A, change=PlayerCallChange(change=CallChange.FOUL_TO_BLOCK, player=_EDWARDS)),
@@ -313,3 +316,63 @@ def test_every_headline_fits_the_quads_lane_and_the_stacks_whole_at_both_halves(
     for up, lines in zip((1.0, 7.0), halves):
         assert text_width(lines.headline, "4x6") <= 64
         assert _panel_texts(caption, STACK, up)[0] == lines.headline
+
+
+# --- a play's second half ------------------------------------------------------------------------------------------
+
+# Each part's stats at their widest (two-digit counts), beside an eight-letter name.
+_P = player  # name, +/-, FGM, FGA, 3PM, 3PA, FTM, FTA, OREB, DREB, AST, STL, BLK, TOV, PF
+_SCORER = _P("A.George", 9, 14, 25, 0, 0, 9, 10, 0, 1, 0, 0, 0, 0, 0)  # 37 PTS 14/25
+_ASSISTER = _P("D.Avdija", 9, 12, 20, 0, 0, 9, 10, 0, 1, 15, 0, 0, 0, 0)  # 33 PTS 15 AST
+_SHOOTER = _P("A.George", 9, 9, 20, 0, 0, 15, 18, 0, 1, 0, 0, 0, 0, 0)  # 33 PTS 15/18 FT
+_FOULER = _P("A.George", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 0, 0, 0, 6)  # 6 PF 33 PTS
+_STEALER = _P("D.Avdija", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 9, 0, 0, 0)  # 9 STL 33 PTS
+_LOSER = _P("A.George", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 0, 0, 9, 0)  # 9 TO 33 PTS
+_SECOND_HALVES = (
+    CaptionPanel(
+        caption=FieldGoalMade(side=A, shooter=_SCORER.name, value=ShotValue.TWO, assister=_ASSISTER.name),
+        players=(_SCORER, _ASSISTER),
+    ),
+    CaptionPanel(caption=Turnover(side=H, player=_LOSER.name, stealer=_STEALER.name), players=(_STEALER, _LOSER)),
+    CaptionPanel(caption=FieldGoalMade(side=A, shooter=_SCORER.name, value=ShotValue.TWO), players=(_SCORER,)),
+    CaptionPanel(
+        caption=FreeThrows(side=A, shooter=_SHOOTER.name, made=2, attempted=2, game_made=15, game_attempted=18),
+        players=(_SHOOTER,),
+    ),
+    CaptionPanel(caption=PersonalFoul(side=A, player=_FOULER.name, count=6), players=(_FOULER,)),
+    CaptionPanel(caption=Turnover(side=A, player=_LOSER.name), players=(_LOSER,)),
+)
+
+
+def _second_half(panel: CaptionPanel, profile: PanelProfile) -> list[DrawOp]:
+    """What a live card draws under its divider in the second half of ``panel``, up since the turn began."""
+    payload = live(
+        side(58, 4, False, (26, 25, 7)), side(68, 5, True, (26, 33, 9)), 3, 3670, home_win=None, bottom=panel
+    )
+    width, height = geometry_for(profile).size
+    card = game_card(payload, away="ATL")
+    lanes = LaneClock()
+    first = lanes.frame("card", MonotonicTime(0.0))
+    LiveBasketballRenderer().render(
+        card, RenderContext(profile=profile, now=T, marquee=Marquee(clock=first)), RecordingCanvas(width, height)
+    )
+    first.commit()
+    canvas = RecordingCanvas(width, height)
+    context = RenderContext(profile=profile, now=T, marquee=Marquee(clock=lanes.frame("card", MonotonicTime(7.0))))
+    LiveBasketballRenderer().render(card, context, canvas)
+    return [op for op in canvas.texts() if op.y > _PANEL_TOP[profile]]
+
+
+@pytest.mark.parametrize(
+    "panel", _SECOND_HALVES, ids=lambda panel: f"{type(panel.caption).__name__}-{len(panel.players)}"
+)
+@pytest.mark.parametrize("profile", [QUAD, STACK], ids=lambda profile: profile.to_json_value())
+def test_a_plays_second_half_rows_fit_whole_at_their_widest_beside_an_eight_letter_name(
+    panel: CaptionPanel, profile: PanelProfile
+) -> None:
+    ops = _second_half(panel, profile)
+    width = geometry_for(profile).width
+    assert all(op.x >= 0 and op.x + text_width(op.text, op.font) <= width for op in ops)
+    texts = " ".join(op.text for op in ops)
+    named = [line.name for line in panel.players] if profile is QUAD or len(panel.players) == 2 else []
+    assert all(name in texts for name in named)  # drawn whole: a name that scrolled would be clipped

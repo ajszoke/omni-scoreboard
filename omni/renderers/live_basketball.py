@@ -32,9 +32,10 @@ reaches its second half; one in a run is gone at its first half's end.
   divider; a break shows its words instead (``END`` over ``1st``, ``HALF`` over ``12:35``, ``FINAL`` over ``2OT``). Under the divider: the line score by default (the period under way, or just
   finished, gold; none at a final); a caption, NFL's way, a headline in the event's tone over a white detail line;
   the two teams' box-score lines; or one player a team, away over home, from each team's plus-minus order, the stats
-  scrolling when they overflow. A play's caption held a whole turn shows its players' lines in its second half, in
-  the player panel's words: the headline over the one player's, or a basket's scorer (beside his team's code, in the
-  tone) over its assister (beside ``AST``).
+  scrolling when they overflow. A play's caption held a whole turn shows its players in its second half, each by
+  name and the stats that tell its part, sized to fit: the headline over the one player (``D.Clingan 4 PF 6 PTS``),
+  or the main player beside the play's code in its tone over the second beside its part (``AST N.Reid 11 PTS 6
+  AST``, ``TO D.Clingan 3 TO 6 PTS``).
 - stack_64x64 : 20-row team rows; the clock pinned left on row 40 and the period pinned right, in the clock's 6x10
   with its suffix in 4x6 (or the pips, or the overtime); a divider at row 50 and two 4x6 lines under it. The code is
   6x10 with two-digit scores and 5x7 from 100; the record is 4x6 at any score, under the code with two blank rows
@@ -42,13 +43,14 @@ reaches its second half; one in a run is gone at its first half's end.
   ``H1`` over ``Q3``, ``Q3`` over ``Q4``, the last two periods in overtime); a caption, its rulings split across the
   halves; an observed run on one line between the two (``MIN 7-0 OBS``); FG% and rebounds; one player a half, away
   first; and at a final, the winner's best player, then the loser's. A play's caption held a whole turn shows its
-  players in its second half: the headline over the player's points and field goals, or a basket's scorer over its
-  assister, each by name and points. COMPROMISE: with a 1xx score, the record passes
+  players in its second half: the headline over the one player's stats for its part, or the main player over the
+  second, each by name and the one stat that tells its part. COMPROMISE: with a 1xx score, the record passes
   under the score's first two columns; the box score keeps FG% and rebounds, and a player's line its points and field
   goals; a run is one line, its ``OBS RUN`` cut to ``OBS``. COMPROMISE: the counts stack the other way up,
   the timeouts left on the code's rows (5x7, 4x6 from 100) over the fouls in 4x6 where the record sits, since only
   the line under the score has the width for ``9+FLS`` boxed; and neither has the ×, ``4TOL`` over ``4FLS``.
-  COMPROMISE: a basket's two players leave out the headline, and their field goals.
+  COMPROMISE: a play's one player goes unnamed in its second half, and a pair leaves out the headline and all but
+  one stat each.
 - single_64x32: 16-row team rows with color bars. The code is 6x10 with two-digit scores and 5x7 from 100, over
   a 5x7 record that may run beneath a three-digit score. The 6x10 scores end at x42; right of them, the clock
   (4x6) over the period, ``T/O`` over the team's code while a timeout lasts, a break's words, or a big ``F`` at a
@@ -92,7 +94,7 @@ from omni.domain.basketball import (
 from omni.domain.contest import TeamGame
 from omni.domain.football import PlayTone, other_side
 from omni.domain.teams import Team
-from omni.events.basketball import CaptionWords, FieldGoalMade, TechnicalFoul
+from omni.events.basketball import CaptionWords, FieldGoalMade, PlayerRole, TechnicalFoul, Turnover
 from omni.renderers.canvas import Canvas
 from omni.renderers.context import RenderContext
 from omni.renderers.font import rasterize
@@ -461,13 +463,50 @@ def _words(panel: CaptionPanel, card: _Card) -> CaptionWords:
     return panel.caption.words(card.codes)
 
 
-def _assisted(panel: CaptionPanel) -> tuple[FieldGoalMade, PlayerLine, PlayerLine] | None:
-    """A basket's caption with its scorer's and assister's lines; None for any other."""
+def _role_stats(line: PlayerLine, role: PlayerRole) -> str:
+    """The stats that tell a featured player's part, for a caption's second half: ``28 PTS 9/16`` for a scorer,
+    ``11 PTS 6 AST`` an assister, ``26 PTS 6/7 FT`` a shooter, ``4 PF 6 PTS`` a fouler, ``2 STL 11 PTS`` a stealer,
+    ``3 TO 6 PTS`` the player who lost the ball."""
+    points = f"{line.points} PTS"
+    return {
+        PlayerRole.SCORER: f"{points} {line.fg_made}/{line.fg_attempted}",
+        PlayerRole.ASSISTER: f"{points} {line.assists} AST",
+        PlayerRole.SHOOTER: f"{points} {line.ft_made}/{line.ft_attempted} FT",
+        PlayerRole.FOULER: f"{line.fouls} PF {points}",
+        PlayerRole.STEALER: f"{line.steals} STL {points}",
+        PlayerRole.BALL_LOSER: f"{line.turnovers} TO {points}",
+    }[role]
+
+
+def _role_lead(line: PlayerLine, role: PlayerRole) -> str:
+    """The one stat that tells a part, for a line too narrow for more: ``6 AST`` for an assister."""
+    return {
+        PlayerRole.ASSISTER: f"{line.assists} AST",
+        PlayerRole.STEALER: f"{line.steals} STL",
+        PlayerRole.BALL_LOSER: f"{line.turnovers} TO",
+    }.get(role, f"{line.points} PTS")
+
+
+_SECOND_LABEL = {PlayerRole.ASSISTER: "AST", PlayerRole.BALL_LOSER: "TO"}  # a pair's second row, by its part
+
+
+@dataclass(frozen=True, slots=True)
+class _Pair:
+    """A play's two featured players: the side whose play it is, then each one's line and part, the main one first."""
+
+    side: HomeAway
+    main: tuple[PlayerLine, PlayerRole]
+    second: tuple[PlayerLine, PlayerRole]
+
+
+def _pair(panel: CaptionPanel) -> _Pair | None:
+    """A caption's two featured players (a basket and its assister, a steal and the player who lost the ball); None
+    for one with fewer."""
     event = panel.caption
-    if not isinstance(event, FieldGoalMade) or len(panel.players) != 2:
+    if not isinstance(event, (FieldGoalMade, Turnover)) or len(panel.players) != 2:
         return None
-    scorer, assister = panel.players
-    return event, scorer, assister
+    main, second = panel.roles
+    return _Pair(event.side, main, second)
 
 
 # --- quad 128x64 ------------------------------------------------------------------------------------------
@@ -594,28 +633,52 @@ def _quad_line_score(canvas: Canvas, card: _Card) -> None:
 def _quad_caption(canvas: Canvas, context: RenderContext, card: _Card, panel: CaptionPanel) -> None:
     """The event as it happens, NFL's way: a headline in its tone, a detail line a size down in white.
 
-    In a play's second half its players' lines take over, as the player panel draws them: one player's in place of
-    the detail, under the headline; a basket's scorer and assister in the panel's two rows, the scorer beside his
-    team's code in the tone and the assister beside ``AST``.
+    In a play's second half its players' lines take over, each its name and the stats that tell its part: one
+    player's in place of the detail, under the headline; a pair in the player panel's two rows, the main player
+    beside the play's code in its tone, the second beside its part (``AST``, ``TO``).
     """
     words = _words(panel, card)
     tone = _TONE_COLOR[words.tone]
     second = caption_half(context, panel) is TurnHalf.SECOND and bool(panel.players)
-    assisted = _assisted(panel)
-    if second and assisted is not None:
-        event, scorer, assister = assisted
-        for label, color, y, line in ((card.codes[event.side], tone, 44, scorer), ("AST", _SECONDARY, 55, assister)):
+    pair = _pair(panel)
+    if second and pair is not None:
+        (main, main_role), (other, other_role) = pair.main, pair.second
+        rows = (
+            (card.codes[pair.side], tone, 44, main, main_role),
+            (_SECOND_LABEL[other_role], _SECONDARY, 55, other, other_role),
+        )
+        for label, color, y, line, role in rows:
             canvas.text(3, y + 1, label, color, font="4x6")
-            _quad_player_row(canvas, context, y, line)
+            _quad_caption_row(canvas, context, _Q_NAME_X, y, line, role)
         return
     marquee = context.marquee
     headline = TextLane(x=0, y=42, width=128, font="6x10", style=marquee.style)
     draw_text_lane(canvas, headline, words.headline, tone, now=context.now, clock=marquee.clock)
     if second:
-        _quad_player_row(canvas, context, 55, panel.players[0], x=0)
+        ((line, role),) = panel.roles
+        _quad_caption_row(canvas, context, 0, 55, line, role)
         return
     detail = TextLane(x=0, y=55, width=128, font="5x7", style=marquee.style)
     draw_text_lane(canvas, detail, words.detail, _WHITE, now=context.now, clock=marquee.clock)
+
+
+def _quad_caption_row(
+    canvas: Canvas, context: RenderContext, x: int, y: int, line: PlayerLine, role: PlayerRole
+) -> None:
+    """A featured player from ``x``: the name (white), then the stats that tell its part (teal), held still. They
+    fit the row for any name a board commonly shows; a longer name scrolls in the room left before them."""
+    stats = _role_stats(line, role)
+    space = text_width(" ", "5x7")
+    room = 128 - x - text_width(stats, "5x7") - space  # the name's, before a space and the stats
+    name_width = text_width(line.name, "5x7")
+    if name_width <= room:
+        canvas.text(x, y, line.name, _WHITE, font="5x7")
+    else:
+        marquee = context.marquee
+        lane = TextLane(x=x, y=y, width=room, font="5x7", style=marquee.style)
+        draw_text_lane(canvas, lane, line.name, _WHITE, now=context.now, clock=marquee.clock)
+        name_width = room
+    canvas.text(x + name_width + space, y, stats, _STATS_TEAL, font="5x7")
 
 
 def _quad_box(canvas: Canvas, card: _Card, panel: TeamBoxPanel) -> None:
@@ -637,35 +700,30 @@ def _quad_box(canvas: Canvas, card: _Card, panel: TeamBoxPanel) -> None:
 
 
 def _quad_player_lines(canvas: Canvas, context: RenderContext, card: _Card, panel: PlayerLinesPanel) -> None:
-    """One player a team, away over home, each row the code and then the player's line."""
+    """One player a team, away over home. Each row runs on its own: the code, the name, the plus-minus, then the
+    stats, which scroll when they overflow while everything before them holds still. A name so long it would leave
+    the stats less than `_Q_STATS_LEAST` scrolls too, in the room left before the plus-minus."""
+    marquee = context.marquee
     for which, y in ((HomeAway.AWAY, 44), (HomeAway.HOME, 55)):
         canvas.text(3, y + 1, card.team(which).abbreviation, _SECONDARY, font="4x6")
         line = panel.players[which]
         if line is None:
             continue
-        _quad_player_row(canvas, context, y, line)
-
-
-def _quad_player_row(canvas: Canvas, context: RenderContext, y: int, line: PlayerLine, *, x: int = _Q_NAME_X) -> None:
-    """A player's line from ``x``, running on its own: the name, the plus-minus, then the stats, which scroll when
-    they overflow while everything before them holds still. A name so long it would leave the stats less than
-    `_Q_STATS_LEAST` scrolls too, in the room left before the plus-minus."""
-    marquee = context.marquee
-    plus_minus = _plus_minus_text(line)
-    # The name holds still unless it would leave the stats less than their least: then it scrolls in what's left.
-    room = 128 - x - text_width(f"{plus_minus} ", "5x7") - _Q_STATS_LEAST
-    name_width = text_width(f"{line.name} ", "5x7")
-    if name_width <= room:
-        canvas.text(x, y, line.name, _WHITE, font="5x7")
-    else:
-        name = TextLane(x=x, y=y, width=room - text_width(" ", "5x7"), font="5x7", style=marquee.style)
-        draw_text_lane(canvas, name, line.name, _WHITE, now=context.now, clock=marquee.clock)
-        name_width = room
-    pm_x = x + name_width
-    canvas.text(pm_x, y, plus_minus, _plus_minus_color(line), font="5x7")
-    stats_x = pm_x + text_width(f"{plus_minus} ", "5x7")
-    lane = TextLane(x=stats_x, y=y, width=128 - stats_x, font="5x7", style=marquee.style)
-    draw_text_lane(canvas, lane, _stats_text(line), _STATS_TEAL, now=context.now, clock=marquee.clock)
+        plus_minus = _plus_minus_text(line)
+        # The name holds still unless it would leave the stats less than their least: then it scrolls in what's left.
+        room = 128 - _Q_NAME_X - text_width(f"{plus_minus} ", "5x7") - _Q_STATS_LEAST
+        name_width = text_width(f"{line.name} ", "5x7")
+        if name_width <= room:
+            canvas.text(_Q_NAME_X, y, line.name, _WHITE, font="5x7")
+        else:
+            name = TextLane(x=_Q_NAME_X, y=y, width=room - text_width(" ", "5x7"), font="5x7", style=marquee.style)
+            draw_text_lane(canvas, name, line.name, _WHITE, now=context.now, clock=marquee.clock)
+            name_width = room
+        pm_x = _Q_NAME_X + name_width
+        canvas.text(pm_x, y, plus_minus, _plus_minus_color(line), font="5x7")
+        stats_x = pm_x + text_width(f"{plus_minus} ", "5x7")
+        lane = TextLane(x=stats_x, y=y, width=128 - stats_x, font="5x7", style=marquee.style)
+        draw_text_lane(canvas, lane, _stats_text(line), _STATS_TEAL, now=context.now, clock=marquee.clock)
 
 
 # --- stack 64x64 ------------------------------------------------------------------------------------------
@@ -794,17 +852,17 @@ def _stack_caption(canvas: Canvas, context: RenderContext, card: _Card, panel: C
     """The caption's two lines, centered, scrolling when they overflow; in fewer words where the full ones don't
     fit, a ruling's a pair of lines a half.
 
-    In a play's second half its players take over: one player's points and field goals in place of the detail,
-    under the headline; a basket's scorer over its assister, each by name and points.
+    In a play's second half its players take over: one player's stats that tell its part in place of the detail,
+    under the headline (``4 PF 6 PTS``); a pair, the main player over the second, each by name and the one stat
+    that tells its part (``N.Reid 6 AST``).
     """
     words = _words(panel, card)
     half = caption_half(context, panel)
     second = half is TurnHalf.SECOND and bool(panel.players)
-    assisted = _assisted(panel)
-    if second and assisted is not None:
-        _, scorer, assister = assisted
-        for line, y in zip((scorer, assister), _S_LINES_Y):
-            _stack_points_line(canvas, context, y, line)
+    pair = _pair(panel)
+    if second and pair is not None:
+        for (line, role), y in zip((pair.main, pair.second), _S_LINES_Y):
+            _stack_named_stat(canvas, context, y, line, _role_lead(line, role))
         return
     if words.narrow is None:
         headline, detail = words.headline, words.detail
@@ -815,29 +873,27 @@ def _stack_caption(canvas: Canvas, context: RenderContext, card: _Card, panel: C
     lane = TextLane(x=0, y=_S_LINES_Y[0], width=64, font="4x6", anchor=LaneAnchor.CENTER, style=marquee.style)
     draw_text_lane(canvas, lane, headline, _TONE_COLOR[words.tone], now=context.now, clock=marquee.clock)
     if second:
-        line = panel.players[0]
-        stats = f"{line.points} PTS {line.fg_made}/{line.fg_attempted} FG"
-        draw_centered(canvas, 0, 64, _S_LINES_Y[1], stats, _STATS_TEAL, "4x6")
+        ((line, role),) = panel.roles
+        draw_centered(canvas, 0, 64, _S_LINES_Y[1], _role_stats(line, role), _STATS_TEAL, "4x6")
         return
     lane = TextLane(x=0, y=_S_LINES_Y[1], width=64, font="4x6", anchor=LaneAnchor.CENTER, style=marquee.style)
     draw_text_lane(canvas, lane, detail, _WHITE, now=context.now, clock=marquee.clock)
 
 
-def _stack_points_line(canvas: Canvas, context: RenderContext, y: int, line: PlayerLine) -> None:
-    """A player by name (white) and points (teal), ``S.Sharpe 14 PTS``, centered; a name too long for the line
-    scrolls in the room left of the points, held at the right edge."""
-    name, points = f"{line.name} ", f"{line.points} PTS"
-    points_width = text_width(points, "4x6")
-    if text_width(name + points, "4x6") <= 64:
-        x = (64 - text_width(name + points, "4x6")) // 2
+def _stack_named_stat(canvas: Canvas, context: RenderContext, y: int, line: PlayerLine, stat: str) -> None:
+    """A player by name (white) and one stat (teal), ``N.Reid 6 AST``, centered; a name too long for the line
+    scrolls in the room left of the stat, held at the right edge."""
+    name = f"{line.name} "
+    if text_width(name + stat, "4x6") <= 64:
+        x = (64 - text_width(name + stat, "4x6")) // 2
         canvas.text(x, y, name, _WHITE, font="4x6")
-        canvas.text(x + text_width(name, "4x6"), y, points, _STATS_TEAL, font="4x6")
+        canvas.text(x + text_width(name, "4x6"), y, stat, _STATS_TEAL, font="4x6")
         return
-    room = 64 - points_width - text_width(" ", "4x6")
+    room = 64 - text_width(stat, "4x6") - text_width(" ", "4x6")
     marquee = context.marquee
     lane = TextLane(x=0, y=y, width=room, font="4x6", style=marquee.style)
     draw_text_lane(canvas, lane, line.name, _WHITE, now=context.now, clock=marquee.clock)
-    draw_right_aligned(canvas, 64, y, points, _STATS_TEAL, "4x6")
+    draw_right_aligned(canvas, 64, y, stat, _STATS_TEAL, "4x6")
 
 
 def _stack_name_line(canvas: Canvas, y: int, line: PlayerLine) -> None:

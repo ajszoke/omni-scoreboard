@@ -1,21 +1,24 @@
 """Basketball's events: the taxonomy, and the plays and rulings a board captions.
 
 A caption says only what the data can establish: a made basket (with its assister when one is known), a free throw
-as it lands or a whole trip to the line, a personal foul and the player's count, a technical foul seen through its
-free throw, a timeout and what's left, a won challenge, and a call taken back with no challenge signal. Each is a typed event, and its words on the board (the headline, the detail and the tone
-they're drawn in) come from the event, never from free text.
+as it lands or a whole trip to the line, a personal foul and the player's count, a turnover (with the steal behind
+it when one is known), a technical foul seen through its free throw, a timeout and what's left, a won challenge, and
+a call taken back with no challenge signal. Each is a typed event, and its words on the board (the headline, the
+detail and the tone they're drawn in) come from the event, never from free text.
 
 A headline that belongs to a side leads with the code the card draws for it: the scorer's (``MIN: 3-POINT FG
-GOOD``), the shooter's, the fouler's, the side a technical is charged to (``LAL: TECHNICAL``), and the side whose
-timeout or challenge it was. A call taken back with no challenge belongs to no side, and names none.
+GOOD``), the shooter's, the fouler's, the stealer's (``MIN: STEAL``) or else the side that lost the ball, the side a
+technical is charged to (``LAL: TECHNICAL``), and the side whose timeout or challenge it was. A call taken back with
+no challenge belongs to no side, and names none.
 
 Every headline fits the quad's 6x10 lane (21 characters). One too long for a 16-character lane also comes in fewer
 words for one, and a ruling's full lines don't fit one either, so it comes as a pair of lines for each 6 s half of
 its turn (`CaptionWords.narrow`).
 
-A play features the players it names (`featured`), the main one first: the scorer and then the assister, the
-shooter, the fouler. Held a whole turn, its caption turns to their stat lines for the turn's second half. A timeout
-and a ruling feature no one, so they keep their words all turn.
+A play features the players it names (`featured`), the main one first, each in the part they played
+(`PlayerRole`): the scorer and then the assister, the shooter, the fouler, the stealer and then the player who lost
+the ball. Held a whole turn, its caption turns to their stat lines for the turn's second half, each showing the
+stats that tell that part. A timeout and a ruling feature no one, so they keep their words all turn.
 """
 
 from __future__ import annotations
@@ -34,13 +37,16 @@ __all__ = [
     "CaptionLines",
     "CaptionWords",
     "ChallengeWon",
+    "FeaturedPlayer",
     "FieldGoalMade",
     "FreeThrow",
     "FreeThrows",
     "PersonalFoul",
+    "PlayerRole",
     "ShotValue",
     "TechnicalFoul",
     "TimeoutTaken",
+    "Turnover",
 ]
 
 
@@ -94,7 +100,26 @@ def _both_halves(tone: PlayTone, headline: str, narrow: str, detail: str) -> Cap
     )
 
 
-_NO_ONE: tuple[str, ...] = ()  # the players a timeout or a ruling features
+class PlayerRole(StrEnumMixin, str, Enum):
+    """The part a featured player played, which picks the stats their line shows."""
+
+    SCORER = "scorer"
+    ASSISTER = "assister"
+    SHOOTER = "shooter"  # at the line
+    FOULER = "fouler"
+    STEALER = "stealer"
+    BALL_LOSER = "ball_loser"
+
+
+@dataclass(frozen=True, slots=True)
+class FeaturedPlayer:
+    """A player a play features, by the name its caption gives, and the part they played."""
+
+    name: str
+    role: PlayerRole
+
+
+_NO_ONE: tuple[FeaturedPlayer, ...] = ()  # the players a timeout or a ruling features
 
 
 def _named(player: str) -> None:
@@ -130,8 +155,9 @@ class FieldGoalMade:
             _named(self.assister)
 
     @property
-    def featured(self) -> tuple[str, ...]:
-        return (self.shooter,) if self.assister is None else (self.shooter, self.assister)
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        scorer = FeaturedPlayer(self.shooter, PlayerRole.SCORER)
+        return (scorer,) if self.assister is None else (scorer, FeaturedPlayer(self.assister, PlayerRole.ASSISTER))
 
     def words(self, codes: BySide[str]) -> CaptionWords:
         detail = self.shooter if self.assister is None else f"{self.shooter} ({self.assister} asst.)"
@@ -172,8 +198,8 @@ class FreeThrows:
             raise ValueError("the game's misses include the trip's")
 
     @property
-    def featured(self) -> tuple[str, ...]:
-        return (self.shooter,)
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        return (FeaturedPlayer(self.shooter, PlayerRole.SHOOTER),)
 
     def words(self, codes: BySide[str]) -> CaptionWords:
         lone = self.attempted == 1
@@ -228,8 +254,8 @@ class FreeThrow:
         _free_throw_line(self.made, self.game_made, self.game_attempted)
 
     @property
-    def featured(self) -> tuple[str, ...]:
-        return (self.shooter,)
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        return (FeaturedPlayer(self.shooter, PlayerRole.SHOOTER),)
 
     def words(self, codes: BySide[str]) -> CaptionWords:
         headline = _headline(codes, self.side, f"FT {self.place} {_free_throw_result(self.made)}")
@@ -263,7 +289,7 @@ class TechnicalFoul:
         _free_throw_line(self.made, self.game_made, self.game_attempted)
 
     @property
-    def featured(self) -> tuple[str, ...]:
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
         return _NO_ONE
 
     def words(self, codes: BySide[str]) -> CaptionWords:
@@ -296,8 +322,8 @@ class PersonalFoul:
             raise ValueError(f"a player's foul count is 1..{FOUL_LIMIT}")
 
     @property
-    def featured(self) -> tuple[str, ...]:
-        return (self.player,)
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        return (FeaturedPlayer(self.player, PlayerRole.FOULER),)
 
     def words(self, codes: BySide[str]) -> CaptionWords:
         return _both_halves(
@@ -306,6 +332,38 @@ class PersonalFoul:
             _headline(codes, self.side, "FOUL"),
             f"{self.player} ({_ordinal(self.count)} foul)",
         )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Turnover:
+    """A player lost the ball. With a steal the same read pins on the other side, it's the stealer's play:
+    ``MIN: STEAL`` over ``N.Reid (D.Clingan TO)``, featuring the stealer and then the player who lost the ball.
+    Without one (a travel, a bad pass out of bounds), it's ``POR: TURNOVER`` over the player who lost it, featuring
+    them alone.
+
+    ``side`` is whose play it is: the stealer's side, or without a steal the side that lost the ball.
+    """
+
+    side: HomeAway
+    player: str
+    stealer: str | None = None
+
+    def __post_init__(self) -> None:
+        _named(self.player)
+        if self.stealer is not None:
+            _named(self.stealer)
+
+    @property
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        loser = FeaturedPlayer(self.player, PlayerRole.BALL_LOSER)
+        return (loser,) if self.stealer is None else (FeaturedPlayer(self.stealer, PlayerRole.STEALER), loser)
+
+    def words(self, codes: BySide[str]) -> CaptionWords:
+        if self.stealer is None:
+            headline, detail = _headline(codes, self.side, "TURNOVER"), self.player
+        else:
+            headline, detail = _headline(codes, self.side, "STEAL"), f"{self.stealer} ({self.player} TO)"
+        return CaptionWords(tone=PlayTone.TURNOVER, headline=headline, detail=detail)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -321,7 +379,7 @@ class TimeoutTaken:
             raise ValueError(f"a side has 0..{TIMEOUTS_PER_GAME - 1} timeouts left after taking one")
 
     @property
-    def featured(self) -> tuple[str, ...]:
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
         return _NO_ONE
 
     def words(self, codes: BySide[str]) -> CaptionWords:
@@ -362,7 +420,7 @@ class ChallengeWon:
     change: PlayerCallChange | None = None
 
     @property
-    def featured(self) -> tuple[str, ...]:
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
         return _NO_ONE
 
     def words(self, codes: BySide[str]) -> CaptionWords:
@@ -394,7 +452,7 @@ class CallReversed:
         return None
 
     @property
-    def featured(self) -> tuple[str, ...]:
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
         return _NO_ONE
 
     def words(self, codes: BySide[str]) -> CaptionWords:
@@ -406,6 +464,14 @@ class CallReversed:
 
 
 BasketballCaption = (
-    FieldGoalMade | FreeThrow | FreeThrows | PersonalFoul | TechnicalFoul | TimeoutTaken | ChallengeWon | CallReversed
+    FieldGoalMade
+    | FreeThrow
+    | FreeThrows
+    | PersonalFoul
+    | Turnover
+    | TechnicalFoul
+    | TimeoutTaken
+    | ChallengeWon
+    | CallReversed
 )
 """Anything a basketball card captions: a play, a timeout, or a ruling."""

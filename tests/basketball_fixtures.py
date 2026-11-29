@@ -59,6 +59,7 @@ from omni.events.basketball import (
     ShotValue,
     TechnicalFoul,
     TimeoutTaken,
+    Turnover,
 )
 from omni.providers.nba_teams import NbaTeamRegistry
 from omni.renderers.period_style import PeriodStyle
@@ -313,8 +314,10 @@ _COUNTS = (4.0,)  # the lanes' first turn to their counts
 # A play held a whole turn turns to its players' lines for its second half, each as the read that told the play had
 # it: a basket's scorer over its assister, or the headline over the one player's line.
 _EDWARDS = _P("A.Edwards", 12, 9, 16, 4, 9, 6, 6, 0, 4, 3, 1, 0, 2, 1)
-_REID = _P("N.Reid", 5, 4, 8, 2, 4, 1, 2, 1, 3, 3, 0, 1, 1, 1)
+_REID = _P("N.Reid", 5, 4, 8, 2, 4, 1, 2, 1, 3, 6, 0, 1, 1, 1)
+_REID_STEAL = _P("N.Reid", 5, 4, 8, 2, 4, 1, 2, 1, 3, 3, 2, 1, 1, 1)  # his second steal counted
 _CLINGAN = _P("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 1, 4)  # his fourth foul counted
+_CLINGAN_TO = _P("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 3, 3)  # his third turnover counted
 _EDWARDS_AT_THE_LINE = _P("A.Edwards", 15, 8, 15, 4, 9, 6, 7, 0, 4, 3, 1, 0, 2, 1)  # his first free throw in
 _EDWARDS_AND_ONE = _P("A.Edwards", 15, 9, 16, 4, 9, 7, 7, 0, 4, 3, 1, 0, 2, 1)  # the basket and its free throw
 _STATS_HOME = side(70, 5, True, (26, 33, 11))
@@ -330,6 +333,7 @@ def _with_players(key: str, event: BasketballCaption, *players: PlayerLine) -> S
         home_win=86.0,
         records=(_POR, _MIN),
         bottom=caption(event, *players),
+        fouls=(5, 3),
     )
     return Specimen(key, game_card(payload), _utc("2026-11-17T02:42:30Z"), profiles=_NO_SINGLE)
 
@@ -647,6 +651,8 @@ SPECIMENS: tuple[Specimen, ...] = (
         FreeThrow(side=H, shooter="A.Edwards", place=1, made=True, game_made=6, game_attempted=7),
         _EDWARDS_AT_THE_LINE,
     ),
+    _with_players("live-steal-stats", Turnover(side=H, player="D.Clingan", stealer="N.Reid"), _REID_STEAL, _CLINGAN_TO),
+    _with_players("live-turnover-stats", Turnover(side=A, player="D.Clingan"), _CLINGAN_TO),
     _with_players(
         "live-and-one-stats",
         FreeThrows(side=H, shooter="A.Edwards", made=1, attempted=1, game_made=7, game_attempted=7),

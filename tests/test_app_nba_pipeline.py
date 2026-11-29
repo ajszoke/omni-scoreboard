@@ -320,6 +320,19 @@ def test_a_basket_from_the_lines_clears_the_delay_and_holds_the_panel_for_a_turn
     assert caption.players == (_line("A.Shooter", 1),)  # as the read that told it had them, for its second half
 
 
+def test_a_turnover_set_aside_for_the_basket_behind_it_is_said_so() -> None:
+    board = _Board()
+    _under_way(board)
+    lost = player("A.Shooter", 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0)  # a turnover, first in the feed's rows
+    board.players(
+        (1, A, lost), (2, H, _line("H.Home", 1)), (3, H, player("H.Helper", 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0))
+    )
+    board.slate(_state(scores=(10, 10)))
+    skipped = board.refresh(30 * S).skipped
+    assert skipped == ("nba:balldontlie:1: caption 1 (Turnover) set aside for a play behind it",)
+    assert isinstance(board.bottom(), CaptionPanel) and isinstance(board.bottom().caption, FieldGoalMade)
+
+
 def test_on_the_slate_alone_the_panel_has_no_captions_and_shows_the_line_score() -> None:
     board = _Board(lines=False)
     _under_way(board)

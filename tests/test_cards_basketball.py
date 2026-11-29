@@ -26,7 +26,7 @@ from omni.domain.basketball import (
     ScoringRun,
     TeamBox,
 )
-from omni.events.basketball import FieldGoalMade, PersonalFoul, ShotValue, TimeoutTaken
+from omni.events.basketball import FieldGoalMade, PersonalFoul, PlayerRole, ShotValue, TimeoutTaken
 from tests.basketball_fixtures import MIN_FINAL, MIN_Q3, POR_FINAL, POR_Q3
 
 A, H = HomeAway.AWAY, HomeAway.HOME
@@ -151,3 +151,9 @@ def test_a_caption_panel_takes_only_lines_it_features() -> None:
     assert CaptionPanel.of(foul, [_SHARPE]).players == (_SHARPE,)
     assert CaptionPanel.of(foul, [_AVDIJA]) == CaptionPanel(caption=foul)  # someone else's: it keeps its words
     assert CaptionPanel.of(foul, ()) == CaptionPanel(caption=foul)
+
+
+def test_a_captions_roles_pair_each_players_line_with_its_part() -> None:
+    panel = CaptionPanel(caption=_ASSISTED, players=(_SHARPE, _AVDIJA))
+    assert panel.roles == ((_SHARPE, PlayerRole.SCORER), (_AVDIJA, PlayerRole.ASSISTER))
+    assert CaptionPanel(caption=_ASSISTED).roles == ()

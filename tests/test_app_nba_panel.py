@@ -1,15 +1,23 @@
 """The NBA live card's bottom panel: a play alone holds its turn (with its players' lines for its second half), two
 or more run 6 s each with no count drawn on any board, a timeout or a ruling holds a whole turn, the stat rotation in
 its order (the stat panels alone through a timeout, the line score alone without the players' lines), every change
-on the card's own half boundaries, and a caption that no confirmed frame carried by its latest start is dropped,
-never shown late."""
+on the card's own half boundaries, a turnover that never holds up another play, and a caption that no confirmed frame
+carried by its latest start is dropped, never shown late."""
 
 from __future__ import annotations
 
 import re
 from datetime import timedelta
 
-from omni.app.nba_panel import BottomPanelQueue, PanelPolicy, PanelView, QueuedCaption, StatPanel, whole_turn
+from omni.app.nba_panel import (
+    BottomPanelQueue,
+    PanelPolicy,
+    PanelView,
+    QueuedCaption,
+    StatPanel,
+    filler,
+    whole_turn,
+)
 from omni.cards.basketball import (
     BottomPanel,
     CaptionPanel,
@@ -27,6 +35,7 @@ from omni.events.basketball import (
     PersonalFoul,
     ShotValue,
     TimeoutTaken,
+    Turnover,
 )
 from omni.panels.geometry import geometry_for
 from omni.renderers.canvas import DrawOp, RecordingCanvas
@@ -250,6 +259,37 @@ def test_a_timeout_and_a_ruling_hold_a_whole_turn_even_in_a_run() -> None:
         (30, "line score"),
     ]
     assert whole_turn(TimeoutTaken(side=H, left=5)) and not whole_turn(_basket(1))
+
+
+_TURNOVER = Turnover(side=H, player="H.Home1")
+
+
+def test_a_turnover_with_a_play_waiting_behind_it_is_set_aside_and_said_so() -> None:
+    card = _Card()
+    turnover = _queued(_TURNOVER, T0, order=1)
+    card.panel.offer(turnover)
+    card.panel.offer(_queued(_basket(1), T0, order=2))
+    card.up()
+    assert card.run(0, 24) == [(0, "A.Shooter1"), (12, "line score")]
+    assert card.panel.set_aside() == [turnover] and card.panel.set_aside() == []
+    assert filler(_TURNOVER) and not filler(_basket(1)) and not whole_turn(_TURNOVER)
+
+
+def test_a_turnover_alone_holds_its_turn_and_gives_way_to_a_play_at_the_next_half_boundary() -> None:
+    alone = _Card()
+    alone.panel.offer(_queued(_TURNOVER, T0))
+    alone.up()
+    assert alone.run(0, 24) == [(0, "Turnover"), (12, "line score")]
+    card = _Card()
+    card.panel.offer(_queued(_TURNOVER, T0))
+    card.up()
+    changes = card.run(0, 4)
+    card.panel.offer(_queued(_basket(1), T0 + 4 * S, order=2))
+    changes += card.run(4, 5)
+    assert card.panel.next_change(T0 + 5 * S, PLAY) == T0 + 6 * S  # seen at 4 s, in its first half: at 6 s
+    changes += card.run(5, 20)
+    assert changes == [(0, "Turnover"), (4, "Turnover"), (5, "Turnover"), (6, "A.Shooter1"), (18, "line score")]
+    assert card.panel.set_aside() == []
 
 
 def test_a_lone_play_whose_run_partner_cant_go_up_holds_a_whole_turn() -> None:

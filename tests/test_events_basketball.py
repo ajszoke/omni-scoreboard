@@ -14,13 +14,16 @@ from omni.events.basketball import (
     CaptionLines,
     CaptionWords,
     ChallengeWon,
+    FeaturedPlayer,
     FieldGoalMade,
     FreeThrow,
     FreeThrows,
     PersonalFoul,
+    PlayerRole,
     ShotValue,
     TechnicalFoul,
     TimeoutTaken,
+    Turnover,
 )
 
 A, H = HomeAway.AWAY, HomeAway.HOME
@@ -45,10 +48,12 @@ def test_a_made_basket_names_its_team_its_value_and_its_assister() -> None:
 
 def test_a_made_basket_features_its_scorer_then_its_assister() -> None:
     assert FieldGoalMade(side=A, shooter="S.Sharpe", value=ShotValue.THREE, assister="D.Avdija").featured == (
-        "S.Sharpe",
-        "D.Avdija",
+        FeaturedPlayer("S.Sharpe", PlayerRole.SCORER),
+        FeaturedPlayer("D.Avdija", PlayerRole.ASSISTER),
     )
-    assert FieldGoalMade(side=H, shooter="A.Edwards", value=ShotValue.TWO).featured == ("A.Edwards",)
+    assert FieldGoalMade(side=H, shooter="A.Edwards", value=ShotValue.TWO).featured == (
+        FeaturedPlayer("A.Edwards", PlayerRole.SCORER),
+    )
 
 
 @pytest.mark.parametrize("names", [("", None), ("A.Edwards", "")])
@@ -76,7 +81,7 @@ def test_free_throws_say_whose_they_were_and_how_many_went_in(
     assert trip.words(CODES) == CaptionWords(
         tone=tone, headline=headline, detail="A.Edwards (6/9 FT)", narrow=(lines, lines) if lines else None
     )
-    assert trip.featured == ("A.Edwards",)
+    assert trip.featured == (FeaturedPlayer("A.Edwards", PlayerRole.SHOOTER),)
 
 
 _TRIP: dict[str, Any] = {
@@ -126,7 +131,7 @@ def test_a_free_throw_says_whose_it_was_its_place_and_result_but_never_the_trips
         narrow=(CaptionLines(headline, "A.Edwards"), CaptionLines(headline, "6/7 FT")),
     )
     assert "OF" not in headline
-    assert shot.featured == ("A.Edwards",)
+    assert shot.featured == (FeaturedPlayer("A.Edwards", PlayerRole.SHOOTER),)
 
 
 _SHOT: dict[str, Any] = {
@@ -206,13 +211,36 @@ def test_a_foul_names_the_foulers_team_and_the_players_count(count: int, detail:
         detail=f"D.Clingan ({detail} foul)",
         narrow=(narrow, narrow),
     )
-    assert foul.featured == ("D.Clingan",)
+    assert foul.featured == (FeaturedPlayer("D.Clingan", PlayerRole.FOULER),)
 
 
 @pytest.mark.parametrize("changes", [{"count": 0}, {"count": 7}, {"player": ""}], ids=str)
 def test_a_foul_refuses_an_impossible_count(changes: dict[str, Any]) -> None:
     with pytest.raises(ValueError):
         PersonalFoul(**{"side": A, "player": "D.Clingan", "count": 2, **changes})
+
+
+def test_a_turnover_with_a_steal_is_the_stealers_play_and_features_him_then_the_player_who_lost_it() -> None:
+    steal = Turnover(side=H, player="D.Clingan", stealer="N.Reid")
+    assert steal.words(CODES) == CaptionWords(
+        tone=PlayTone.TURNOVER, headline="MIN: STEAL", detail="N.Reid (D.Clingan TO)"
+    )
+    assert steal.featured == (
+        FeaturedPlayer("N.Reid", PlayerRole.STEALER),
+        FeaturedPlayer("D.Clingan", PlayerRole.BALL_LOSER),
+    )
+
+
+def test_a_turnover_with_no_steal_is_the_side_that_lost_it_and_features_the_player_who_did() -> None:
+    lost = Turnover(side=A, player="D.Clingan")
+    assert lost.words(CODES) == CaptionWords(tone=PlayTone.TURNOVER, headline="POR: TURNOVER", detail="D.Clingan")
+    assert lost.featured == (FeaturedPlayer("D.Clingan", PlayerRole.BALL_LOSER),)
+
+
+@pytest.mark.parametrize("names", [("", None), ("D.Clingan", "")])
+def test_a_turnover_names_real_players(names: tuple[str, str | None]) -> None:
+    with pytest.raises(ValueError):
+        Turnover(side=A, player=names[0], stealer=names[1])
 
 
 def test_a_timeout_names_the_team_and_whats_left_and_features_no_one() -> None:

@@ -23,7 +23,7 @@ from omni.core.colors import RGBColor
 from omni.core.enum import GameStatus, HomeAway, League, PanelProfile
 from omni.core.ids import LeagueScopedId, SourceRef
 from omni.domain.baseball import WinLossRecord
-from omni.domain.basketball import BasketballPhase, BySide, CallChange, PlayerCallChange, ScoringRun
+from omni.domain.basketball import BasketballPhase, BySide, CallChange, PlayerCallChange, PlayerLine, ScoringRun
 from omni.domain.contest import GolfTournament
 from omni.domain.football import PlayTone
 from omni.events.basketball import (
@@ -31,10 +31,12 @@ from omni.events.basketball import (
     CallReversed,
     ChallengeWon,
     FieldGoalMade,
+    FreeThrow,
     PersonalFoul,
     ShotValue,
     TechnicalFoul,
     TimeoutTaken,
+    Turnover,
 )
 from omni.panels.geometry import geometry_for
 from omni.renderers.basketball_pregame import BasketballPregameRenderer
@@ -550,29 +552,89 @@ def test_a_ruling_splits_its_words_across_its_own_halves_on_the_stack() -> None:
     assert [op.text for op in _turn(panels, STACK, 13.0)] == ["FOUL OFF", "T.Camara"]
 
 
-def test_on_the_quad_a_plays_second_half_puts_its_players_lines_where_its_words_were() -> None:
-    one = _turn([(0.0, _FOUL)], QUAD, 7.0)
-    headline = next(op for op in one if op.text == "POR: PERSONAL FOUL")
-    assert headline.color == TONE[PlayTone.ALERT]
-    name, plus_minus, stats = (op for op in one if op.y == 55)
-    assert (name.text, name.x, plus_minus.text, stats.text) == ("D.Clingan", 0, "-6", "6 PTS 3/5 FG")
-    assert stats.color == TEAL
-    two = _turn([(0.0, _ASSISTED)], QUAD, 7.0)
-    assert not any("FG GOOD" in op.text for op in two)  # the scorer's line takes the headline's row
-    labels = [(op.text, op.color) for op in two if op.x == 3]
-    assert labels == [("MIN", TONE[PlayTone.SCORE]), ("AST", SECONDARY)]
-    assert [op.text for op in two if op.x == 18] == ["A.Edwards", "N.Reid"]
+_LOSER = player("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 3, 3)  # 3 TO, 6 PTS
+_STEALER = player("N.Reid", 5, 4, 8, 0, 0, 1, 2, 1, 3, 3, 2, 1, 1, 1)  # 2 STL, 9 PTS
+_STEAL = CaptionPanel(
+    caption=Turnover(side=HomeAway.HOME, player="D.Clingan", stealer="N.Reid"), players=(_STEALER, _LOSER)
+)
 
 
-def test_on_the_stack_a_plays_second_half_shows_its_player_under_the_headline_or_both_by_name_and_points() -> None:
-    one = _turn([(0.0, _FOUL)], STACK, 7.0)
-    assert [op.text for op in one] == ["POR: FOUL", "6 PTS 3/5 FG"]
-    two = _turn([(0.0, _ASSISTED)], STACK, 7.0)
-    assert [(op.text, op.color) for op in two] == [
+def _rows(panel: CaptionPanel, profile: PanelProfile) -> list[tuple[str, int, RGBColor | None]]:
+    """What a caption's second half draws under the divider: each text, where it starts, and its color."""
+    return [(op.text, op.x, op.color) for op in _turn([(0.0, panel)], profile, 7.0)]
+
+
+def test_on_the_quad_a_plays_second_half_puts_its_players_where_its_words_were_each_with_the_stats_of_its_part() -> (
+    None
+):
+    assert _rows(_FOUL, QUAD) == [
+        ("POR: PERSONAL FOUL", 0, TONE[PlayTone.ALERT]),
+        ("D.Clingan", 0, WHITE),
+        ("4 PF 6 PTS", 50, TEAL),  # after the name and a space, held still: no plus-minus
+    ]
+    assert _rows(_ASSISTED, QUAD) == [  # the scorer's line takes the headline's row
+        ("MIN", 3, TONE[PlayTone.SCORE]),
+        ("A.Edwards", 18, WHITE),
+        ("28 PTS 9/16", 68, TEAL),
+        ("AST", 3, SECONDARY),
+        ("N.Reid", 18, WHITE),
+        ("9 PTS 3 AST", 53, TEAL),
+    ]
+    assert _rows(_STEAL, QUAD) == [
+        ("MIN", 3, TONE[PlayTone.TURNOVER]),
+        ("N.Reid", 18, WHITE),
+        ("2 STL 9 PTS", 53, TEAL),
+        ("TO", 3, SECONDARY),
+        ("D.Clingan", 18, WHITE),
+        ("3 TO 6 PTS", 68, TEAL),
+    ]
+
+
+@pytest.mark.parametrize(
+    "event, line, stats",
+    [
+        (
+            FreeThrow(side=HomeAway.HOME, shooter="A.Edwards", place=1, made=True, game_made=6, game_attempted=6),
+            _SCORER,
+            "28 PTS 6/6 FT",
+        ),
+        (FieldGoalMade(side=HomeAway.HOME, shooter="A.Edwards", value=ShotValue.TWO), _SCORER, "28 PTS 9/16"),
+        (Turnover(side=HomeAway.AWAY, player="D.Clingan"), _LOSER, "3 TO 6 PTS"),
+    ],
+    ids=["free-throw", "basket", "turnover"],
+)
+def test_one_players_line_shows_the_stats_of_its_part_on_both_boards(
+    event: BasketballCaption, line: PlayerLine, stats: str
+) -> None:
+    panel = CaptionPanel(caption=event, players=(line,))
+    assert [text for text, _, _ in _rows(panel, QUAD)][1:] == [line.name, stats]
+    assert [text for text, _, _ in _rows(panel, STACK)][1:] == [stats]  # under the headline, unnamed
+
+
+def test_a_name_too_long_for_its_quad_row_scrolls_in_the_room_left_before_its_stats() -> None:
+    long = player("N.Alexander-Walker", 12, 6, 11, 2, 5, 2, 2, 0, 3, 14, 1, 0, 1, 2)  # 16 PTS 14 AST
+    basket = FieldGoalMade(side=HomeAway.HOME, shooter="A.Edwards", value=ShotValue.TWO, assister=long.name)
+    panel = CaptionPanel(caption=basket, players=(_SCORER, long))
+    name, stats = [op for op in _turn([(0.0, panel)], QUAD, 7.0) if op.y == 55 and op.x > 3]
+    assert long.name.startswith(name.text) and name.text != long.name and name.x == 18
+    assert stats.text == "16 PTS 14 AST" and stats.x + 13 * 5 == 128  # held at the row's end
+
+
+def test_on_the_stack_a_plays_second_half_shows_its_player_under_the_headline_or_a_pair_by_name_and_part() -> None:
+    assert _rows(_FOUL, STACK)[0][0] == "POR: FOUL" and [text for text, _, _ in _rows(_FOUL, STACK)][1:] == [
+        "4 PF 6 PTS"
+    ]
+    assert [(text, color) for text, _, color in _rows(_ASSISTED, STACK)] == [
         ("A.Edwards ", WHITE),
         ("28 PTS", TEAL),
         ("N.Reid ", WHITE),
-        ("9 PTS", TEAL),
+        ("3 AST", TEAL),
+    ]
+    assert [(text, color) for text, _, color in _rows(_STEAL, STACK)] == [
+        ("N.Reid ", WHITE),
+        ("2 STL", TEAL),
+        ("D.Clingan ", WHITE),
+        ("3 TO", TEAL),
     ]
 
 
@@ -641,6 +703,21 @@ def test_a_scoring_play_turns_its_teams_score_green_and_nothing_else_does(profil
     assert _scores(_live(bottom=basket), profile) == {"58": WHITE, "68": GREEN}
     assert _scores(_live(bottom=foul), profile) == _scores(_live(bottom=reversal), profile)
     assert _scores(_live(bottom=foul), profile) == _scores(_live(), profile) == {"58": WHITE, "68": WHITE}
+
+
+@pytest.mark.parametrize("profile", [QUAD, STACK])
+def test_a_scoring_plays_score_stays_green_all_its_turn_through_its_players_half(profile: PanelProfile) -> None:
+    width, height = geometry_for(profile).size
+    clock = LaneClock()
+    for second in range(12):
+        lanes = clock.frame(_PRESENTATION, _START + timedelta(seconds=second))
+        context = RenderContext(profile=profile, now=T, timezone=ZONE, marquee=Marquee(clock=lanes))
+        canvas = RecordingCanvas(width, height)
+        LiveBasketballRenderer().render(game_card(_live(bottom=_ASSISTED)), context, canvas)
+        lanes.commit()
+        texts = canvas.texts()
+        assert {op.text: op.color for op in texts if op.text in ("58", "68")} == {"58": WHITE, "68": GREEN}
+        assert any("28 PTS" in op.text for op in texts) is (second >= 6)  # the scorer's line, in the second half
 
 
 @pytest.mark.parametrize("profile", PROFILES)

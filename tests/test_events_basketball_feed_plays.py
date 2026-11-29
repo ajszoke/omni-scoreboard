@@ -1,5 +1,5 @@
-"""The NBA feed deriver's plays: baskets and their assists, free throws one at a time or as a trip, the order of two
-plays in one read, and the players' lines each carries.
+"""The NBA feed deriver's plays: baskets and their assists, free throws one at a time or as a trip, turnovers and the
+steals behind them, the order of two plays in one read, and the players' lines each carries.
 
 Each trip to the line here follows a foul by the other side, so its free throws have a foul behind them.
 """
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from omni.core.clock import MonotonicTime
 from omni.domain.basketball import BasketballPhase, GameClock, PlayerLine
-from omni.events.basketball import FieldGoalMade, FreeThrow, FreeThrows, PersonalFoul, ShotValue
+from omni.events.basketball import FieldGoalMade, FreeThrow, FreeThrows, PersonalFoul, ShotValue, Turnover
 from omni.events.basketball_feed import FeedCaption, FeedUpdate, HeldCaption, HeldReason
 from tests.basketball_feed_game import A, H, Game, clock, told, told_as
 
@@ -511,3 +511,80 @@ def test_a_trip_a_slate_ends_carries_the_shooters_line_from_the_last_lines_read(
     ended = game.slate(at_clock=clock(1, 5))  # 21 s on
     assert told(ended) == [FreeThrows(side=A, shooter="S.Sharpe", made=2, attempted=2, game_made=2, game_attempted=2)]
     assert ended.captions[0].players == (shooter,)
+
+
+# --- turnovers ----------------------------------------------------------------------------------------------
+
+
+def test_a_turnover_no_steal_explains_is_the_side_that_lost_it_with_the_players_line() -> None:
+    game = _game()
+    game.bump(1, tov=1)
+    update = game.lines()
+    assert told(update) == [Turnover(side=A, player="S.Sharpe")]
+    assert update.captions[0].players == (_line(game, 1),) and update.captions[0].players[0].turnovers == 1
+
+
+def test_a_turnover_with_the_other_sides_one_steal_is_the_stealers_play_with_both_lines() -> None:
+    game = _game()
+    game.bump(1, tov=1)
+    game.bump(12, stl=1)
+    update = game.lines()
+    assert told(update) == [Turnover(side=H, player="S.Sharpe", stealer="N.Reid")]
+    assert update.captions[0].players == (_line(game, 12), _line(game, 1))
+
+
+def test_a_steal_pairs_only_when_the_read_leaves_no_doubt_and_otherwise_the_turnovers_go_alone() -> None:
+    game = _game()
+    game.bump(1, tov=1)
+    game.bump(3, tov=1)  # two turnovers: which one was stolen?
+    game.bump(12, stl=1)
+    assert told(game.lines()) == [Turnover(side=A, player="S.Sharpe"), Turnover(side=A, player="J.Grant")]
+    game.bump(1, tov=1)
+    game.bump(12, stl=1)
+    game.bump(13, stl=1)  # two stealers for one turnover
+    assert told(game.lines()) == [Turnover(side=A, player="S.Sharpe")]
+    game.bump(1, tov=1)
+    game.bump(12, stl=2)  # one player's two steals
+    assert told(game.lines()) == [Turnover(side=A, player="S.Sharpe")]
+    game.bump(12, stl=1)  # a steal with no turnover to pair
+    assert told(game.lines()) == []
+
+
+def test_an_offensive_foul_is_told_once_as_the_foul_and_a_later_turnover_of_the_same_line_alone() -> None:
+    game = _game()
+    game.bump(1, pf=1, tov=1)
+    assert told(game.lines()) == [PersonalFoul(side=A, player="S.Sharpe", count=1)]
+    game.bump(1, pf=1, tov=2)  # a foul and two turnovers: one of them was the foul
+    assert told(game.lines()) == [
+        PersonalFoul(side=A, player="S.Sharpe", count=2),
+        Turnover(side=A, player="S.Sharpe"),
+    ]
+
+
+def test_a_turnover_or_a_steal_moved_to_a_teammate_is_no_new_one_and_one_taken_back_no_caption() -> None:
+    game = _game()
+    game.bump(1, tov=1)
+    game.bump(12, stl=1)
+    game.lines()
+    game.bump(1, tov=-1)
+    game.bump(3, tov=1)
+    game.bump(12, stl=-1)
+    game.bump(13, stl=1)
+    assert game.lines().captions == ()
+    game.bump(13, stl=-1)
+    game.bump(12, stl=1)  # moved back, beside a new turnover: no steal to pair it with
+    game.bump(2, tov=1)
+    assert told(game.lines()) == [Turnover(side=A, player="D.Avdija")]
+    game.bump(2, tov=-1)
+    assert game.lines().captions == ()
+
+
+def test_a_turnover_takes_its_place_among_a_reads_plays_by_the_feeds_row_order() -> None:
+    game = _game()
+    game.bump(11, tov=1)
+    game.bump(1, fg=1)
+    game.bump(2, ast=1)
+    assert told(game.lines()) == [
+        FieldGoalMade(side=A, shooter="S.Sharpe", value=TWO, assister="D.Avdija"),
+        Turnover(side=H, player="A.Edwards"),
+    ]

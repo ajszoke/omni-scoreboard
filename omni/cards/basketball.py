@@ -42,7 +42,7 @@ from omni.domain.basketball import (
     best_player,
     by_plus_minus,
 )
-from omni.events.basketball import BasketballCaption
+from omni.events.basketball import BasketballCaption, PlayerRole
 
 __all__ = [
     "FINAL_LAYOUT",
@@ -71,8 +71,9 @@ class CaptionPanel:
     """One caption: a play, a timeout or a ruling.
 
     ``players`` are the lines of the players a play features (the scorer then the assister, the shooter, the
-    fouler), as the read that told it had them, when its caption holds a whole turn: its second half shows them in
-    place of its words. None for a caption that keeps its words all turn: one in a run, a timeout or a ruling.
+    fouler, the stealer then the player who lost the ball), as the read that told it had them, when its caption
+    holds a whole turn: its second half shows them in place of its words. None for a caption that keeps its words
+    all turn: one in a run, a timeout or a ruling.
     """
 
     caption: BasketballCaption
@@ -89,9 +90,15 @@ class CaptionPanel:
         lines = tuple(players)
         return cls(caption=caption, players=lines if cls._featured(caption, lines) else ())
 
+    @property
+    def roles(self) -> tuple[tuple[PlayerLine, PlayerRole], ...]:
+        """Each player's line beside the part they played, in the caption's order; none without the lines."""
+        return tuple(zip(self.players, (featured.role for featured in self.caption.featured)))
+
     @staticmethod
     def _featured(caption: BasketballCaption, players: tuple[PlayerLine, ...]) -> bool:
-        return bool(players) and tuple(line.name for line in players) == caption.featured
+        names = tuple(featured.name for featured in caption.featured)
+        return bool(players) and tuple(line.name for line in players) == names
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -235,8 +242,8 @@ GAME_LAYOUT = LayoutSupport(
         _STACK_RECORD,
         "stack_64x64: the box score keeps FG% and rebounds, and a player's line its points and field goals",
         "stack_64x64: a ruling's words split across the turn's halves",
-        "stack_64x64: a play's second half shows its player's points and field goals under the headline, or, for "
-        "two players, each one's name and points, the headline left out",
+        "stack_64x64: a play's second half shows one player's stats under the headline, without the name; two "
+        "players take both lines, each one's name and the one stat that tells its part, the headline left out",
         "stack_64x64: a run is one line (MIN 7-0 OBS, OBS RUN cut short) and takes the bottom panel from the line"
         " score and the stat panels, though never a caption",
         "stack_64x64: the counts stack the timeouts left over the fouls, without the ×, the fouls in 4x6 under the score",
