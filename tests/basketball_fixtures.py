@@ -457,6 +457,59 @@ _END_Q1 = live(
     fouls=(3, 5),
 )
 
+# Both scores past 100, DEN at LAL late in a season: the lanes, a caption's two halves, a run, a period's end, the
+# overtime and the final, so every board is seen with 1xx scores. DEN's ten fouls put LAL in the bonus.
+_DEN_3 = side(108, 2, False, (28, 24, 30, 26))
+_LAL_3 = side(112, 1, True, (25, 27, 31, 29))
+_REAVES = _P("A.Reaves", 9, 8, 15, 3, 7, 5, 6, 0, 4, 5, 1, 0, 2, 2)  # 24 PTS 8/15 FG
+_JAMES = _P("L.James", 11, 10, 18, 2, 5, 6, 8, 1, 7, 11, 2, 1, 3, 1)  # 28 PTS 11 AST
+
+
+def _three_digit(bottom: BottomPanel = LineScorePanel(), **changes: Any) -> BasketballGameCardPayload:
+    fields: dict[str, Any] = {"home_win": 71.0, "records": (_DEN_LATE, _LAL_LATE), "bottom": bottom, "fouls": (10, 4)}
+    fields.update(changes)
+    return live(_DEN_3, _LAL_3, 4, 2520, **fields)
+
+
+_THREE_DIGIT_END = live(
+    side(112, 2, False, (28, 24, 30, 30)),
+    side(112, 1, True, (25, 27, 31, 29)),
+    4,
+    None,
+    home_win=50.0,
+    records=(_DEN_LATE, _LAL_LATE),
+    phase=BasketballPhase.END_OF_PERIOD,
+    fouls=(10, 4),
+)
+_THREE_DIGIT_OT = live(
+    side(121, 1, False, (28, 24, 30, 30, 9)),
+    side(119, 0, True, (25, 27, 31, 29, 7)),
+    5,
+    620,
+    home_win=58.0,
+    records=(_DEN_LATE, _LAL_LATE),
+    fouls=(4, 2),
+)
+_THREE_DIGIT_FINAL = live(
+    side(118, None, False, (28, 24, 30, 36)),
+    side(114, None, False, (25, 27, 31, 31)),
+    4,
+    None,
+    home_win=None,
+    records=(WinLossRecord(wins=42, losses=30), WinLossRecord(wins=44, losses=28)),
+    phase=BasketballPhase.FINAL,
+)
+_DEN_FINAL = (
+    _P("J.Murray", 6, 12, 21, 4, 9, 6, 6, 0, 3, 7, 1, 0, 2, 2),
+    _P("N.Jokic", 9, 13, 20, 1, 3, 4, 5, 4, 12, 14, 2, 1, 4, 3),
+)
+_LAL_FINAL = (_JAMES, _REAVES)
+
+
+def _three(key: str, payload: BasketballGameCardPayload, **changes: Any) -> Specimen:
+    return Specimen(key, game_card(payload, away="DEN", home="LAL"), _utc("2026-03-20T04:20:00Z"), **changes)
+
+
 _ORL_BOS_RANKS = BySide[StandingRanks | None](
     StandingRanks(conference=6, division=2), StandingRanks(conference=9, division=3)
 )
@@ -813,6 +866,33 @@ SPECIMENS: tuple[Specimen, ...] = (
         "final-overtime",
         game_card(_with_best(_FINAL_OT, DET_FINAL, GSW_FINAL), away="DET", home="GSW"),
         _utc("2026-11-17T04:40:00Z"),
+        profiles=frozenset({QUAD, SINGLE}),
+        moments=_ONE,
+    ),
+    _three("three-digit-live", _three_digit()),
+    _three(
+        "three-digit-caption",
+        _three_digit(
+            caption(
+                FieldGoalMade(side=H, shooter="A.Reaves", value=ShotValue.THREE, assister="L.James"), _REAVES, _JAMES
+            )
+        ),
+    ),
+    _three(
+        "three-digit-run",
+        _three_digit(run=ScoringRun(team=H, scored=10, allowed=0, span_seconds=161)),
+        profiles=_NO_SINGLE,
+    ),
+    _three("three-digit-end-4th", _THREE_DIGIT_END),
+    _three("three-digit-overtime", _THREE_DIGIT_OT),
+    _three(
+        "three-digit-final",
+        _with_best(_THREE_DIGIT_FINAL, _DEN_FINAL, _LAL_FINAL),
+        profiles=frozenset({STACK}),
+    ),
+    _three(
+        "three-digit-final",
+        _with_best(_THREE_DIGIT_FINAL, _DEN_FINAL, _LAL_FINAL),
         profiles=frozenset({QUAD, SINGLE}),
         moments=_ONE,
     ),
