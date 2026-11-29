@@ -117,6 +117,15 @@ def test_the_pacers_alt_shows_the_same_stroked_p_and_gold_ball_on_white() -> Non
     assert _count(tile, _gold) >= 18  # the ball
 
 
+@pytest.mark.parametrize("suffix", ["", "-alt"])
+def test_the_grizzly_sits_a_pixel_low_with_field_still_below_it(suffix: str) -> None:
+    tile = _tile("MEM", suffix)
+    field = tile.pixel(0, 0)
+    clear = [all(tile.pixel(x, y) == field for x in range(tile.width)) for y in range(tile.height)]
+    assert clear[:3] == [True, True, False]  # two rows of field above, then the mark
+    assert clear[-1]  # and a row of field still below it: nothing clipped
+
+
 @pytest.mark.parametrize("abbreviation", ["PHI", "UTA"])
 def test_a_dark_base_shows_the_mark_drawn_for_dark_backgrounds(abbreviation: str) -> None:
     # The 76ers' blue 6 and the Jazz's purple note vanish on their base; the dark-surface mark draws

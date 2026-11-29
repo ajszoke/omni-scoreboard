@@ -97,6 +97,7 @@ _BASE_TREAT: dict[str, Treatment] = {
     "DET": _on("DET", "base", crop=(0.08, 0.08, 0.92, 0.92), crop_round=True),
     "HOU": _on("HOU", "base", recolors=((RGBColor(206, 14, 45), _WHITE, 60),)),  # white R on red
     "IND": _on("IND", "base", outline=_PACERS_SILVER),  # the navy P, stroked silver, shows on navy
+    "MEM": _on("MEM", "base", dy=1),  # the grizzly a pixel lower, as on its alt
     # Bucks: the green buck and its cream markings trade colors, so the buck shows on green.
     "MIL": _on(
         "MIL",
@@ -111,6 +112,7 @@ _BASE_TREAT: dict[str, Treatment] = {
 }
 _ALT_TREAT: dict[str, Treatment] = {
     "IND": _on("IND", "alt", outline=_PACERS_SILVER),  # the same P on white, its silver stroke kept
+    "MEM": _on("MEM", "alt", dy=1),  # the grizzly a pixel lower, with a pixel of field still below it
     "PHI": _on("PHI", "alt", recolors=((RGBColor(200, 16, 46), _WHITE, 40),)),  # an all-white 76 on red
     "PHX": _on("PHX", "alt", outline=LOGO_BASE_COLOR["PHX"]),  # the sun-ball on white, stroked in the club's purple
     "UTA": _on("UTA", "alt", source=_source(LogoSurface.ON_LIGHT)),  # the purple note: a white one blurs on sky blue
