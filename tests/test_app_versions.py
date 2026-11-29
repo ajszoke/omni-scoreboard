@@ -171,7 +171,7 @@ def test_the_mlb_board_s_settings_render_the_board_policy_s_own() -> None:
     assert "league_weights=none;" in _mlb().config.canonical() and "mutes=none;" in _mlb().config.canonical()
 
 
-def test_nba_s_delay_and_tier_render_only_on_a_board_that_runs_nba() -> None:
+def test_nba_s_delay_tier_and_period_style_render_only_on_a_board_that_runs_nba() -> None:
     nba = DecisionConfig(
         profile=PanelProfile.QUAD_128X64,
         delay=timedelta(0),
@@ -182,7 +182,9 @@ def test_nba_s_delay_and_tier_render_only_on_a_board_that_runs_nba() -> None:
     assert "nba_" not in _mlb().config.canonical()
     assert "nba_" not in _mlb("--nba-delay", "20").config.canonical()  # no NBA on the board: no NBA settings
     board = _mlb("--leagues", "mlb,nba", "--nba-delay", "20", "--balldontlie-plan", "all-star").config.canonical()
-    assert "nba_delay=20s;nba_plan=all-star;" in board
+    assert "nba_delay=20s;nba_period=ordinal;nba_plan=all-star;" in board  # words for the period, unless told
+    pips = _mlb("--leagues", "mlb,nba", "--nba-period", "pips").config
+    assert "nba_period=pips;" in pips.canonical() and pips.digest != _mlb("--leagues", "mlb,nba").config.digest
 
 
 def test_a_board_policy_setting_given_as_its_default_is_the_default() -> None:

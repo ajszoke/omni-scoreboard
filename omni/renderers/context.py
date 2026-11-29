@@ -21,6 +21,9 @@ renderer showing a time of day converts through this; None falls back to the ren
 `contrast` is the hardware-tunable legibility policy (the WCAG floor a dim brand color
 is value-lifted to, and the clash distance two tiles must keep). It defaults to
 `DEFAULT_CONTRAST_POLICY`; a device tunes it per sink.
+
+`period_style` is how a basketball card names the period beside its clock: in words (the
+default) or as quarter pips.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from datetime import datetime, tzinfo
 
 from omni.core.enum import PanelProfile
 from omni.renderers.image import LogoStore
+from omni.renderers.period_style import PeriodStyle
 from omni.renderers.text_lane import Marquee
 from omni.renderers.visual_treatment import DEFAULT_CONTRAST_POLICY, VisualContrastPolicy
 
@@ -46,6 +50,7 @@ class RenderContext:
     contrast: VisualContrastPolicy = DEFAULT_CONTRAST_POLICY  # hw-tunable legibility floor + clash threshold
     timezone: tzinfo | None = None  # the zone board clocks read in; None -> the render clock's own zone
     marquee: Marquee = Marquee()  # how this board's scrolling lines move, and when each went up
+    period_style: PeriodStyle = PeriodStyle.ORDINAL  # a basketball card's period: in words, or as pips
 
     def __post_init__(self) -> None:
         if self.now.tzinfo is None:

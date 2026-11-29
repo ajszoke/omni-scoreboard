@@ -34,6 +34,7 @@ from omni.queue.scheduler import Pick
 from omni.renderers.canvas import Canvas, RecordingCanvas
 from omni.renderers.context import RenderContext
 from omni.renderers.image import LogoStore
+from omni.renderers.period_style import PeriodStyle
 from omni.renderers.registry import RendererRegistry, default_registry
 from omni.renderers.text_lane import TextLane
 from omni.tower.lane import ChangeKind
@@ -117,6 +118,30 @@ def test_build_loop_without_logos_falls_back_to_color_bars() -> None:
     frame = sink.frames[-1]
     assert isinstance(frame, RecordingCanvas)
     assert not frame.images()  # color-bar fallback, no blits
+
+
+class _Styles(RendererRegistry):
+    """Today's renderers, noting the period style each render was handed."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._real = default_registry()
+        self.seen: list[PeriodStyle] = []
+
+    def render(self, card: ScoreboardCard[Any], context: RenderContext, canvas: Canvas) -> None:
+        self._real.render(card, context, canvas)
+        self.seen.append(context.period_style)
+
+
+def test_build_loop_hands_every_render_the_boards_period_style_in_words_unless_told() -> None:
+    sink = RecordingDisplaySink(PanelProfile.QUAD_128X64)
+    default, pips = _Styles(), _Styles()
+    build_loop(_Provider(), _fetch_feed, sink, broadcast_lag=DurationSeconds(0), registry=default).run_once(_at(T))
+    chosen = build_loop(
+        _Provider(), _fetch_feed, sink, broadcast_lag=DurationSeconds(0), registry=pips, period_style=PeriodStyle.PIPS
+    )
+    chosen.run_once(_at(T))
+    assert set(default.seen) == {PeriodStyle.ORDINAL} and set(pips.seen) == {PeriodStyle.PIPS}
 
 
 def test_build_loop_threads_the_win_probability_fetcher() -> None:
@@ -234,6 +259,14 @@ def test_nfl_s_tv_delay_is_a_flag_of_its_own() -> None:
 def test_nba_s_tv_delay_and_balldontlie_s_tier_are_flags_of_their_own() -> None:
     ns = _parse_args(["--profile", "quad_128x64", "--nba-delay", "20", "--balldontlie-plan", "all-star"])
     assert (ns.nba_delay, ns.balldontlie_plan) == (20, "all-star")
+
+
+def test_nba_s_period_style_is_a_flag_words_unless_told(capsys: pytest.CaptureFixture[str]) -> None:
+    assert _parse_args(["--profile", "quad_128x64"]).nba_period == "ordinal"
+    assert _parse_args(["--profile", "quad_128x64", "--nba-period", "pips"]).nba_period == "pips"
+    with pytest.raises(SystemExit):
+        _parse_args(["--profile", "quad_128x64", "--nba-period", "dots"])
+    assert "--nba-period" in capsys.readouterr().err
 
 
 def test_the_live_meter_is_asked_for_by_flag() -> None:

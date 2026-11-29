@@ -87,6 +87,7 @@ from omni.queue.delay_policy import DelayPolicy
 from omni.queue.priority import PriorityScorer
 from omni.queue.scheduler import InterleavedCardQueue
 from omni.renderers.image import LogoStore
+from omni.renderers.period_style import PeriodStyle
 from omni.renderers.registry import RendererRegistry, default_registry
 from omni.renderers.text_lane import DEFAULT_MARQUEE, MarqueeStyle
 from omni.tower.board import BoardPolicy
@@ -155,6 +156,7 @@ def build_loop(
     logos: LogoStore | None = None,
     display_timezone: tzinfo | None = None,
     marquee: MarqueeStyle = DEFAULT_MARQUEE,
+    period_style: PeriodStyle = PeriodStyle.ORDINAL,
     policy: BoardPolicy = BoardPolicy(),
     registry: RendererRegistry | None = None,
     quota: QuotaNote | None = None,
@@ -179,6 +181,7 @@ def build_loop(
     `fetch_pregame_details` and `fetch_game_lines`, when given, fill out the pregame card with
     records + starters and odds; omitted, it stays at matchup + countdown.
     `display_timezone` is the zone board clocks read in, since the render clock runs in UTC.
+    `period_style` is how NBA's cards name the period beside the clock: in words, or as quarter pips.
     `logos`, when given, is the ambient tile store every render uses; left None (a
     test/replay that doesn't care) the renderers fall back to a plain color bar.
     `policy` sets how the board shares its airtime: a rotation card's turn, and the cap on
@@ -230,6 +233,7 @@ def build_loop(
         logos=logos,
         display_timezone=display_timezone,
         marquee=marquee,
+        period_style=period_style,
         policy=policy,
         quota=quota,
         football=football,
@@ -260,6 +264,7 @@ def build_planned_loop(
     logos: LogoStore | None = None,
     display_timezone: tzinfo | None = None,
     marquee: MarqueeStyle = DEFAULT_MARQUEE,
+    period_style: PeriodStyle = PeriodStyle.ORDINAL,
     policy: BoardPolicy = BoardPolicy(),
     registry: RendererRegistry | None = None,
     nfl: NflSource | None = None,
@@ -275,7 +280,8 @@ def build_planned_loop(
     beside a score only if it arrived no later than that score's feed answer. ``nfl``, when given, puts NFL
     on the board beside it, held back for ``nfl_delay``, its meter its own source's market's (`planned_nfl_source`);
     with no ``planned``, the board is NFL's alone.
-    ``settings`` are the board policy's user settings, and ``interruptions`` as `build_loop` takes them.
+    ``settings`` are the board policy's user settings, and ``period_style`` and ``interruptions`` as `build_loop` takes
+    them.
     """
     if planned is None:
         return build_loop(
@@ -287,6 +293,7 @@ def build_planned_loop(
             logos=logos,
             display_timezone=display_timezone,
             marquee=marquee,
+            period_style=period_style,
             policy=policy,
             registry=registry,
             nfl=nfl,
@@ -309,6 +316,7 @@ def build_planned_loop(
         logos=logos,
         display_timezone=display_timezone,
         marquee=marquee,
+        period_style=period_style,
         policy=policy,
         registry=registry,
         quota=planned.held_back,

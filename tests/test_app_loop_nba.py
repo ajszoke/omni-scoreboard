@@ -17,6 +17,8 @@ from omni.cards.base import CardKind
 from omni.core.clock import FakeClock, MonotonicTime
 from omni.core.enum import PanelProfile
 from omni.core.time import DurationSeconds
+from omni.renderers.canvas import RecordingCanvas
+from omni.renderers.period_style import PeriodStyle
 from omni.tower.interruption import InterruptionPolicy
 from tests.test_planned_mlb import _FakeMlb
 from tests.test_planned_nba import WEDNESDAY, _Bdl, _et, _line, _live, _tip
@@ -46,7 +48,13 @@ class _Board:
         return pipeline
 
 
-def _board(clock: FakeClock, *, mlb: bool = False, interruptions: InterruptionPolicy | None = None) -> _Board:
+def _board(
+    clock: FakeClock,
+    *,
+    mlb: bool = False,
+    interruptions: InterruptionPolicy | None = None,
+    period_style: PeriodStyle = PeriodStyle.ORDINAL,
+) -> _Board:
     """A board with NBA on it, UTA at LAL under way, behind a 10 s delay; with ``mlb``, MLB's source beside it."""
     bdl = _Bdl(clock, days={WEDNESDAY.isoformat(): [_live(1, "UTA", "LAL", _tip(WEDNESDAY, 19))]})
     bdl.stats[1] = [_line(10, 100, 1, 2)]
@@ -58,7 +66,9 @@ def _board(clock: FakeClock, *, mlb: bool = False, interruptions: InterruptionPo
     planned = PlannedMlb(plan, clock, fake) if fake is not None else None
     nba = NbaSource.of(planned_nba_source(plan, clock, bdl, ledger=ledger, tier=ALL_STAR, log=lambda line: None))
     sink = RecordingDisplaySink(PanelProfile.QUAD_128X64)
-    loop = build_planned_loop(planned, sink, nba=nba, nba_delay=DurationSeconds(10), interruptions=interruptions)
+    loop = build_planned_loop(
+        planned, sink, nba=nba, nba_delay=DurationSeconds(10), interruptions=interruptions, period_style=period_style
+    )
     return _Board(clock, loop, Poller(plan, clock))
 
 
@@ -75,6 +85,22 @@ def test_a_board_with_nba_alone_cards_its_game_after_nba_s_own_delay() -> None:
     assert [card.raw for card in refresh.pipeline.ingested] == [LIVE_KEY]
     painted = board.loop.paint(clock.read())
     assert painted.shown is not None and painted.shown.raw == LIVE_KEY
+
+
+def test_the_boards_period_style_reaches_nba_s_card_alone_or_beside_mlb() -> None:
+    for mlb in (False, True):
+        clock = FakeClock(_et(WEDNESDAY, 19, 30))
+        board = _board(clock, mlb=mlb, period_style=PeriodStyle.PIPS)
+        board.up()
+        frame = board.loop.paint(clock.read())
+        assert frame.shown is not None and frame.shown.raw == LIVE_KEY
+        sink = board.loop._sink
+        assert isinstance(sink, RecordingDisplaySink)
+        drawn = sink.frames[-1]
+        assert isinstance(drawn, RecordingCanvas)
+        texts = [op.text for op in drawn.texts()]
+        assert texts and not {"st", "nd", "rd", "th"} & set(texts)  # the pips, not the period in words
+        assert any(op.op == "set_pixel" for op in drawn.ops)
 
 
 def test_beside_mlb_a_frame_of_nba_s_card_reaches_its_panel() -> None:

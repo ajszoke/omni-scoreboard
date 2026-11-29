@@ -13,9 +13,10 @@ Two payloads cover a game's life:
 Each card's `LayoutSupport` names the compromises its renderer makes on each board (`GAME_LAYOUT`, `FINAL_LAYOUT`,
 `PREGAME_LAYOUT`).
 
-A live card's 12 s turn has two 6 s halves: the first names each team (its code over its record), the second
-shows what each has left (its timeouts over the bonus). Which half is up depends on how long the card has been
-on the board, so it's never part of a payload: the renderer reads it from the render context.
+A live card's 12 s turn has two 6 s halves, and each team's lane turns twice as fast: 3 s naming the team (its code
+over its record), then 3 s of its counts (its fouls this period and its timeouts left). Which half and which phase are
+up depends on how long the card has been on the board, so neither is ever part of a payload: the renderer reads both
+from the render context.
 """
 
 from __future__ import annotations
@@ -202,7 +203,7 @@ BasketballPregameCard = ScoreboardCard[BasketballPregameCardPayload]
 
 
 _PROFILES = frozenset({PanelProfile.QUAD_128X64, PanelProfile.STACK_64X64, PanelProfile.SINGLE_64X32})
-_QUAD_RECORD = "quad_128x64: from 100 points the record drops to 5x7, under a 6x10 code or timeouts"
+_QUAD_RECORD = "quad_128x64: from 100 points the record drops to 5x7, under a 6x10 code"
 _STACK_RECORD = "stack_64x64: with a three-digit score the record passes under the score's first two columns"
 
 GAME_LAYOUT = LayoutSupport(
@@ -213,8 +214,12 @@ GAME_LAYOUT = LayoutSupport(
         "stack_64x64: the box score keeps FG% and rebounds, and a player's line its points and field goals",
         "stack_64x64: a ruling's words split across the turn's halves",
         "stack_64x64: a run takes the bottom panel from the line score and the stat panels, though never a caption",
+        "stack_64x64: the counts stack the timeouts left over the fouls, without the ×, the fouls in 4x6 under the score",
         "single_64x32: no bottom panel, so no line score, captions, rulings, stat panels or run",
-        "single_64x32: a timeout shows TO over the team's code in place of the clock and pips",
+        "single_64x32: a timeout shows T/O over the team's code in place of the clock and the period",
+        "single_64x32: the period is a size down, its number in 5x7 and its suffix in 4x6",
+        "single_64x32: the counts stack the timeouts left over the fouls, without the ×, the fouls in 4x6 under the score;"
+        " boxed past nine, they run against a 1xx score's first column",
     ),
 )
 """A live or break card's boards and compromises."""

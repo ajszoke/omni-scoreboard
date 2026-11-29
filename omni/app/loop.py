@@ -108,6 +108,7 @@ from omni.renderers.board_frame import BoardFrameRenderer
 from omni.renderers.canvas import DimmedCanvas
 from omni.renderers.context import RenderContext
 from omni.renderers.image import LogoStore
+from omni.renderers.period_style import PeriodStyle
 from omni.renderers.registry import RendererRegistry
 from omni.renderers.text_lane import DEFAULT_MARQUEE, LaneClock, LaneFrame, Marquee, MarqueeStyle, TextLane
 from omni.renderers.visual_treatment import MatchupVisualTreatment, VisualContrastPolicy, resolve_matchup_treatment
@@ -273,6 +274,7 @@ class AppLoop:
         logos: LogoStore | None = None,
         display_timezone: tzinfo | None = None,
         marquee: MarqueeStyle = DEFAULT_MARQUEE,
+        period_style: PeriodStyle = PeriodStyle.ORDINAL,
         policy: BoardPolicy = BoardPolicy(),
         offline_after: timedelta = OFFLINE_AFTER,
         quota: QuotaNote | None = None,
@@ -317,6 +319,7 @@ class AppLoop:
         self._fetch_game_lines = fetch_game_lines  # optional pregame odds; None -> no odds
         self._logos = logos  # ambient tile store handed to every RenderContext; None -> color-bar fallback
         self._marquee = marquee  # how lines scroll
+        self._period_style = period_style  # how a basketball card names the period
         self._lanes = LaneClock()  # when each line went up, by the card's time on the board
         self._display_timezone = display_timezone  # the zone board clocks read in; None -> the render clock's
         self._offline_after = offline_after
@@ -397,6 +400,7 @@ class AppLoop:
             logos=self._logos,
             timezone=self._display_timezone,
             marquee=Marquee(style=self._marquee, clock=lanes),
+            period_style=self._period_style,
         )
         # Isolate render and display failures: never crash the loop. A card that can't be drawn is set aside
         # so the board moves on; a display that fails spends no airtime, and the cue is tried again.
