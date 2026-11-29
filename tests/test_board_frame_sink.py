@@ -245,6 +245,21 @@ def test_a_session_heard_while_a_frame_is_swapped_is_taken_in_after_the_swap(
     assert board.matrix.swapped == [51, 53] and "SHOWN 1 2" not in board.said
 
 
+def test_a_session_the_watchdog_blanked_is_over_and_the_next_one_is_shown(start: Callable[[float], _Board]) -> None:
+    board = start(WATCHDOG)
+    board.frame(1, 1, 41)
+    _until(lambda: "SHOWN 1 1" in board.said)
+    _until(lambda: "BLANK 1" in board.said)  # the link stalls: no frame, no heartbeat
+    board.frame(1, 2, 42)  # held up in the link during the stall, delivered as it recovers
+    board.beat(1)
+    board.beat(2)  # the app heard the blank, and moved on
+    _until(lambda: "ALIVE 2" in board.said)
+    board.frame(2, 3, 43)
+    _until(lambda: "SHOWN 2 3" in board.said)
+    assert board.said[:4] == ["SHOWN 1 1", "BLANK 1", "ALIVE 2", "SHOWN 2 3"]
+    assert board.matrix.swapped == [41, 43]
+
+
 # The board's Python.
 
 

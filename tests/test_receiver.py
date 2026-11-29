@@ -177,3 +177,16 @@ def test_an_older_app_s_frame_stands_whatever_the_session() -> None:
     receiver.heard(Frame(2, 1, PIXELS, 5, None), 0.0)
     taken = receiver.take()
     assert taken is not None and receiver.stands(taken)
+
+
+def test_a_session_the_watchdog_blanked_is_over_its_late_frames_and_heartbeats_are_ignored() -> None:
+    receiver = Receiver("b0", watchdog=1.0)
+    receiver.heard(_frame(1, 1), 0.0)
+    receiver.swapped(receiver.take() or _frame(0, 0))
+    assert receiver.expired(1.0) == [Reply(ReplyKind.BLANK, session=1)]
+    assert receiver.heard(_frame(1, 2), 1.5) == [] and not receiver.waiting  # held up in the link during the stall
+    assert receiver.heard(Heartbeat(1), 1.6) == []  # it renews nothing
+    assert receiver.deadline() is None
+    assert receiver.heard(Heartbeat(2), 1.7) == [Reply(ReplyKind.ALIVE, session=2)]  # the app heard, and moved on
+    receiver.heard(_frame(2, 3), 1.8)
+    assert receiver.take() == _frame(2, 3)

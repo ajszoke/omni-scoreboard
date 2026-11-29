@@ -669,9 +669,11 @@ Plays travel with each game's feed, not in `ProviderUpdate`.
   `GRANT_LAPSED`). An unacknowledging (older) receiver is noted once; policy 2's choices then count for nothing
   and policy 1's bands rotate.
 - **The receiver** (`tools/board_frame_sink.py`, logic in `omni/app/receiver.py`): announces a boot id; takes
-  sessioned frames and heartbeats (`OMN3`, `OMNH`), keeps one waiting frame, rejects an older session, and
-  blanks the panel 8 s after the host's last word, even on an unchanged frame. An older end on either side
-  falls back to `OMN2` without the watchdog.
+  sessioned frames and heartbeats (`OMN3`, `OMNH`), keeps one waiting frame, rejects an older session and one
+  it has blanked, and blanks the panel 8 s after the host's last word, even on an unchanged frame. It asks the
+  watchdog before it takes a frame, and once the frame is drawn it looks again (the session still current, no
+  blank since) and swaps under the same lock, so a frame of an ended session never goes up. An older end on
+  either side falls back to `OMN2` without the watchdog.
 - **Interruptions** (`omni/tower/interruption.py`): a host suspend (suspend-inclusive clock minus monotonic
   over 5 s; without that clock, wall minus monotonic over 30 s, clock untrusted), a process stall (over 30 s
   past the 5 s health tick) or an output loss (a new receiver session, a `BLANK`, 8 s of silence). On a host

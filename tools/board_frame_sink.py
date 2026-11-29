@@ -6,10 +6,11 @@ Python 3.9. The conversation (the wire, the replies, the watchdog) is `omni/app/
 its path: from ``omni/app/receiver.py`` beside this file (the board's ``~/omni`` holds a copy of the repo's
 ``omni/``), else from the repo this file is in. It says it's ready, shows each frame and acknowledges it once it's
 on the panel, keeps at most one frame waiting (a newer one replaces it), ignores frames from a session older than
-the newest it has heard, and blanks the panel, saying so, once an app that sends heartbeats has sent neither a frame
-nor a heartbeat for 8 seconds, even while the frame is unchanged. A frame drawn while its session ended, or while
-the watchdog fired, never goes up. An older app (``OMN2`` or ``OMNF`` frames, no heartbeats) is served as before,
-without the watchdog. The panel blanks when the stream ends, and on SIGTERM or SIGHUP, which end the sink cleanly.
+the newest it has heard or from one it has blanked, and blanks the panel, saying so, once an app that sends
+heartbeats has sent neither a frame nor a heartbeat for 8 seconds, even while the frame is unchanged. A frame drawn
+while its session ended, or while the watchdog fired, never goes up. An older app (``OMN2`` or ``OMNF`` frames, no
+heartbeats) is served as before, without the watchdog. The panel blanks when the stream ends, and on SIGTERM or
+SIGHUP, which end the sink cleanly.
 
 It is the panel's only display process: before it opens the matrix it takes the panel's lock
 (``/run/lock/omni-board-sink.lock``), stopping the sink that held it, as `omni/app/sink_lock.py` (loaded the same
