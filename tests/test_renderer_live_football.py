@@ -69,7 +69,9 @@ STATES = {
             timeouts=TeamTimeouts(away=1, home=2),
             challenges=TeamChallenges(away=0, home=1),
         ),
-        PlaySummary(tone=PlayTone.ALERT, headline="PIT PENALTY", detail="J.Porter Jr., Pass Interference (22 yds)"),
+        PlaySummary(
+            tone=PlayTone.ALERT, headline="PIT: PASS INTERFERENCE", detail="J.Porter Jr., Pass Interference (22 yds)"
+        ),
         WinProbability(home=55.0, away=45.0),
     ),
     "turnover": (

@@ -37,6 +37,7 @@ __all__ = [
     "Review",
     "ReviewVerdict",
     "TimeoutCall",
+    "penalty_headline",
     "summarize_play",
 ]
 
@@ -228,7 +229,11 @@ _REVIEW = re.compile(
     r"(?:[^(]*\(Timeout #(?P<charged>\d)\.\))?"
 )
 _TIMEOUT = re.compile(r"Timeout #(?P<number>\d) by (?P<team>[A-Z]{2,3})(?: at (?P<clock>\d{1,2}:\d{2}))?")
-_PENALTY = re.compile(r"PENALTY on (?P<team>[A-Z]{2,3})-[^,]*, (?P<foul>[^,]+),")
+# A foul names the player after the club ("PENALTY on CIN-J.B, Holding,"), or only the club when it's charged to the
+# club itself ("PENALTY on PIT, Delay of Game,").
+_PENALTY = re.compile(r"PENALTY on (?P<team>[A-Z]{2,3})(?:-[^,]*)?, (?P<foul>[^,]+),")
+# The side that fouled, leading a foul's name ("Defensive Pass Interference"): the club named says as much.
+_FOUL_SIDE = re.compile(r"^(?:offensive|defensive)\s+(?=\S)", re.IGNORECASE)
 # What leads a play's words without being the play: formation tags ("(Shotgun) ", "(No Huddle, Shotgun) ",
 # "(14:21) ") and eligibility reports ("J.Bayer reported in as eligible. ").
 _LEADING_TAGS = re.compile(rf"^(?:\s*\([^)]*\)\s*|\s*{_NAME} reported in as eligible\.\s*)+")
@@ -430,6 +435,12 @@ def conversion_headline(play: FootballPlay) -> str:
     return "XP NO GOOD" if is_kick else "2-PT FAILS"
 
 
+def penalty_headline(club: str, foul: str) -> str:
+    """A flag's headline, the club then the foul, as a basketball foul reads: "CAR: HOLDING". A leading Offensive or
+    Defensive goes, since the club named already says which side fouled; the alert's color says it was a flag."""
+    return f"{club}: {_FOUL_SIDE.sub('', foul).upper()}"
+
+
 def review_headline(review: Review, teams: dict[str, str]) -> str:
     """A ruling's headline: "CIN CHALLENGE: STANDS", "REVIEW: REVERSED"."""
     who = "REVIEW" if review.challenger is None else f"{teams.get(review.challenger, review.challenger)} CHALLENGE"
@@ -444,8 +455,11 @@ def _standing(play: FootballPlay, text: PlayText) -> _Reading:
         reading = next((r for flags, r in _FLAG_READINGS if all(getattr(play, f) for f in flags)), reading)
         if play.field_goal is not None:
             reading = _FIELD_GOAL_READINGS.get(play.field_goal, reading)
-    if text.nullified and (penalty := text.penalty) is not None:
-        reading = _Reading(_ALERT, f"FLAG {penalty[0]}: {penalty[1].upper()}")
+    # A flag that wiped the play out is the whole story, as it is for a flag with no play (a false start). A penalty
+    # whose text names no club or foul still reads "PENALTY".
+    flagged = text.nullified or play.play_type is FootballPlayType.PENALTY
+    if flagged and (penalty := text.penalty) is not None:
+        reading = _Reading(_ALERT, penalty_headline(*penalty))
     return reading
 
 
