@@ -26,6 +26,7 @@ from omni.core.ids import LeagueScopedId
 from omni.core.time import DurationSeconds
 from omni.domain.baseball import WinLossRecord, WinProbability
 from omni.domain.basketball import (
+    BySide,
     FavoriteLine,
     BasketballGameState,
     BasketballPhase,
@@ -88,8 +89,8 @@ def _state(
     )
 
 
-def _line(name: str, fgm: int, plus_minus: int = 0) -> PlayerLine:
-    return player(name, plus_minus, fgm, fgm + 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0)
+def _line(name: str, fgm: int, plus_minus: int = 0, fouls: int = 0) -> PlayerLine:
+    return player(name, plus_minus, fgm, fgm + 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, fouls)
 
 
 @dataclass(slots=True)
@@ -318,11 +319,56 @@ def test_a_basket_from_the_lines_clears_the_delay_and_holds_the_panel_for_a_turn
 def test_on_the_slate_alone_the_panel_has_no_captions_and_shows_the_line_score() -> None:
     board = _Board(lines=False)
     _under_way(board)
-    board.players((1, A, _line("A.Shooter", 1)))
+    board.players((1, A, _line("A.Shooter", 1, fouls=1)))
     board.slate(_state(clock=5800))
     board.run(2)
     board.slate(_state(clock=5800, scores=(12, 8), timeouts=(6, 7)))  # a timeout, told from the slate alone
     assert board.run(90) == [(32, "LineScorePanel")]  # no caption, no stat panel
+    assert _fouls(board) == BySide(None, None)  # nor a foul count
+
+
+# --- live: each team's fouls this period ------------------------------------------------------------------------
+
+
+def _fouls(board: _Board) -> BySide[int | None]:
+    card = board.card()
+    assert card is not None
+    fouls: BySide[int | None] = card.payload.fouls
+    return fouls
+
+
+def test_each_teams_fouls_this_period_reach_the_card_with_the_lines_that_told_them() -> None:
+    board = _Board()
+    board.slate(_state())
+    board.players((1, A, _line("A.Shooter", 0, fouls=1)), (2, H, _line("H.Home", 0)))  # the baseline seeds the first
+    board.refresh(31 * S)
+    assert _fouls(board) == BySide(1, 0)
+    board.players((2, H, _line("H.Home", 0, fouls=2)))
+    board.refresh(S)
+    assert _fouls(board) == BySide(1, 0)  # still inside the delay
+    board.refresh(30 * S)
+    assert _fouls(board) == BySide(1, 2)
+    board.slate(_state(period=2, clock=7000))
+    board.players((1, A, _line("A.Shooter", 0, fouls=2)), period=2)
+    board.refresh(31 * S)
+    assert _fouls(board) == BySide(1, 0)  # the second period counts afresh
+
+
+def test_after_a_host_s_gap_no_count_shows_and_a_period_begun_before_the_new_baseline_stays_unknown() -> None:
+    board = _Board()
+    board.slate(_state())
+    board.players((1, A, _line("A.Shooter", 0, fouls=1)), (2, H, _line("H.Home", 0)))
+    board.refresh(31 * S)
+    gap = Interruption(
+        serial=1, reason=InterruptionReason.HOST_SUSPEND, before=board.clock.read(), after=board.clock.read()
+    )
+    board.pipeline.interrupted(gap)
+    board.slate(_state(period=2, clock=5000))
+    board.refresh(S)
+    assert _fouls(board) == BySide(None, None)
+    board.players((2, H, _line("H.Home", 0, fouls=3)), period=2)  # the new baseline, midway through the second
+    board.refresh(31 * S)
+    assert _fouls(board) == BySide(None, None)
 
 
 def test_a_caption_no_frame_carried_in_time_is_dropped_and_said_so() -> None:

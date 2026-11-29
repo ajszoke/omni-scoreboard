@@ -123,6 +123,7 @@ class BestPlayers:
 
 
 _NO_RECORDS: BySide[WinLossRecord | None] = BySide(None, None)
+_NO_FOULS: BySide[int | None] = BySide(None, None)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -132,6 +133,11 @@ class BasketballGameCardPayload:
     ``bottom`` is what the panel under the divider shows this turn; a caption only while play is on, and the line
     score at a final. ``run`` is a scoring run on while play is on. ``break_ends_at`` is when halftime is expected
     to end, for its countdown. ``best`` is each team's best player, at a final.
+
+    ``fouls`` is each team's personal fouls in the period on the card, as the pipeline counted them from the players'
+    lines (`omni.app.nba_fouls`); None for a team whose count isn't known (no players' lines, or a period the board
+    began watching midway). The count is approximate: the data can't tell an offensive foul or a technical from any
+    other. Whether a team is in the bonus is the feed's own flag on its side (`BasketballSide.in_bonus`), never this.
     """
 
     state: BasketballGameState
@@ -141,8 +147,11 @@ class BasketballGameCardPayload:
     run: ScoringRun | None = None
     break_ends_at: datetime | None = None
     best: BestPlayers | None = None
+    fouls: BySide[int | None] = _NO_FOULS
 
     def __post_init__(self) -> None:
+        if any(count is not None and count < 0 for count in (self.fouls.away, self.fouls.home)):
+            raise ValueError("a team's fouls can't be negative")
         phase = self.state.phase
         live = phase is BasketballPhase.LIVE
         if isinstance(self.bottom, CaptionPanel) and not live:

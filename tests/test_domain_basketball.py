@@ -23,7 +23,9 @@ from omni.domain.basketball import (
     TimeoutLength,
     best_player,
     by_plus_minus,
+    full_clock,
     period_label,
+    period_ordinal,
     timeout_length,
 )
 from tests.basketball_fixtures import player
@@ -51,9 +53,24 @@ def test_a_period_reads_as_a_quarter_then_as_overtimes(period: int, label: str) 
     assert period_label(period) == label
 
 
-def test_there_is_no_period_zero() -> None:
+@pytest.mark.parametrize(
+    "period, words",
+    [(1, ("1", "st")), (2, ("2", "nd")), (3, ("3", "rd")), (4, ("4", "th")), (5, ("OT", "")), (7, ("3OT", ""))],
+)
+def test_a_period_in_words_is_its_number_and_suffix_then_an_overtimes_label(
+    period: int, words: tuple[str, str]
+) -> None:
+    assert period_ordinal(period) == words
+
+
+def test_a_periods_full_clock_is_twelve_minutes_in_regulation_and_five_in_overtime() -> None:
+    assert [full_clock(period) for period in (1, 4, 5, 6)] == [GameClock.of(12, 0)] * 2 + [GameClock.of(5, 0)] * 2
+
+
+@pytest.mark.parametrize("named", [period_label, period_ordinal, full_clock])
+def test_there_is_no_period_zero(named: Any) -> None:
     with pytest.raises(ValueError):
-        period_label(0)
+        named(0)
 
 
 @pytest.mark.parametrize(

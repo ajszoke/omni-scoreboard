@@ -41,7 +41,9 @@ __all__ = [
     "UNSTARTED",
     "best_player",
     "by_plus_minus",
+    "full_clock",
     "period_label",
+    "period_ordinal",
     "timeout_length",
 ]
 
@@ -49,6 +51,7 @@ REGULATION_PERIODS = 4
 TIMEOUTS_PER_GAME = 7
 FOUL_LIMIT = 6  # the sixth personal foul puts a player out of the game
 _PERIOD_TENTHS = 12 * 60 * 10  # a regulation quarter's clock, in tenths of a second
+_OVERTIME_TENTHS = 5 * 60 * 10
 _LONG_TIMEOUTS_PER_QUARTER = 2
 _CONFERENCE_TEAMS = 15
 _DIVISION_TEAMS = 5
@@ -92,6 +95,15 @@ def period_label(period: int) -> str:
     return "OT" if overtime == 1 else f"{overtime}OT"
 
 
+def period_ordinal(period: int) -> tuple[str, str]:
+    """A period in words, as its number and the suffix a board sets beside it: ``1`` and ``st`` to ``4`` and ``th``;
+    then an overtime's label, ``OT``, ``2OT``, with no suffix."""
+    label = period_label(period)
+    if period > REGULATION_PERIODS:
+        return label, ""
+    return str(period), {1: "st", 2: "nd", 3: "rd"}.get(period, "th")
+
+
 @dataclass(frozen=True, slots=True)
 class GameClock:
     """The sampled game clock: what's left in the period, in tenths of a second.
@@ -119,6 +131,13 @@ class GameClock:
         if seconds < 60:
             return f":{seconds:02d}.{tenth}"
         return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def full_clock(period: int) -> GameClock:
+    """A period's clock before it starts: 12:00 in regulation, 5:00 in an overtime."""
+    if period < 1:
+        raise ValueError("periods count from 1")
+    return GameClock(_PERIOD_TENTHS if period <= REGULATION_PERIODS else _OVERTIME_TENTHS)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

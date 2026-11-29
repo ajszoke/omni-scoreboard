@@ -5,7 +5,8 @@ The feed gives two kinds of read (`omni.domain.basketball_reads`). A lines read 
 so a play shows only as a change between one lines read and the next. A slate read holds the game's state, so a
 timeout or a challenge shows only as a change in a side's timeouts left. `BasketballFeedDeriver` takes one game's
 reads as they arrive and answers each with a `FeedUpdate`: the captions it can now tell, each with the read that
-first showed its play; the timeouts' onsets and ends; and what it is holding back, and why.
+first showed its play; the timeouts' onsets and ends; each personal foul called and taken back, for a team's foul
+count; and what it is holding back, and why.
 
 It keeps no clock of its own; every moment it reports is a read's arrival. Between reads it keeps:
 
@@ -56,7 +57,9 @@ How the captions are told:
   by the shooter who had just one free throw under a foul on it (a foul gives two or three), is that trip's, posted
   late. A flagrant reads like a common foul in the bonus, so none is told.
 - **A personal foul** is a line's fouls up by one. One down is a call taken back (`CallReversed`): alone, with a
-  block added, or with a turnover taken off. Other counts corrected down are no caption.
+  block added, or with a turnover taken off. Other counts corrected down are no caption. Each foul and each call taken
+  back is also counted for its side (`FoulCall`), in the period of the read that showed it, however its caption is
+  told (a call taken back in a won challenge's stoppage is told in the challenge's caption).
 - **Two plays in one read** are ordered by a slate caught between them that shows one team's baskets and not the
   other's; then a foul before the free throws it gave; then the order the feed sent the rows.
 """
@@ -104,6 +107,7 @@ __all__ = [
     "TRIP_WINDOW_TENTHS",
     "BasketballFeedDeriver",
     "FeedCaption",
+    "FoulCall",
     "FeedUpdate",
     "HeldCaption",
     "HeldReason",
@@ -175,6 +179,16 @@ class TimeoutEnd:
     ended_at: MonotonicTime
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FoulCall:
+    """A personal foul called on one of a side's players, or one taken back, as a team's foul count needs it: the
+    side, and the period of the read that showed it."""
+
+    side: HomeAway
+    period: int
+    taken_back: bool = False
+
+
 class HeldReason(StrEnumMixin, str, Enum):
     """Why a caption is waiting."""
 
@@ -195,12 +209,13 @@ class HeldCaption:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FeedUpdate:
-    """What one read told: the captions now known, in the order to tell them; the timeouts begun and ended; and
-    everything still held."""
+    """What one read told: the captions now known, in the order to tell them; the timeouts begun and ended; the
+    personal fouls called and taken back; and everything still held."""
 
     at: MonotonicTime
     captions: tuple[FeedCaption, ...] = ()
     timeouts: tuple[TimeoutOnset | TimeoutEnd, ...] = ()
+    fouls: tuple[FoulCall, ...] = ()
     held: tuple[HeldCaption, ...] = ()
 
 
@@ -442,6 +457,7 @@ class _Out:
     def __init__(self) -> None:
         self._captions: list[tuple[_SortKey, FeedCaption]] = []
         self.timeouts: list[TimeoutOnset | TimeoutEnd] = []
+        self.fouls: list[FoulCall] = []
 
     def tell(self, caption: BasketballCaption, seen: _Seen, *, after: _Seen | None = None) -> None:
         """Tell ``caption``, seen at ``seen``: after ``after`` (its foul) when that was seen later."""
@@ -453,7 +469,9 @@ class _Out:
 
     def update(self, at: MonotonicTime, held: Sequence[HeldCaption]) -> FeedUpdate:
         ordered = tuple(caption for _, caption in sorted(self._captions, key=lambda item: item[0]))
-        return FeedUpdate(at=at, captions=ordered, timeouts=tuple(self.timeouts), held=tuple(held))
+        return FeedUpdate(
+            at=at, captions=ordered, timeouts=tuple(self.timeouts), fouls=tuple(self.fouls), held=tuple(held)
+        )
 
 
 def _foul_seen(shooter: _Shooter) -> _Seen | None:
@@ -697,9 +715,11 @@ class BasketballFeedDeriver:
                 count = change.roster.line.fouls - change.fouls + n + 1
                 foul_seen = seen(_Play.FOUL, change.key, n)
                 out.tell(PersonalFoul(side=change.side, player=change.name, count=count), foul_seen)
+                out.fouls.append(FoulCall(side=change.side, period=read.period))
                 if change.turnovers <= 0:  # an offensive foul gives no free throws
                     self._fouls.append(_Foul(change.side, foul_seen))
         for change, kind in reversals:
+            out.fouls.append(FoulCall(side=change.side, period=read.period, taken_back=True))
             player_change = PlayerCallChange(change=kind, player=change.name)
             if self._challenge is not None and self._challenge.side is change.side:
                 self._tell_challenge(player_change, out)
