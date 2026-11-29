@@ -439,6 +439,30 @@ def test_a_non_team_contest_is_refused(profile: PanelProfile) -> None:
         LiveBasketballRenderer().render(card, RenderContext(profile=profile, now=T), RecordingCanvas(128, 64))
 
 
+def _module(payload: BasketballGameCardPayload, style: PeriodStyle = PeriodStyle.ORDINAL) -> dict[str, DrawOp]:
+    """The quad's state column above the divider: each line drawn, by its text, with its first op."""
+    return {text: op for text, op in _joined(_ops(payload, QUAD, style=style).texts()) if op.x >= 84 and op.y < 40}
+
+
+def test_a_run_on_the_quad_raises_the_clock_and_the_period_over_its_score_and_obs_run() -> None:
+    run = ScoringRun(team=HomeAway.HOME, scored=7, allowed=0, span_seconds=88)
+    drawn = {text: (op.y, op.color) for text, op in _module(_live(run=run)).items()}
+    assert drawn == {"6:07": (1, GOLD), "3rd": (13, GOLD), "MIN 7-0": (26, WHITE), "OBS RUN": (33, SECONDARY)}
+    assert {text: op.y for text, op in _module(_live()).items()} == {"6:07": 8, "3rd": 20}
+    pips = {text: op.y for text, op in _module(_live(run=run), PeriodStyle.PIPS).items()}
+    assert pips == {"6:07": 1, "MIN 7-0": 26, "OBS RUN": 33}
+
+
+def test_on_the_quad_two_blank_rows_part_a_runs_lines_from_the_period_above_and_the_divider_below() -> None:
+    run = ScoringRun(team=HomeAway.HOME, scored=10, allowed=0, span_seconds=88)  # the widest a run reads, MIN 10-0
+    column = _module(_live(run=run))
+    number, score, words = column["3rd"], column["MIN 10-0"], column["OBS RUN"]
+    period_bottom = number.y + _ink_bottom(number.font, "3")
+    assert score.y + _ink_top(score.font, "MIN 10-0") - period_bottom - 1 == 2
+    assert 40 - (words.y + _ink_bottom(words.font, "OBS RUN")) - 1 == 2
+    assert score.x >= 84 and score.x + text_width("MIN 10-0", score.font) <= 128  # it fits the column
+
+
 # --- stack ---------------------------------------------------------------------------------------------------
 
 
@@ -453,9 +477,10 @@ def test_the_stacks_player_lines_show_one_team_a_half_and_nothing_for_a_team_wit
     assert _bottom(_live(bottom=panel), up=7.0) == []
 
 
-def test_a_run_takes_the_stacks_panel_from_the_line_score_but_never_from_a_caption() -> None:
-    run = ScoringRun(team=HomeAway.HOME, scored=9, allowed=2, span_seconds=95)
-    assert _bottom(_live(run=run)) == ["MIN 9-2", "LAST 1:35"]
+def test_a_run_takes_the_stacks_panel_from_the_line_score_on_one_line_but_never_from_a_caption() -> None:
+    run = ScoringRun(team=HomeAway.HOME, scored=9, allowed=0, span_seconds=95)
+    drawn = [(op.text, op.y, op.color) for op in _ops(_live(run=run), STACK).texts() if op.y > 50]
+    assert drawn == [("MIN 9-0", 55, WHITE), ("OBS", 55, SECONDARY)]  # one line, centered between the panel's two
     timeout = CaptionPanel(caption=TimeoutTaken(side=HomeAway.AWAY, left=3))
     assert _bottom(_live(run=run, bottom=timeout)) == ["TIMEOUT POR", "3 LEFT"]
 
@@ -499,6 +524,11 @@ def test_a_made_technical_greens_the_shooters_score_and_a_missed_one_nothing(pro
 
 
 # --- single --------------------------------------------------------------------------------------------------
+
+
+def test_the_single_has_no_room_for_a_run() -> None:
+    run = ScoringRun(team=HomeAway.HOME, scored=7, allowed=0, span_seconds=88)
+    assert _ops(_live(run=run), SINGLE).ops == _ops(_live(), SINGLE).ops
 
 
 def test_the_single_shows_whose_timeout_play_is_stopped_for_in_place_of_the_clock_as_t_o() -> None:

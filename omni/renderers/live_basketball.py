@@ -23,9 +23,9 @@ A scoring play's caption turns its team's score green while the caption is up, o
   both scores have two digits and 5x7 once either reaches 100. The counts are 6x10 at any score, the fouls on the
   code's row and the timeouts on the two-digit record's, the × between a count and its label a size down in 5x7 and
   the plus of ``9+`` in 4x6. The 9x18B scores end at x82; right of them, the clock (8x13B) over the period, centered
-  in x84-127: the period in the clock's face with its suffix in 5x7, or the pips; a run raises them and sits
-  underneath (``MIN 7-0`` over ``LAST 1:28``); a break shows its words instead (``END`` over ``1st``, ``HALF`` over
-  ``12:35``, ``FINAL`` over ``2OT``). Under the divider: the line score by default (the period under way, or just
+  in x84-127: the period in the clock's face with its suffix in 5x7, or the pips; an observed run raises them a row
+  from the top and sits under the period, ``MIN 7-0`` over ``OBS RUN``, with two blank rows above it and above the
+  divider; a break shows its words instead (``END`` over ``1st``, ``HALF`` over ``12:35``, ``FINAL`` over ``2OT``). Under the divider: the line score by default (the period under way, or just
   finished, gold; none at a final); a caption, NFL's way, a headline in the event's tone over a white detail line;
   the two teams' box-score lines; or one player a team, away over home, from each team's plus-minus order, the stats
   scrolling when they overflow.
@@ -34,9 +34,10 @@ A scoring play's caption turns its team's score green while the caption is up, o
   6x10 with two-digit scores and 5x7 from 100; the record is 4x6 at any score, under the code with two blank rows
   below the score's ink. Under the divider: the line score as two rows (``Q1`` over ``Q2``, the first half's total
   ``H1`` over ``Q3``, ``Q3`` over ``Q4``, the last two periods in overtime); a caption, its rulings split across the
-  halves; a run; FG% and rebounds; one player a half, away first; and at a final, the winner's best player, then the
-  loser's. COMPROMISE: with a 1xx score, the record passes under the score's first two columns; the box score keeps
-  FG% and rebounds, and a player's line its points and field goals. COMPROMISE: the counts stack the other way up,
+  halves; an observed run on one line between the two (``MIN 7-0 OBS``); FG% and rebounds; one player a half, away
+  first; and at a final, the winner's best player, then the loser's. COMPROMISE: with a 1xx score, the record passes
+  under the score's first two columns; the box score keeps FG% and rebounds, and a player's line its points and field
+  goals; a run is one line, its ``OBS RUN`` cut to ``OBS``. COMPROMISE: the counts stack the other way up,
   the timeouts left on the code's rows (5x7, 4x6 from 100) over the fouls in 4x6 where the record sits, since only
   the line under the score has the width for ``9+FLS`` boxed; and neither has the ×, ``4TOL`` over ``4FLS``.
 - single_64x32: 16-row team rows with color bars. The code is 6x10 with two-digit scores and 5x7 from 100, over
@@ -407,16 +408,16 @@ def _break(context: RenderContext, card: _Card) -> tuple[str, int | str | None]:
     return "FINAL", state.period if state.is_overtime else None
 
 
-def _span_text(seconds: int) -> str:
-    return f"{seconds // 60}:{seconds % 60:02d}"
+_RUN_WORDS = "OBS RUN"  # an observed run: a score interval between samples, never the plays in it
+_RUN_TAG = "OBS"  # the stack's one-line run, cut short
 
 
-def _run_lines(card: _Card) -> tuple[str, str] | None:
-    """A run on, in two lines: ``MIN 7-0`` over ``LAST 1:28``; None with no run."""
+def _run_score(card: _Card) -> str | None:
+    """A run on as its side and score, ``MIN 7-0``; None with no run."""
     run = card.payload.run
     if run is None:
         return None
-    return f"{card.codes[run.team]} {run.scored}-{run.allowed}", f"LAST {_span_text(run.span_seconds)}"
+    return f"{card.codes[run.team]} {run.scored}-{run.allowed}"
 
 
 def _plus_minus_text(line: PlayerLine) -> str:
@@ -454,12 +455,12 @@ _Q_COUNTS_ROWS = (1, 10)  # the fouls on the code's row, the timeouts left on th
 # The signs a size down, so a boxed five-character count keeps two blank columns before a 1xx score's ink; each
 # centered on the capitals.
 _Q_SIGNS = _Signs(times=_Run(_TIMES, "5x7", drop=1), plus=_Run("+", "4x6", drop=2))
-_Q_CLOCK_Y = {False: 8, True: 2}  # the clock over the period, centered above the divider; raised for a run
+_Q_CLOCK_Y = {False: 8, True: 1}  # the clock over the period, centered above the divider; raised for a run
 _Q_PERIOD_DROP = 12  # the period's cell top below the clock's: two blank rows between their inks
 _Q_PERIOD_FONTS = ("8x13B", "5x7")  # the period's number in the clock's face, its suffix's
 _Q_PIP_DROP = 15  # the pips' top below the clock's cell top
 _Q_PIP_GAP = 4
-_Q_RUN_Y = (27, 34)
+_Q_RUN_Y = (26, 33)  # a run under the period: two blank rows above it, and above the divider
 _Q_WORDS_Y = (5, 21)
 _Q_WORDS_FONTS = ("8x13", "5x7")  # a break's period, and its suffix
 _Q_DIVIDER_Y = 40
@@ -506,12 +507,12 @@ def _quad_counts(canvas: Canvas, card: _Card, which: HomeAway, top: int) -> None
 
 
 def _quad_module(canvas: Canvas, context: RenderContext, card: _Card) -> None:
-    """Right of the scores: the clock over the period (or the pips), raised over a run when one is on; at a break,
-    its words."""
+    """Right of the scores: the clock over the period (or the pips), raised over a run when one is on (``MIN 7-0``
+    over ``OBS RUN``); at a break, its words."""
     state = card.state
     left, right = _Q_MODULE
     if state.phase is BasketballPhase.LIVE:
-        run = _run_lines(card)
+        run = _run_score(card)
         clock_y = _Q_CLOCK_Y[run is not None]
         draw_centered(canvas, left, right, clock_y, _clock_text(state), _GOLD, "8x13B")
         if card.style is PeriodStyle.ORDINAL:
@@ -525,8 +526,8 @@ def _quad_module(canvas: Canvas, context: RenderContext, card: _Card) -> None:
             x = left + (right - left - width) // 2
             _draw_pips(canvas, x, clock_y + _Q_PIP_DROP, _PIP_QUAD, _Q_PIP_GAP, state.period)
         if run is not None:
-            draw_centered(canvas, left, right, _Q_RUN_Y[0], run[0], _WHITE, "5x7")
-            draw_centered(canvas, left, right, _Q_RUN_Y[1], run[1], _SECONDARY, "4x6")
+            draw_centered(canvas, left, right, _Q_RUN_Y[0], run, _WHITE, "5x7")
+            draw_centered(canvas, left, right, _Q_RUN_Y[1], _RUN_WORDS, _SECONDARY, "4x6")
         return
     word, after = _break(context, card)
     bold = "8x13B" if state.phase is BasketballPhase.FINAL else "8x13"  # FINAL bold; its overtime in the regular face
@@ -637,6 +638,7 @@ _S_PERIOD_FONTS = ("6x10", "4x6")  # the period's number in the clock's face, it
 _S_PIP_GAP = 2
 _S_DIVIDER_Y = 50
 _S_LINES_Y = (52, 58)
+_S_RUN_Y = 55  # a run's one line, centered between the two
 _PIP_STACK = (".XXX.", "XXXXX", "XXXXX", "XXXXX", ".XXX.")
 
 
@@ -715,14 +717,13 @@ def _stack_bottom(canvas: Canvas, context: RenderContext, card: _Card) -> None:
     """
     first, second = _S_LINES_Y
     bottom = card.payload.bottom
-    run = _run_lines(card)
+    run = _run_score(card)
     if card.state.phase is BasketballPhase.FINAL:
         _stack_best(canvas, card)
     elif isinstance(bottom, CaptionPanel):
         _stack_caption(canvas, context, card, bottom)
     elif run is not None:
-        draw_centered(canvas, 0, 64, first, run[0], _WHITE, "4x6")
-        draw_centered(canvas, 0, 64, second, run[1], _SECONDARY, "4x6")
+        _stack_labeled(canvas, _S_RUN_Y, run, _WHITE, _RUN_TAG, _SECONDARY)
     elif isinstance(bottom, TeamBoxPanel):
         away, home = bottom.box.away, bottom.box.home
         lines = (("FG%", f"{away.fg_pct}-{home.fg_pct}"), ("REB", f"{away.rebounds}-{home.rebounds}"))
@@ -787,11 +788,13 @@ def _stack_best(canvas: Canvas, card: _Card) -> None:
     draw_centered(canvas, 0, 64, second, text, _STATS_TEAL, "4x6")
 
 
-def _stack_labeled(canvas: Canvas, y: int, label: str, label_color: RGBColor, values: str) -> None:
-    """``label away-home``, centered."""
+def _stack_labeled(
+    canvas: Canvas, y: int, label: str, label_color: RGBColor, values: str, values_color: RGBColor = _WHITE
+) -> None:
+    """``label away-home`` (or any two words), centered."""
     x = (64 - text_width(f"{label} {values}", "4x6")) // 2
     canvas.text(x, y, label, label_color, font="4x6")
-    canvas.text(x + text_width(f"{label} ", "4x6"), y, values, _WHITE, font="4x6")
+    canvas.text(x + text_width(f"{label} ", "4x6"), y, values, values_color, font="4x6")
 
 
 def _stack_line_rows(card: _Card) -> list[tuple[str, int, int, bool]]:

@@ -1782,11 +1782,11 @@ versions: policy omni-board-policy/2 | config omni-config/1 c64466b01010 | rules
   7036.0  up      nba:balldontlie:21718137:live  (rotation)
   7036.0  panel   nba:balldontlie:21718137  FreeThrow
   7036.0  base    nba:balldontlie:21718137:live  (weighted) | G 0.195 proxy F 1.00 T 1.000 Q 0.500 | target 18.56% (league 100.00%, 18.56% within) | actual 72.20% | debt +6.42s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  7042.0  panel   nba:balldontlie:21718137  FieldGoalMade
-  7048.0  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
-  7048.0  up      nba:balldontlie:21718141:live  (rotation)
-  7048.0  panel   nba:balldontlie:21718141  FieldGoalMade
-  7048.0  base    nba:balldontlie:21718141:live  (weighted) | G 0.293 proxy F 4.00 T 1.000 Q 0.500 | target 81.66% (league 100.00%, 81.66% within) | actual 78.57% | debt +5.12s (league -0.00s) | why: Lakers: favorite
+  7042.1  panel   nba:balldontlie:21718137  FieldGoalMade
+  7048.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
+  7048.1  up      nba:balldontlie:21718141:live  (rotation)
+  7048.1  panel   nba:balldontlie:21718141  FieldGoalMade
+  7048.1  base    nba:balldontlie:21718141:live  (weighted) | G 0.293 proxy F 4.00 T 1.000 Q 0.500 | target 81.66% (league 100.00%, 81.66% within) | actual 78.57% | debt +5.12s (league -0.00s) | why: Lakers: favorite
   7060.1  panel   nba:balldontlie:21718141  PersonalFoul
   7060.1  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.293 proxy F 4.00 T 1.000 Q 0.500 | target 81.66% (league 100.00%, 81.66% within) | actual 80.00% | debt +2.92s (league -0.00s) | why: Lakers: favorite
   7072.1  panel   nba:balldontlie:21718141  team box
@@ -2476,13 +2476,13 @@ versions: policy omni-board-policy/2 | config omni-config/1 c64466b01010 | rules
  13138.1  panel   nba:balldontlie:21718141  team box
  13150.1  panel   nba:balldontlie:21718141  players #5
  13162.1  panel   nba:balldontlie:21718141  line score
- 13165.0  break   nba:balldontlie:21718141 nba quarter break @ end of period 3
- 13165.0  lease   opened nba:balldontlie:21718141 nba quarter break @ end of period 3 | 120.0s left | any guests that fit | provisional
+ 13165.6  break   nba:balldontlie:21718141 nba quarter break @ end of period 3
+ 13165.6  lease   opened nba:balldontlie:21718141 nba quarter break @ end of period 3 | 120.0s left | any guests that fit | provisional
  13174.1  panel   nba:balldontlie:21718141  team box
  13186.1  panel   nba:balldontlie:21718141  players #1
  13198.1  panel   nba:balldontlie:21718141  line score
- 13200.0  break   nba:balldontlie:21718141 nba quarter break @ end of period 3  (ended)
- 13200.0  lease   ended nba:balldontlie:21718141 nba quarter break @ end of period 3
+ 13200.6  break   nba:balldontlie:21718141 nba quarter break @ end of period 3  (ended)
+ 13200.6  lease   ended nba:balldontlie:21718141 nba quarter break @ end of period 3
  13210.1  panel   nba:balldontlie:21718141  team box
  13222.1  panel   nba:balldontlie:21718141  players #2
  13234.1  panel   nba:balldontlie:21718141  line score
@@ -2501,134 +2501,137 @@ versions: policy omni-board-policy/2 | config omni-config/1 c64466b01010 | rules
  13384.1  panel   nba:balldontlie:21718141  line score
  13396.1  panel   nba:balldontlie:21718141  team box
  13408.1  panel   nba:balldontlie:21718141  players #2
- 13420.1  panel   nba:balldontlie:21718141  PersonalFoul
- 13432.1  panel   nba:balldontlie:21718141  line score
- 13444.1  panel   nba:balldontlie:21718141  team box
- 13450.1  panel   nba:balldontlie:21718141  FreeThrows
- 13456.1  panel   nba:balldontlie:21718141  FreeThrow
- 13462.1  panel   nba:balldontlie:21718141  players #3
+ 13420.1  panel   nba:balldontlie:21718141  line score
+ 13426.1  panel   nba:balldontlie:21718141  PersonalFoul
+ 13438.1  panel   nba:balldontlie:21718141  team box
+ 13450.1  panel   nba:balldontlie:21718141  players #3
+ 13456.1  panel   nba:balldontlie:21718141  FreeThrows
+ 13462.1  panel   nba:balldontlie:21718141  FreeThrow
+ 13468.1  panel   nba:balldontlie:21718141  line score
  13474.1  panel   nba:balldontlie:21718141  FreeThrow
- 13486.1  panel   nba:balldontlie:21718141  line score
- 13498.1  panel   nba:balldontlie:21718141  team box
- 13510.1  panel   nba:balldontlie:21718141  players #4
- 13522.1  panel   nba:balldontlie:21718141  line score
- 13534.1  panel   nba:balldontlie:21718141  team box
- 13546.1  panel   nba:balldontlie:21718141  PersonalFoul
- 13558.1  panel   nba:balldontlie:21718141  players #5
- 13564.1  panel   nba:balldontlie:21718141  FreeThrow
- 13576.1  panel   nba:balldontlie:21718141  line score
- 13588.1  panel   nba:balldontlie:21718141  team box
+ 13486.1  panel   nba:balldontlie:21718141  team box
+ 13498.1  panel   nba:balldontlie:21718141  players #4
+ 13510.1  panel   nba:balldontlie:21718141  line score
+ 13522.1  panel   nba:balldontlie:21718141  team box
+ 13534.1  panel   nba:balldontlie:21718141  players #5
+ 13546.1  panel   nba:balldontlie:21718141  line score
+ 13552.1  panel   nba:balldontlie:21718141  PersonalFoul
+ 13564.1  panel   nba:balldontlie:21718141  team box
+ 13570.1  panel   nba:balldontlie:21718141  FreeThrow
+ 13582.1  panel   nba:balldontlie:21718141  players #1
+ 13594.1  panel   nba:balldontlie:21718141  line score
  13600.1  panel   nba:balldontlie:21718141  FreeThrow
- 13612.1  panel   nba:balldontlie:21718141  players #1
- 13624.1  panel   nba:balldontlie:21718141  line score
- 13636.1  panel   nba:balldontlie:21718141  team box
- 13648.1  panel   nba:balldontlie:21718141  players #2
+ 13612.1  panel   nba:balldontlie:21718141  team box
+ 13624.1  panel   nba:balldontlie:21718141  players #2
+ 13636.1  panel   nba:balldontlie:21718141  line score
+ 13648.1  panel   nba:balldontlie:21718141  team box
  13660.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 13672.1  panel   nba:balldontlie:21718141  line score
- 13684.1  panel   nba:balldontlie:21718141  PersonalFoul
- 13690.1  panel   nba:balldontlie:21718141  FreeThrow
- 13696.1  panel   nba:balldontlie:21718141  team box
- 13702.1  panel   nba:balldontlie:21718141  FreeThrow
- 13714.1  panel   nba:balldontlie:21718141  players #3
- 13726.1  panel   nba:balldontlie:21718141  line score
- 13738.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 13762.1  panel   nba:balldontlie:21718141  team box
- 13774.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 13798.1  panel   nba:balldontlie:21718141  PersonalFoul
- 13810.1  panel   nba:balldontlie:21718141  players #4
- 13815.3  break   nba:balldontlie:21718141 nba tv timeout @ timeout period 4 7:50 home
- 13815.3  lease   opened nba:balldontlie:21718141 nba tv timeout @ timeout period 4 7:50 home | 144.2s left | any guests that fit
+ 13672.1  panel   nba:balldontlie:21718141  players #3
+ 13684.1  panel   nba:balldontlie:21718141  line score
+ 13690.1  panel   nba:balldontlie:21718141  PersonalFoul
+ 13696.1  panel   nba:balldontlie:21718141  FreeThrow
+ 13702.1  panel   nba:balldontlie:21718141  team box
+ 13708.1  panel   nba:balldontlie:21718141  FreeThrow
+ 13720.1  panel   nba:balldontlie:21718141  players #4
+ 13732.1  panel   nba:balldontlie:21718141  line score
+ 13744.1  panel   nba:balldontlie:21718141  FieldGoalMade
+ 13768.1  panel   nba:balldontlie:21718141  team box
+ 13780.1  panel   nba:balldontlie:21718141  FieldGoalMade
+ 13804.1  panel   nba:balldontlie:21718141  PersonalFoul
+ 13815.1  break   nba:balldontlie:21718141 nba tv timeout @ timeout period 4 7:50 home
+ 13815.1  lease   opened nba:balldontlie:21718141 nba tv timeout @ timeout period 4 7:50 home | 144.7s left | any guests that fit
  13816.1  panel   nba:balldontlie:21718141  TimeoutTaken
- 13828.1  panel   nba:balldontlie:21718141  team box
- 13840.1  panel   nba:balldontlie:21718141  players #5
- 13852.1  panel   nba:balldontlie:21718141  team box
- 13864.1  panel   nba:balldontlie:21718141  players #1
- 13876.1  panel   nba:balldontlie:21718141  team box
- 13888.1  panel   nba:balldontlie:21718141  players #2
- 13900.1  panel   nba:balldontlie:21718141  team box
- 13912.1  panel   nba:balldontlie:21718141  players #3
- 13924.1  panel   nba:balldontlie:21718141  team box
- 13936.1  panel   nba:balldontlie:21718141  players #4
- 13948.1  panel   nba:balldontlie:21718141  team box
- 13959.6  lease   lapsed nba:balldontlie:21718141 nba tv timeout @ timeout period 4 7:50 home
- 13960.1  panel   nba:balldontlie:21718141  players #5
- 13972.1  panel   nba:balldontlie:21718141  team box
- 13984.1  panel   nba:balldontlie:21718141  players #1
- 13996.1  panel   nba:balldontlie:21718141  team box
- 14008.1  panel   nba:balldontlie:21718141  players #2
- 14020.1  panel   nba:balldontlie:21718141  FreeThrow
- 14032.1  panel   nba:balldontlie:21718141  team box
- 14044.1  panel   nba:balldontlie:21718141  players #3
- 14056.1  panel   nba:balldontlie:21718141  FreeThrow
- 14064.8  break   nba:balldontlie:21718141 nba tv timeout @ timeout period 4 7:50 home  (ended)
- 14068.1  panel   nba:balldontlie:21718141  line score
- 14080.1  panel   nba:balldontlie:21718141  team box
- 14092.1  panel   nba:balldontlie:21718141  players #4
- 14104.1  panel   nba:balldontlie:21718141  line score
- 14116.1  panel   nba:balldontlie:21718141  team box
- 14128.1  panel   nba:balldontlie:21718141  players #5
+ 13828.1  panel   nba:balldontlie:21718141  players #5
+ 13840.1  panel   nba:balldontlie:21718141  team box
+ 13852.1  panel   nba:balldontlie:21718141  players #1
+ 13864.1  panel   nba:balldontlie:21718141  team box
+ 13876.1  panel   nba:balldontlie:21718141  players #2
+ 13888.1  panel   nba:balldontlie:21718141  team box
+ 13900.1  panel   nba:balldontlie:21718141  players #3
+ 13912.1  panel   nba:balldontlie:21718141  team box
+ 13924.1  panel   nba:balldontlie:21718141  players #4
+ 13936.1  panel   nba:balldontlie:21718141  team box
+ 13948.1  panel   nba:balldontlie:21718141  players #5
+ 13959.8  lease   lapsed nba:balldontlie:21718141 nba tv timeout @ timeout period 4 7:50 home
+ 13960.1  panel   nba:balldontlie:21718141  team box
+ 13972.1  panel   nba:balldontlie:21718141  players #1
+ 13984.1  panel   nba:balldontlie:21718141  team box
+ 13996.1  panel   nba:balldontlie:21718141  players #2
+ 14008.1  panel   nba:balldontlie:21718141  team box
+ 14020.1  panel   nba:balldontlie:21718141  players #3
+ 14026.1  panel   nba:balldontlie:21718141  FreeThrow
+ 14038.1  panel   nba:balldontlie:21718141  team box
+ 14050.1  panel   nba:balldontlie:21718141  players #4
+ 14062.1  panel   nba:balldontlie:21718141  FreeThrow
+ 14067.6  break   nba:balldontlie:21718141 nba tv timeout @ timeout period 4 7:50 home  (ended)
+ 14074.1  panel   nba:balldontlie:21718141  line score
+ 14086.1  panel   nba:balldontlie:21718141  team box
+ 14098.1  panel   nba:balldontlie:21718141  players #5
+ 14110.1  panel   nba:balldontlie:21718141  line score
+ 14122.1  panel   nba:balldontlie:21718141  team box
  14134.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 14146.1  panel   nba:balldontlie:21718141  line score
- 14152.1  panel   nba:balldontlie:21718141  PersonalFoul
- 14164.1  panel   nba:balldontlie:21718141  team box
- 14173.8  break   nba:balldontlie:21718141 nba tv timeout @ timeout period 4 6:35 home
- 14173.8  lease   opened nba:balldontlie:21718141 nba tv timeout @ timeout period 4 6:35 home | 165.0s left | any guests that fit
+ 14146.1  panel   nba:balldontlie:21718141  players #1
+ 14158.1  panel   nba:balldontlie:21718141  PersonalFoul
+ 14170.1  panel   nba:balldontlie:21718141  line score
+ 14172.8  break   nba:balldontlie:21718141 nba tv timeout @ timeout period 4 6:35 home
+ 14172.8  lease   opened nba:balldontlie:21718141 nba tv timeout @ timeout period 4 6:35 home | 165.0s left | any guests that fit
  14176.1  panel   nba:balldontlie:21718141  TimeoutTaken
- 14188.1  panel   nba:balldontlie:21718141  players #1
- 14200.1  panel   nba:balldontlie:21718141  team box
- 14212.1  panel   nba:balldontlie:21718141  players #2
- 14224.1  panel   nba:balldontlie:21718141  team box
- 14236.1  panel   nba:balldontlie:21718141  players #3
- 14248.1  panel   nba:balldontlie:21718141  team box
- 14260.1  panel   nba:balldontlie:21718141  players #4
- 14272.1  panel   nba:balldontlie:21718141  team box
- 14284.1  panel   nba:balldontlie:21718141  players #5
- 14296.1  panel   nba:balldontlie:21718141  team box
- 14308.1  panel   nba:balldontlie:21718141  players #1
- 14320.1  panel   nba:balldontlie:21718141  team box
- 14332.1  panel   nba:balldontlie:21718141  players #2
- 14338.8  lease   lapsed nba:balldontlie:21718141 nba tv timeout @ timeout period 4 6:35 home
- 14344.1  panel   nba:balldontlie:21718141  team box
- 14356.1  panel   nba:balldontlie:21718141  players #3
- 14368.1  panel   nba:balldontlie:21718141  team box
- 14380.1  panel   nba:balldontlie:21718141  players #4
- 14392.1  panel   nba:balldontlie:21718141  team box
- 14398.3  break   nba:balldontlie:21718141 nba tv timeout @ timeout period 4 6:35 home  (ended)
+ 14188.1  panel   nba:balldontlie:21718141  team box
+ 14200.1  panel   nba:balldontlie:21718141  players #2
+ 14212.1  panel   nba:balldontlie:21718141  team box
+ 14224.1  panel   nba:balldontlie:21718141  players #3
+ 14236.1  panel   nba:balldontlie:21718141  team box
+ 14248.1  panel   nba:balldontlie:21718141  players #4
+ 14260.1  panel   nba:balldontlie:21718141  team box
+ 14272.1  panel   nba:balldontlie:21718141  players #5
+ 14284.1  panel   nba:balldontlie:21718141  team box
+ 14296.1  panel   nba:balldontlie:21718141  players #1
+ 14308.1  panel   nba:balldontlie:21718141  team box
+ 14320.1  panel   nba:balldontlie:21718141  players #2
+ 14332.1  panel   nba:balldontlie:21718141  team box
+ 14337.8  lease   lapsed nba:balldontlie:21718141 nba tv timeout @ timeout period 4 6:35 home
+ 14344.1  panel   nba:balldontlie:21718141  players #3
+ 14356.1  panel   nba:balldontlie:21718141  team box
+ 14368.1  panel   nba:balldontlie:21718141  players #4
+ 14380.1  panel   nba:balldontlie:21718141  team box
+ 14392.1  panel   nba:balldontlie:21718141  players #5
+ 14397.8  break   nba:balldontlie:21718141 nba tv timeout @ timeout period 4 6:35 home  (ended)
  14404.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 14416.1  panel   nba:balldontlie:21718141  players #5
- 14428.1  panel   nba:balldontlie:21718141  line score
- 14440.1  panel   nba:balldontlie:21718141  team box
- 14452.1  panel   nba:balldontlie:21718141  players #1
- 14464.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 14476.1  panel   nba:balldontlie:21718141  line score
- 14488.1  panel   nba:balldontlie:21718141  team box
- 14500.1  panel   nba:balldontlie:21718141  players #2
+ 14416.1  panel   nba:balldontlie:21718141  line score
+ 14428.1  panel   nba:balldontlie:21718141  team box
+ 14440.1  panel   nba:balldontlie:21718141  players #1
+ 14452.1  panel   nba:balldontlie:21718141  line score
+ 14458.1  panel   nba:balldontlie:21718141  FieldGoalMade
+ 14470.1  panel   nba:balldontlie:21718141  team box
+ 14482.1  panel   nba:balldontlie:21718141  players #2
+ 14494.1  panel   nba:balldontlie:21718141  line score
+ 14506.1  panel   nba:balldontlie:21718141  team box
  14512.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 14536.1  panel   nba:balldontlie:21718141  line score
+ 14536.1  panel   nba:balldontlie:21718141  players #3
  14548.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 14572.1  panel   nba:balldontlie:21718141  team box
- 14574.3  break   nba:balldontlie:21718141 nba team timeout @ timeout period 4 4:13 away
- 14574.3  lease   opened nba:balldontlie:21718141 nba team timeout @ timeout period 4 4:13 away | 40.0s left | any guests that fit
+ 14560.1  panel   nba:balldontlie:21718141  line score
+ 14566.1  panel   nba:balldontlie:21718141  FieldGoalMade
+ 14575.6  break   nba:balldontlie:21718141 nba team timeout @ timeout period 4 4:13 away
+ 14575.6  lease   opened nba:balldontlie:21718141 nba team timeout @ timeout period 4 4:13 away | 39.0s left | any guests that fit
  14578.1  panel   nba:balldontlie:21718141  TimeoutTaken
- 14590.1  panel   nba:balldontlie:21718141  players #3
- 14602.1  panel   nba:balldontlie:21718141  team box
- 14614.1  panel   nba:balldontlie:21718141  players #4
- 14614.3  lease   lapsed nba:balldontlie:21718141 nba team timeout @ timeout period 4 4:13 away
- 14626.1  panel   nba:balldontlie:21718141  team box
- 14638.1  panel   nba:balldontlie:21718141  players #5
- 14650.1  panel   nba:balldontlie:21718141  team box
- 14662.1  panel   nba:balldontlie:21718141  players #1
- 14674.1  panel   nba:balldontlie:21718141  team box
- 14679.3  break   nba:balldontlie:21718141 nba team timeout @ timeout period 4 4:13 away  (ended)
- 14680.1  panel   nba:balldontlie:21718141  PersonalFoul
- 14692.1  panel   nba:balldontlie:21718141  players #2
- 14704.1  panel   nba:balldontlie:21718141  line score
- 14710.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 14722.1  panel   nba:balldontlie:21718141  team box
- 14734.1  panel   nba:balldontlie:21718141  players #3
- 14746.1  panel   nba:balldontlie:21718141  line score
- 14758.1  panel   nba:balldontlie:21718141  team box
- 14770.1  panel   nba:balldontlie:21718141  players #4
+ 14590.1  panel   nba:balldontlie:21718141  team box
+ 14602.1  panel   nba:balldontlie:21718141  players #4
+ 14614.1  panel   nba:balldontlie:21718141  team box
+ 14614.6  lease   lapsed nba:balldontlie:21718141 nba team timeout @ timeout period 4 4:13 away
+ 14626.1  panel   nba:balldontlie:21718141  players #5
+ 14638.1  panel   nba:balldontlie:21718141  team box
+ 14650.1  panel   nba:balldontlie:21718141  players #1
+ 14662.1  panel   nba:balldontlie:21718141  team box
+ 14674.1  panel   nba:balldontlie:21718141  players #2
+ 14679.8  break   nba:balldontlie:21718141 nba team timeout @ timeout period 4 4:13 away  (ended)
+ 14686.1  panel   nba:balldontlie:21718141  PersonalFoul
+ 14698.1  panel   nba:balldontlie:21718141  line score
+ 14710.1  panel   nba:balldontlie:21718141  team box
+ 14716.1  panel   nba:balldontlie:21718141  FieldGoalMade
+ 14728.1  panel   nba:balldontlie:21718141  players #3
+ 14740.1  panel   nba:balldontlie:21718141  line score
+ 14752.1  panel   nba:balldontlie:21718141  team box
+ 14764.1  panel   nba:balldontlie:21718141  players #4
  14776.1  panel   nba:balldontlie:21718141  PersonalFoul
  14788.1  panel   nba:balldontlie:21718141  line score
  14800.1  panel   nba:balldontlie:21718141  team box
@@ -2642,39 +2645,38 @@ versions: policy omni-board-policy/2 | config omni-config/1 c64466b01010 | rules
  14902.1  panel   nba:balldontlie:21718141  line score
  14914.1  panel   nba:balldontlie:21718141  team box
  14920.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 14929.3  break   nba:balldontlie:21718141 nba team timeout @ timeout period 4 1:51 home
- 14929.3  lease   opened nba:balldontlie:21718141 nba team timeout @ timeout period 4 1:51 home | 45.0s left | any guests that fit
+ 14930.6  break   nba:balldontlie:21718141 nba team timeout @ timeout period 4 1:51 home
+ 14930.6  lease   opened nba:balldontlie:21718141 nba team timeout @ timeout period 4 1:51 home | 44.3s left | any guests that fit
  14932.1  panel   nba:balldontlie:21718141  TimeoutTaken
  14944.1  panel   nba:balldontlie:21718141  players #2
  14956.1  panel   nba:balldontlie:21718141  team box
  14968.1  panel   nba:balldontlie:21718141  players #3
- 14974.3  lease   lapsed nba:balldontlie:21718141 nba team timeout @ timeout period 4 1:51 home
+ 14974.8  lease   lapsed nba:balldontlie:21718141 nba team timeout @ timeout period 4 1:51 home
  14980.1  panel   nba:balldontlie:21718141  team box
  14992.1  panel   nba:balldontlie:21718141  players #4
  15004.1  panel   nba:balldontlie:21718141  team box
  15016.1  panel   nba:balldontlie:21718141  players #5
- 15024.3  break   nba:balldontlie:21718141 nba team timeout @ timeout period 4 1:51 home  (ended)
+ 15025.6  break   nba:balldontlie:21718141 nba team timeout @ timeout period 4 1:51 home  (ended)
  15028.1  panel   nba:balldontlie:21718141  line score
- 15040.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 15052.1  panel   nba:balldontlie:21718141  team box
- 15064.1  panel   nba:balldontlie:21718141  players #1
- 15076.1  panel   nba:balldontlie:21718141  line score
- 15088.1  panel   nba:balldontlie:21718141  team box
+ 15040.1  panel   nba:balldontlie:21718141  team box
+ 15046.1  panel   nba:balldontlie:21718141  FieldGoalMade
+ 15058.1  panel   nba:balldontlie:21718141  players #1
+ 15070.1  panel   nba:balldontlie:21718141  line score
+ 15082.1  panel   nba:balldontlie:21718141  team box
  15094.1  panel   nba:balldontlie:21718141  FieldGoalMade
  15106.1  panel   nba:balldontlie:21718141  players #2
  15118.1  panel   nba:balldontlie:21718141  line score
  15130.1  panel   nba:balldontlie:21718141  PersonalFoul
- 15136.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 15142.1  panel   nba:balldontlie:21718141  team box
- 15154.1  panel   nba:balldontlie:21718141  players #3
+ 15142.1  panel   nba:balldontlie:21718141  FieldGoalMade
+ 15154.1  panel   nba:balldontlie:21718141  team box
  15160.1  panel   nba:balldontlie:21718141  FreeThrow
- 15184.1  panel   nba:balldontlie:21718141  line score
- 15196.1  panel   nba:balldontlie:21718141  team box
- 15208.1  panel   nba:balldontlie:21718141  players #4
- 15220.1  panel   nba:balldontlie:21718141  line score
- 15229.3  final   nba:balldontlie:21718141:final  (ended 15199.3, first seen final)
- 15229.3  down    nba:balldontlie:21718141:live  (no longer current, 6453.3s)
- 15229.3  up      nba:balldontlie:21718141:final  (rotation)
- 15229.3  card    nba:balldontlie:21718141:final  (result) | why: Lakers: final
- 15237.3  down    nba:balldontlie:21718141:final  (ran its time, 8.0s)
- 15237.3  frame   idle  (nothing eligible)
+ 15184.1  panel   nba:balldontlie:21718141  players #3
+ 15196.1  panel   nba:balldontlie:21718141  line score
+ 15208.1  panel   nba:balldontlie:21718141  team box
+ 15220.1  panel   nba:balldontlie:21718141  players #4
+ 15230.6  final   nba:balldontlie:21718141:final  (ended 15200.6, first seen final)
+ 15230.6  down    nba:balldontlie:21718141:live  (no longer current, 6454.5s)
+ 15230.6  up      nba:balldontlie:21718141:final  (rotation)
+ 15230.6  card    nba:balldontlie:21718141:final  (result) | why: Lakers: final
+ 15238.6  down    nba:balldontlie:21718141:final  (ran its time, 8.0s)
+ 15238.6  frame   idle  (nothing eligible)

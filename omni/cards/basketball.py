@@ -132,8 +132,8 @@ class BasketballGameCardPayload:
     """A game under way, at a break, or final: its state, each club's record, the win meter, and the bottom panel.
 
     ``bottom`` is what the panel under the divider shows this turn; a caption only while play is on, and the line
-    score at a final. ``run`` is a scoring run on while play is on. ``break_ends_at`` is when halftime is expected
-    to end, for its countdown. ``best`` is each team's best player, at a final.
+    score at a final. ``run`` is an observed scoring run on while play is on. ``break_ends_at`` is when halftime is
+    expected to end, for its countdown. ``best`` is each team's best player, at a final.
 
     ``fouls`` is each team's personal fouls in the period on the card, as the pipeline counted them from the players'
     lines (`omni.app.nba_fouls`); None for a team whose count isn't known (no players' lines, or a period the board
@@ -213,7 +213,8 @@ GAME_LAYOUT = LayoutSupport(
         _STACK_RECORD,
         "stack_64x64: the box score keeps FG% and rebounds, and a player's line its points and field goals",
         "stack_64x64: a ruling's words split across the turn's halves",
-        "stack_64x64: a run takes the bottom panel from the line score and the stat panels, though never a caption",
+        "stack_64x64: a run is one line (MIN 7-0 OBS, OBS RUN cut short) and takes the bottom panel from the line"
+        " score and the stat panels, though never a caption",
         "stack_64x64: the counts stack the timeouts left over the fouls, without the ×, the fouls in 4x6 under the score",
         "single_64x32: no bottom panel, so no line score, captions, rulings, stat panels or run",
         "single_64x32: a timeout shows T/O over the team's code in place of the clock and the period",

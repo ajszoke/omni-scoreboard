@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import pytest
+
 from omni.app.nba_feeds import NbaReading, SeasonResults
 from omni.app.nba_pipeline import LiveBasketballPipeline, NbaCardPolicy
 from omni.app.pipeline import MeterReading, PipelineResult
@@ -33,6 +35,7 @@ from omni.domain.basketball import (
     BasketballSide,
     GameClock,
     PlayerLine,
+    ScoringRun,
     StandingRanks,
 )
 from omni.domain.basketball_reads import LinesRead, PlayerKey, RosterLine, SlateRead
@@ -676,3 +679,62 @@ def test_the_meter_stands_beside_a_state_only_with_a_reading_no_newer_than_it_an
     assert board.card().payload.win_probability == early.value  # type: ignore[union-attr]  # an older one doesn't replace it
     board.refresh(4 * 60 * S)  # past the delay and three minutes since it arrived
     assert board.card().payload.win_probability is None  # type: ignore[union-attr]
+
+
+# --- live: the observed run ---------------------------------------------------------------------------------------
+
+
+def _scored(away: int, home: int, clock: int, period: int = 1) -> BasketballGameState:
+    """A state in play whose points by period add up: every point in the period under way."""
+
+    def side(score: int) -> BasketballSide:
+        return BasketballSide(score=score, periods=(0,) * (period - 1) + (score,), timeouts=5)
+
+    return BasketballGameState(phase=LIVE, period=period, away=side(away), home=side(home), clock=GameClock(clock))
+
+
+def _home_run(
+    board: _Board, *, away: int = 10, period: int = 1, clocks: tuple[int, int, int] = (6000, 5850, 5700)
+) -> None:
+    """Three slate reads 5 s apart, from 8 at home: LAL's 3, then 3 more, a 6-0 run once the last clears the delay."""
+    for i, (home, clock) in enumerate(zip((8, 11, 14), clocks)):
+        if i:
+            board.refresh(5 * S)
+        board.slate(_scored(away, home, clock, period))
+
+
+def test_an_observed_run_rides_the_card_once_its_samples_clear_the_delay_and_goes_24_s_after_its_newest() -> None:
+    board = _Board(lines=False)
+    _home_run(board)  # the last read arrives at 10 s
+    board.refresh(29 * S)
+    payload = board.card().payload  # type: ignore[union-attr]
+    assert payload.state.home.score == 11 and payload.run is None  # never ahead of the score beside it
+    assert board.pipeline.next_deadline(board.clock.read()) == MonotonicTime(40.0)
+    board.refresh(S)
+    run = ScoringRun(team=H, scored=6, allowed=0, span_seconds=30)
+    assert board.card().payload.run == run  # type: ignore[union-attr]
+    assert board.pipeline.next_deadline(board.clock.read()) == MonotonicTime(64.0)
+    board.refresh(23 * S)
+    assert board.card().payload.run == run  # type: ignore[union-attr]
+    board.refresh(S)
+    assert board.card().payload.run is None  # type: ignore[union-attr]
+
+
+def test_a_host_s_gap_ends_the_run_on_the_card() -> None:
+    board = _Board(lines=False)
+    _home_run(board)
+    board.refresh(30 * S)
+    assert board.card().payload.run is not None  # type: ignore[union-attr]
+    now = board.clock.read()
+    board.pipeline.interrupted(Interruption(serial=1, reason=InterruptionReason.HOST_SUSPEND, before=now, after=now))
+    board.refresh(S)
+    assert board.card().payload.run is None  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("away, shown", [(18, True), (17, False)])  # four apart at the end, or three
+def test_a_late_close_game_s_card_leaves_the_run_to_the_close_game_alert(away: int, shown: bool) -> None:
+    board = _Board(lines=False)
+    _home_run(board, away=away, period=4, clocks=(1300, 1150, 1000))  # it ends at Q4 1:40
+    board.refresh(30 * S)
+    run = board.card().payload.run  # type: ignore[union-attr]
+    assert run == (ScoringRun(team=H, scored=6, allowed=0, span_seconds=30) if shown else None)

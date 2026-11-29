@@ -25,7 +25,11 @@ each once and in arrival order, through the game's own `BasketballFeedDeriver`, 
     captions, no foul counts, and the line score in the bottom panel.
   - A game's first lines read is the deriver's baseline; the reads taken while its card is stale (an outage) are a
     catch-up, and none of their captions or timeouts is staged.
-  - **No run** is shown: when a run ends is still to be settled, so the card's run is always None.
+  - **The observed run** (`omni.events.basketball_run`): every slate state of the game, fed to its run tracker in
+    order as it clears the delay, so a run never leads the score beside it. The card carries the run on as of the
+    pass: on with 6 points from two observed deltas while the other side's score stands, off 24 released seconds
+    after its newest delta, at once when it ends, and while the game is late and close (the close-game alert has
+    more use there). A host's gap ends it.
 - **final**: a result comes only from a slate read that itself says the game is over. The first is held for the TV
   delay from its receipt; then a `FINAL` card, the same frame in its final state, with the line score, each club's
   best player from the newest released lines, and records that include the night's game (the final is folded into the
@@ -88,6 +92,7 @@ from omni.domain.basketball import BasketballGameState, BasketballPhase, BySide,
 from omni.domain.basketball_reads import LinesRead, SlateRead
 from omni.domain.contest import TeamGame
 from omni.events.basketball_feed import BasketballFeedDeriver, FeedCaption, TimeoutEnd, TimeoutOnset
+from omni.events.basketball_run import RunPolicy, RunSample, ScoringRunTracker
 from omni.events.nba_breaks import NbaBreaks
 from omni.policy.leverage import Leverage, basketball_proxy
 from omni.policy.pool import MatchupRecords, TeamRecord
@@ -114,7 +119,7 @@ _NO_FOULS: BySide[int | None] = BySide(None, None)
 @dataclass(frozen=True, slots=True, kw_only=True)
 class NbaCardPolicy:
     """How NBA's cards are timed: their turns, the post-game window, halftime's length for its countdown, when a quiet
-    feed's card goes, and the bottom panel's timing."""
+    feed's card goes, the bottom panel's timing, and what an observed run takes."""
 
     live_min_display: DurationSeconds = DurationSeconds(8)
     live_max_display: DurationSeconds = DurationSeconds(30)
@@ -127,6 +132,7 @@ class NbaCardPolicy:
     meter_expiry: timedelta = timedelta(minutes=3)  # a meter reading stands this long past the delay since it arrived
     stale_for: timedelta = STALE_FOR
     panel: PanelPolicy = PanelPolicy()
+    run: RunPolicy = RunPolicy()
 
 
 class _Holding(Generic[T]):
@@ -156,6 +162,14 @@ class _Told:
     lines: MonotonicTime | None
 
 
+@dataclass(frozen=True, slots=True)
+class _Sampled:
+    """A slate read's state for the run tracker, and how long the read counts as current."""
+
+    state: BasketballGameState
+    fresh_for: timedelta
+
+
 @dataclass(slots=True)
 class _Live:
     """What the pipeline keeps of one game while it cards it live and through its final's drain."""
@@ -169,6 +183,8 @@ class _Live:
     breaks: ReleasedBreaks  # its break evidence, held with the reads that showed it
     detector: NbaBreaks
     meter: GameMeter
+    samples: _Holding[_Sampled]  # each slate state, held for the run tracker
+    run: ScoringRunTracker
     deriver: BasketballFeedDeriver = field(default_factory=BasketballFeedDeriver)
     tally: FoulTally = field(default_factory=FoulTally)  # the deriver's fouls, counted as they're told
     panel: BottomPanelQueue = field(default_factory=BottomPanelQueue)
@@ -304,8 +320,8 @@ class LiveBasketballPipeline:
 
     def next_deadline(self, at: ClockReading) -> MonotonicTime | None:
         """When the pipeline would next change something by itself, as of ``at``: a state, lines, a caption, a timeout
-        or a result clearing the delay, the bottom panel's next change, a live card going stale, or a stale card coming
-        down."""
+        or a result clearing the delay, the bottom panel's next change, a run going off, a live card going stale, or a
+        stale card coming down."""
         instants: list[MonotonicTime | None] = []
         for live in self._live.values():
             instants += [
@@ -313,6 +329,7 @@ class LiveBasketballPipeline:
                 live.lines.next_eligible(at),
                 live.captions.next_release(),
                 live.timeouts.next_release(),
+                live.run.next_change(at.monotonic),
             ]
             if live.view is not None:
                 instants.append(live.panel.next_change(at.monotonic, live.view))
@@ -328,8 +345,8 @@ class LiveBasketballPipeline:
         """The host slept or stalled: what the pipeline held from before the gap is history. Each live game's reads
         still in the delay go, with its deriver's memory (its next lines read is a fresh baseline) and its foul count
         (the fouls in the gap went untold, so none shows until the new baseline's count clears), its panel's waiting
-        captions and its open timeouts; the state its card shows, released before the gap, is drawn stale from the
-        gap's end until a state read after it clears the delay. A final stands."""
+        captions, its open timeouts and its run; the state its card shows, released before the gap, is drawn stale from
+        the gap's end until a state read after it clears the delay. A final stands."""
         self._guard.distrust(interruption.after)
         self._woke = interruption.after.monotonic
         for game_id, live in self._live.items():
@@ -337,6 +354,8 @@ class LiveBasketballPipeline:
             live.fouls = DelayedFeed(self._guard)
             live.captions, live.timeouts = _Holding(self._guard), _Holding(self._guard)
             live.breaks, live.detector = ReleasedBreaks(self._guard), NbaBreaks(game_id)
+            live.samples = _Holding(self._guard)
+            live.run.outage()
             live.deriver, live.tally, live.shown_fouls = BasketballFeedDeriver(), FoulTally(), None
             live.panel.reset()
             live.open.clear()
@@ -416,6 +435,8 @@ class LiveBasketballPipeline:
                 ReleasedBreaks(self._guard),
                 NbaBreaks(game.id),
                 GameMeter(self._guard.policy.broadcast_lag.as_timedelta() + self._policy.meter_expiry),
+                _Holding(self._guard),
+                ScoringRunTracker(self._policy.run),
                 panel=BottomPanelQueue(self._policy.panel),
             )
         live.game = game
@@ -459,6 +480,7 @@ class LiveBasketballPipeline:
                 self._confirm_final(game, read.state, arrival, at)
             elif game.id not in self._finals:
                 live.states.push(read.state, arrival, at)
+                live.samples.push(_Sampled(read.state, reading.current_for), arrival, at)
         else:
             live.lines.push(read, arrival, at)
         if catching_up:
@@ -472,8 +494,17 @@ class LiveBasketballPipeline:
             live.timeouts.push(timeout, arrival, at)
 
     def _release(self, game: TeamGame, live: _Live, at: ClockReading, out: _Pass) -> None:
-        """What cleared the delay: captions staged on the panel (none without the players' lines), and timeouts begun
-        and ended."""
+        """What cleared the delay: slate states to the run tracker, in order; captions staged on the panel (none without
+        the players' lines); and timeouts begun and ended."""
+        for sampled in live.samples.release(at):
+            live.run.observe(
+                RunSample(
+                    state=sampled.value.state,
+                    arrived=sampled.arrival.received.monotonic,
+                    released=sampled.release,
+                    fresh_for=sampled.value.fresh_for,
+                )
+            )
         for held in live.captions.release(at):
             if not self._feeds.lines:
                 continue  # on the slate alone, the card has no captions
@@ -542,6 +573,7 @@ class LiveBasketballPipeline:
             records=self._records(game),
             win_probability=live.meter.current(at),
             bottom=live.panel.bottom(at.monotonic, view),
+            run=live.run.run(at.monotonic) if state.phase is BasketballPhase.LIVE else None,
             break_ends_at=self._halftime_ends(live.halftime),
             fouls=self._fouls_of(live, state.period),
         )
