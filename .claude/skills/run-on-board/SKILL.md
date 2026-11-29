@@ -36,6 +36,15 @@ ssh omni-board 'pgrep -af board_frame_sink.py | grep -v pgrep || echo "(no sink)
 rsync -a --delete omni/ omni-board:omni/omni/ && scp tools/board_frame_sink.py omni-board:omni/
 ```
 
+**On a new board, install the SSH keepalive** (`tools/pi/sshd-omni-keepalive.conf`) in `/etc/ssh/sshd_config.d/`,
+then `sudo systemctl reload ssh`. Without it sshd never notices a client that vanished (the dev machine slept), so
+the stale sink keeps running, blocked on stdin. With it, sshd drops a silent client after about a minute, and the
+stale sink blanks and exits:
+```bash
+scp tools/pi/sshd-omni-keepalive.conf omni-board: && ssh omni-board \
+    'sudo install -m 644 sshd-omni-keepalive.conf /etc/ssh/sshd_config.d/ && sudo systemctl reload ssh'
+```
+
 **Launch** from the **main checkout** (`/opt/omni-scoreboard`). The expiry sweep's roots are the checkout's own
 `build/` folders, so a board run from a worktree sweeps the wrong ones. The user's defaults are:
 - odds on (`--meter`);
