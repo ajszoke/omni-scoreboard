@@ -218,7 +218,7 @@ milestones:
         title: "First-boot Wi-Fi AP and local config portal"
         labels: [setup, wifi, p0]
         notes:
-          - "2026-11-28: part of the family service (docs/design/family-service-2026-11.md). The local portal does Wi-Fi only; the claim and the settings are in the dashboard. QR-first with trust on first use, being redesigned."
+          - "2026-11-28: part of the family service (docs/design/family-service-2026-11.md). The local portal does Wi-Fi only; the claim and the settings are in the dashboard. QR-first with no button, assigned at handoff, authorized browsers (passkeys); settled 2026-11-29."
       - id: M5-007
         title: "Family service: AWS collector and release API, control API, invite-only dashboard"
         labels: [cloud, setup, secrets, p0]

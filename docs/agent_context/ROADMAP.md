@@ -270,7 +270,7 @@ Setup:
   - Wi-Fi is provisioned through a local portal, and Wi-Fi credentials stay on the board.
   - Pairing, settings and maintenance are in an invite-only dashboard at `andyszoke.com/omni-scoreboard`.
   - Provider keys stay in AWS; no board holds one.
-  - The flow is QR-first, with trust on first use, since boards are delivered in person, and authorized devices for core settings. It's being redesigned.
+  - Setup is QR-first, with no button. Boards are assigned at an in-person handoff, and a private setup card carries the AP password. Owners manage their own authorized browsers (passkeys), and a linked board can show a recovery code.
 - Onboarding gathers: Wi-Fi, time zone and an optional coarse location, leagues and ranked favorites, brightness and its schedule, sleep, and the per-league delay.
 
 Updater:

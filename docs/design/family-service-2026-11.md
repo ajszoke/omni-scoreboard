@@ -1,8 +1,8 @@
 # The family-board service: design reference (November 2026)
 
-_This record comes from external review round 9 (2026-11-28) and the owner's decisions on it. The owner ratified the
-policy wording in `AGENTS.md` on 2026-11-28. **The setup and claim flow is being redesigned** (see "Setup and claim"),
-so the rest of this record is the plan of record, and setup and claim are not._
+_This record comes from external review round 9 (2026-11-28), its follow-up on setup and claim (2026-11-29), and the
+owner's decisions on both. The owner ratified the policy wording in `AGENTS.md` on 2026-11-28. This is the plan of
+record._
 
 ## The decision: central feeds, local display policy
 
@@ -67,26 +67,50 @@ its expiry. These are applied at ingress, at the rendering egress, in diagnostic
   - Revocation is checked on every data decision.
 - **Roles:** one primary owner per board at first, with roles modeled for a household manager later.
 
-## Setup and claim: being redesigned
+## Setup and claim: QR-first, assigned at handoff, authorized browsers (2026-11-29)
 
-The review proposed this flow:
-1. Holding a setup button opens a 10-minute WPA2 AP. The phone joins it by hand, and the local portal is at
+**Bench and handoff:**
+- **Registered at the bench:** each board gets a random board ID, a printed label, a per-installation public key and a
+  generation. It's preassigned to the recipient's invite-only account (its immutable Cognito `sub`).
+- **The setup card:** each board ships with a **private printed card** holding its setup-AP password (12 random
+  characters), an optional Wi-Fi-join QR, and a separate local recovery secret.
+- **At delivery,** the owner marks the assignment *ready* (it expires after 7 days) and hands over the card. Boards
+  are invite-only and delivered in person, so the first claimant is taken as genuine.
+
+**First boot to live, with no button:**
+1. Power-on opens a **10-minute WPA2 setup AP** and shows the public guide QR, `HTTPS://ANDYSZOKE.COM/O`. That's a
+   version-1 code, 29×29 px with its quiet zone, so it fits the single's 32 rows.
+2. The phone joins the AP from the card (typed, or with the card's Wi-Fi QR). The panel then shows the local portal QR,
    `http://10.42.0.1`.
-2. Claiming takes an 8-character code plus a tap on the board.
+3. The household Wi-Fi password goes only to the Pi, and never to the cloud, logs or URLs.
+4. The Pi tries the network with the AP down. A failure reopens a bounded AP. If Wi-Fi works but AWS doesn't, the
+   board shows `WI-FI OK / SERVICE WAIT`.
+5. The recipient signs in (an email code), sees their assigned board, and creates a passkey on that browser. One
+   transaction then commits the claim: the Pi's live key proof, the recipient, the unused handoff grant, and that
+   browser and passkey. No code, no tap.
+6. Settings sync, then live after a safe first frame.
 
-**The owner redirected it (2026-11-29):**
-- **QR-first,** with no button needed to set up.
-- **Trust on first use:** boards are invite-only and delivered in person, so the first claimant is genuine.
-- **A list of authorized devices** as a second factor. Only those devices can change core settings or do high-impact
-  actions.
+**Authorized devices:**
+- **What one is:** an approved **browser profile** (an opaque `__Host-` grant cookie) plus a user-verified **passkey**.
+  A web app can't see a MAC address, and phones rotate theirs.
+- **Settings and management** (link or remove a board, restart, update, reset, transfer, browser approval) each need a
+  fresh passkey assertion, bound to that exact action and payload.
+- **Viewing** needs only the signed-in account.
+- **Owners add and remove browsers themselves.** A new browser is approved from an already-approved one.
+- **When every browser is lost:** a fresh email code, then an **8-character code shown on a linked board** (valid
+  2 minutes, 5 tries). Failing that, the owner recovers it in person. Email alone never restores write access.
 
-The follow-up design is pending. The hand suggests passkeys, one per phone or computer, as the authorized devices.
-Adding one would be approved by an existing device, or by a code shown on the board itself.
+**Recovery without a button:**
+- **Prepare to move:** after 2 minutes of failing Wi-Fi, the board opens a 10-minute recovery AP. Using it needs the
+  card's secret, and it changes only the Wi-Fi profile.
+- **Cold boot:** a protected 45-second AP window before joining saved Wi-Fi.
+- **Factory reset** (from an approved browser) keeps the owner lock.
+- **Transfer** needs a confirmed wipe or a reimage, then a new handoff.
 
-These hold either way:
-- Wi-Fi credentials never leave the board.
-- A QR is drawn as dark modules on a lit field with a full quiet zone. A 64x32 panel fits a version-1 code (29 px with
-  its margin) at 1 px a module.
+These hold throughout:
+- A QR is drawn as dark modules on a lit field, with four quiet modules on each side.
+- The public QR carries no board ID or secret.
+- The Wi-Fi-join QR (version 3, 37 px) doesn't fit 32 rows, so it lives on the card.
 
 ## Onboarding and the dashboard
 

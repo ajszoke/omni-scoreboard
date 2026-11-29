@@ -70,7 +70,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 - **Family boards: decided 2026-11-28** (review round 9, ratified).
   - A central AWS collector holds the keys and releases each board's state after that board's delay. Boards keep the director, rotation and rendering.
   - The lanes are NFL and NBA first, within a $20 a month AWS envelope.
-  - The design is `docs/design/family-service-2026-11.md`. Its setup and claim flow is being redesigned: QR-first, trust on first use, authorized devices.
+  - The design is `docs/design/family-service-2026-11.md`. Setup is QR-first with no button, assigned at handoff, with authorized browsers (passkeys), settled 2026-11-29.
 - **On the device:**
   - `MatrixDisplaySink`/`MatrixCanvas` set pixels one at a time from Python; render into `PillowCanvas` and push one `SetImage`.
   - The app doesn't run on the Pi yet. Prototype parts were ordered on 2026-11-28: a Zero 2 W and two Triple Bonnets (`HARDWARE.md`).
