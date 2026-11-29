@@ -1,6 +1,6 @@
 # Hardware — friends-and-family boards
 
-_Scouted 2026-11-25 for the production run of family boards. Prices move, so re-check them before any order._
+_Scouted 2026-11-25 for the production run of family boards; Pi stock and prices re-checked 2026-11-28. Prices move, so re-check them before any order._
 
 ## The reference board
 
@@ -49,10 +49,17 @@ The reference board is a Raspberry Pi 3 Model A+ (512 MB, `isolcpus` on core 3),
 
 | Model | Price | Notes |
 |---|---|---|
-| Zero 2 W | $15 | no 2026 rise; LPDDR2 stock; in production to at least 2030 |
+| Zero 2 W | $15 list; $16.35–19.05 at US stores | no 2026 rise in list price; LPDDR2 stock; in production to at least 2030; sold out in the US (below) |
 | Pi 3 line | | no 2026 rise; in production to at least 2030 |
 | Pi 4, 2 GB | about $67.50 | rose with memory costs from October 2026 |
 | Pi 5, 2 GB | about $77.50 | rose with memory costs; the 16 GB is $385 from 2 Nov 2026 |
+
+**Zero 2 W stock, 2026-11-28:**
+- **Sold out** at every US store checked: Adafruit, PiShop.us, CanaKit, SparkFun and Micro Center.
+- **The cause** is short substrate capacity for its RP3A0 chip, not memory.
+- **Restocks** arrive in small batches that sell out within days, and no date is posted.
+- **New boards on eBay** ran about $55–70.
+- **The in-stock fallback** with the same cores is the Pi 3 B+: $40 at PiShop.us, in stock.
 
 **Adapter:** the Adafruit Triple LED Matrix Bonnet (#6358), $9.95.
 - It has three chains and works on Pi 0–5, but has no onboard power.
@@ -68,3 +75,5 @@ The reference board is a Raspberry Pi 3 Model A+ (512 MB, `isolcpus` on core 3),
 
 - **The board:** a Pi Zero 2 W plus the Triple Bonnet plus Waveshare P4 panels, with a 5 V supply sized to the panel count.
 - **The prototype:** one Zero 2 W and one bonnet, to bring up the app on the device (STATUS, Next 2) and settle the panel type.
+  - **Ordered 2026-11-28:** a new Zero 2 W (eBay) and two Triple Bonnets (Adafruit).
+  - The bonnet plugs onto the Pi's 40-pin header. A bare Zero 2 W needs one soldered on.
