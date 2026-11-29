@@ -19,15 +19,23 @@ It keeps no clock of its own; every moment it reports is a read's arrival. Betwe
 - **each side's timeouts left** (with the period it was last read in), the timeouts still open, and the count of
   timeouts so far in each period. A side's count down by one is a timeout: its length class is `timeout_length` of
   its order in the period (both teams counted), and its onset is the first read at the clock it stopped on. It ends
-  when the clock runs again. A drop at a period's full clock, or in a break, falls in the break; a drop by two is a
-  correction. Neither is a timeout, nor counted in the period's order.
+  when the clock runs again. A drop at a period's full clock, or in a break, falls in the break; a drop by two or
+  more is a correction, or timeouts a gap in the feed hid. Neither is a timeout, nor counted in the period's order.
+- **the periods whose order is unknown** (midway): a period whose first read shows less than its full clock, one
+  read in a catch-up after a gap in the feed, one in which a count fell by two or more, and a fourth quarter whose
+  late cap can't be told from a timeout (below). Timeouts in it may have gone unseen, so none of its timeouts is
+  taken as long: a long break the board can't vouch for would hold its guests through play. The first period is the
+  exception while nothing has been counted: every timeout so far came in it, so the first counts give its order.
 - **the league's caps on what a team may hold.** The feed applies them by lowering the count, and the share of a
   drop down to a cap is never a timeout; only a fall below the cap is. A team holds at most 4 for the fourth
   quarter: a count first read in it, lower than in the third, comes down to 4 there (at its full clock, the break
   rule already covers it). And at most 2 after its 3:00 mark: once any read has shown the fourth quarter's clock at
-  3:00 or under, a team holding more than 2 comes down to 2 at the next stoppage, whenever the feed posts it. An
-  overtime brings a fresh allotment, so the count a side is first read with in one is its new baseline, never a
-  timeout or a won challenge.
+  3:00 or under, a team holding more than 2 comes down to 2 at the next stoppage, whenever the feed posts it. That
+  share is known to be the cap's only when the fourth quarter was watched from its start and two of its timeouts
+  were seen. Until then the quarter may still owe its second mandatory timeout, charged at the first stoppage under
+  2:59, and that drop reads the same as the cap's: it's told as nothing, opens no break, and leaves the quarter's
+  order unknown. An overtime brings a fresh allotment, so the count a side is first read with in one is its new
+  baseline, never a timeout or a won challenge.
 - **each side's drop in this stoppage.** A count back up while the clock is still stopped is a won challenge; a
   count back later is a correction. A won challenge names the call change when a line shows one in its stoppage,
   waiting one lines read for it.
@@ -565,7 +573,7 @@ class BasketballFeedDeriver:
         self._reading: _Reading | None = None
         self._open: list[_OpenTimeout] = []
         self._timeouts_in: dict[int, int] = {}
-        self._midway: set[int] = set()  # periods first read after they began: their earlier timeouts are unknown
+        self._midway: set[int] = set()  # periods whose timeouts may have gone unseen: their order is unknown
         self._drops: set[HomeAway] = set()
         self._reversals: list[tuple[HomeAway, PlayerCallChange]] = []  # calls taken back in this stoppage
         self._challenge: _Challenge | None = None
@@ -579,8 +587,11 @@ class BasketballFeedDeriver:
         self._lines_reads = 0
         self._changed_reads = 0
 
-    def read(self, read: BasketballRead) -> FeedUpdate:
-        """Take the game's next read, and say what it told."""
+    def read(self, read: BasketballRead, *, catch_up: bool = False) -> FeedUpdate:
+        """Take the game's next read, and say what it told. ``catch_up`` marks a read that follows a gap in the feed
+        (an outage's catch-up): the timeouts of its period may have gone unseen, so its order is unknown."""
+        if catch_up:
+            self._midway.add(read.state.period if isinstance(read, SlateRead) else read.period)
         out = _Out()
         if isinstance(read, SlateRead):
             self._slate(read, out)
@@ -598,8 +609,9 @@ class BasketballFeedDeriver:
         if self._reading is not None and reading.progress <= self._reading.progress:
             return  # still stopped here, or a read behind the last
         ran = self._reading is not None
-        if not ran and tenths is not None and tenths < _full_clock(period):
-            self._midway.add(period)
+        first = self._reading is None or self._reading.period < period
+        if first and tenths is not None and tenths < _full_clock(period):
+            self._midway.add(period)  # its start went unread, and whatever came in it with
         self._reading = reading
         if ran:
             self._clock_ran(at, out)
@@ -649,10 +661,7 @@ class BasketballFeedDeriver:
                 continue  # a first count, or an overtime's fresh allotment: the new baseline
             before = last[0]
             if left < before and not _in_break(state):
-                cap = self._cap(state.period, crossed=last[1] < state.period)
-                capped = min(before, cap) if cap is not None else before  # the cap's share is no timeout
-                if capped - left == 1:
-                    self._timeout(side, left, seen, out)
+                self._drop(side, before, left, seen, out, crossed=last[1] < state.period)
             elif left == before + 1 and side in self._drops:
                 self._drops.discard(side)
                 if self._challenge is not None:
@@ -661,8 +670,26 @@ class BasketballFeedDeriver:
                 change = self._change_for(side, self._reversals)
                 if change is not None:
                     self._tell_challenge(change, out)
-            # Anything else is the scorer's: a drop in the break, a drop to a cap, a drop by two past one, or a count
-            # back after the stoppage.
+            # Anything else is the scorer's: a drop in the break, or a count back after the stoppage.
+
+    def _drop(self, side: HomeAway, before: int, left: int, seen: _Seen, out: _Out, *, crossed: bool) -> None:
+        """A side's count down from ``before`` to ``left`` while play is on. The share a cap makes is no timeout; a fall
+        of one past it is. A fall of two or more is no timeout either, and leaves the period's order unknown: it's a
+        correction, or timeouts a gap hid. So does a late cap's share while the cap can't be told from a timeout."""
+        period = seen.period
+        if period == REGULATION_PERIODS and self._late_cap and before > LATE_CAP and not self._late_cap_known():
+            self._midway.add(period)  # the cap's share, or a mandatory timeout the quarter still owed: no telling
+        cap = self._cap(period, crossed=crossed)
+        fall = (min(before, cap) if cap is not None else before) - left
+        if fall == 1:
+            self._timeout(side, left, seen, out)
+        elif fall > 1:
+            self._midway.add(period)
+
+    def _late_cap_known(self) -> bool:
+        """Whether a drop to the late cap can only be the cap's: the fourth quarter was watched from its start and two
+        of its timeouts were seen, so it owes no mandatory timeout that would read the same."""
+        return REGULATION_PERIODS not in self._midway and self._timeouts_in.get(REGULATION_PERIODS, 0) >= 2
 
     def _cap(self, period: int, *, crossed: bool) -> int | None:
         """The most a team may hold here: 2 once the fourth quarter's 3:00 mark is reached, 4 for a count first read
@@ -677,8 +704,8 @@ class BasketballFeedDeriver:
         nth = self._timeouts_in.get(seen.period, 0) + 1
         self._timeouts_in[seen.period] = nth
         onset = self._reading.first_at if self._reading is not None else seen.at
-        # In a period first read midway, the timeout's order is unknown: it's taken as short, since a long break
-        # the board can't vouch for would hold it through play.
+        # In a period whose order is unknown, the timeout is taken as short, since a long break the board can't vouch
+        # for would hold it through play.
         length = TimeoutLength.SHORT if seen.period in self._midway else timeout_length(seen.period, nth)
         out.tell(TimeoutTaken(side=side, left=left), seen)
         out.timeouts.append(

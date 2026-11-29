@@ -124,9 +124,10 @@ class Game:
         phase: BasketballPhase = LIVE,
         score: tuple[int, int] | None = None,
         wait: float = 5.0,
+        catch_up: bool = False,
     ) -> FeedUpdate:
         """Read the slate ``wait`` seconds after the last read, with each side's timeouts left as given (or as they
-        stood)."""
+        stood); ``catch_up`` reads it as an outage's catch-up."""
         self._move(at_clock, period, wait)
         if timeouts is not None:
             self.timeouts = timeouts
@@ -139,7 +140,7 @@ class Game:
             home=home,
             clock=GameClock(self.clock) if phase is LIVE and self.clock is not None else None,
         )
-        return self.deriver.read(SlateRead(at=MonotonicTime(self.at), state=state))
+        return self.deriver.read(SlateRead(at=MonotonicTime(self.at), state=state), catch_up=catch_up)
 
     def points(self) -> tuple[int, int]:
         lines = [(player.side, player.line().points) for player in self.players.values()]
