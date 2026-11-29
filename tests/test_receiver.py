@@ -151,3 +151,29 @@ def test_an_older_app_never_arms_the_watchdog() -> None:
     receiver.heard(Frame(2, 1, PIXELS, 1, None), 0.0)
     receiver.swapped(receiver.take() or _frame(0, 0))
     assert receiver.deadline() is None and receiver.expired(3600.0) == []
+
+
+def test_a_frame_taken_for_the_panel_stands_until_its_session_ends_or_the_watchdog_blanks_the_panel() -> None:
+    receiver = Receiver("b0", watchdog=1.0)
+    receiver.heard(_frame(1, 1), 0.0)
+    taken = receiver.take()
+    assert taken is not None and receiver.stands(taken)
+    receiver.heard(Heartbeat(2), 0.1)  # the app moved on while it was drawn
+    assert not receiver.stands(taken)
+    receiver.heard(_frame(2, 2), 0.2)
+    receiver.swapped(receiver.take() or _frame(0, 0))
+    receiver.heard(_frame(2, 3), 0.3)
+    taken = receiver.take()
+    assert taken is not None and receiver.stands(taken)
+    assert receiver.expired(1.3) == [Reply(ReplyKind.BLANK, session=2)]  # while it was drawn
+    assert not receiver.stands(taken)
+    receiver.heard(_frame(3, 4), 2.0)
+    taken = receiver.take()
+    assert taken is not None and receiver.stands(taken)  # a blank before the take doesn't count against it
+
+
+def test_an_older_app_s_frame_stands_whatever_the_session() -> None:
+    receiver = Receiver("b0")
+    receiver.heard(Frame(2, 1, PIXELS, 5, None), 0.0)
+    taken = receiver.take()
+    assert taken is not None and receiver.stands(taken)

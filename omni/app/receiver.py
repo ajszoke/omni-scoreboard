@@ -24,11 +24,12 @@ standard library only, and Python 3.9's language. That's why its dataclasses are
 **The receiver** keeps the newest session it has heard. A frame or a heartbeat from an older session is ignored,
 since an app that has moved on to a new session no longer answers for it; a newer one takes over. Frames wait in a
 single slot: one that arrives while another waits replaces it, so the panel only ever catches up to the newest
-frame, and a frame replaced before it was shown is never acknowledged. Once it has heard a session (an ``OMN3``
-frame or a heartbeat), it blanks the panel `WATCHDOG` after the last frame or heartbeat of the newest session, even
-if the frame on the panel hasn't changed, and says so: an app that has stopped running stops sending heartbeats,
-and its last frame must not stay up as if it were current. An older app's frames never arm the watchdog, since
-that app sends nothing while its frame is unchanged.
+frame, and a frame replaced before it was shown is never acknowledged. Neither is one whose session ended, or that
+the watchdog overtook, while it was drawn: it never goes up. Once it has heard a session (an ``OMN3`` frame or a
+heartbeat), it blanks the panel `WATCHDOG` after the last frame or heartbeat of the newest session, even if the
+frame on the panel hasn't changed, and says so: an app that has stopped running stops sending heartbeats, and its
+last frame must not stay up as if it were current. An older app's frames never arm the watchdog, since that app
+sends nothing while its frame is unchanged.
 """
 
 from __future__ import annotations
@@ -203,9 +204,12 @@ class Receiver:
     """One run of a receiver: the newest session it has heard, the frame waiting for the panel, what the panel shows,
     and its watchdog. Times are seconds on the receiver's own monotonic clock.
 
-    The caller reads messages and hands each to `heard`, takes the frame waiting (`take`) to put on the panel and
-    says when it's there (`swapped`), and asks `expired` now and then (at `deadline` at the latest) whether the
-    watchdog has blanked the panel. Each returns the replies to write.
+    The caller reads messages and hands each to `heard`, asks `expired` now and then (at `deadline` at the latest)
+    whether the watchdog has blanked the panel, takes the frame waiting (`take`) to put on the panel, and says when
+    it's there (`swapped`). Those that answer return the replies to write. The caller asks `expired` before it
+    takes a frame, so a frame waiting when the watchdog fires goes with the panel. Once the frame is drawn, it asks
+    `expired` again and whether the frame still `stands`, and swaps it only if it does, under the same lock as it
+    hands messages to `heard`: so neither a newer session nor a blank can come between that look and the panel.
     """
 
     def __init__(self, boot: str, *, watchdog: float = WATCHDOG) -> None:
@@ -215,6 +219,8 @@ class Receiver:
         self._waiting: Optional[Frame] = None  # the frame to put on the panel next: at most one
         self._lit = False  # the panel shows a frame
         self._heard: Optional[float] = None  # when the newest session's last frame or heartbeat came
+        self._blanks = 0  # how many times the watchdog has blanked the panel
+        self._taken_after = 0  # the blanks there had been when the frame taken last was taken
 
     def hello(self) -> List[Reply]:
         """What it says once it's up: ready, to an older app and to a new one."""
@@ -245,7 +251,15 @@ class Receiver:
     def take(self) -> Optional[Frame]:
         """The frame to put on the panel now, if one is waiting."""
         frame, self._waiting = self._waiting, None
+        self._taken_after = self._blanks
         return frame
+
+    def stands(self, frame: Frame) -> bool:
+        """Whether ``frame``, the one taken last, may still go up: the watchdog hasn't blanked the panel since it
+        was taken, and its session is still the newest heard. A frame that doesn't stand is never acknowledged."""
+        if self._blanks != self._taken_after:
+            return False
+        return frame.session is None or frame.session == self._session
 
     def swapped(self, frame: Frame) -> List[Reply]:
         """``frame`` is on the panel: acknowledge it, as its wire asks."""
@@ -269,4 +283,5 @@ class Receiver:
         if deadline is None or now < deadline:
             return []
         self._lit, self._waiting = False, None
+        self._blanks += 1
         return [Reply(ReplyKind.BLANK, session=self._session)]
