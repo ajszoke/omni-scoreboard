@@ -1,11 +1,15 @@
 # Board policy: which card the shared board shows, and when
 
-**Version:** `omni-board-policy/2`.
+**Version:** `omni-board-policy/3`: v2's design with the 60–90% favorite floor (§3.4), adopted 2026-11-28.
+- **Why a new name:** the floor rose from 30–70% to 60–90% on 2026-11-22 (#129), and the name stayed
+  `omni-board-policy/2`, so a /2 trace can't say which floor made it. `/2` is retired: its traces still read
+  back as a typed name (`omni/policy/names.py`), but no run decides under it. Every other constant is v2's.
 - **Ratified by the user** 2026-11-17, from the design in review round 7. The favorite floor scales with
   leverage (§3.4); the rest is as designed.
 - **Built** with NFL on the shared board (2026-11-17), on H5's types: `ARCHITECTURE_TYPED_DOMAIN.md`, "The
-  board policy". The app decides with it under `--board-policy 2`. The default stays `--board-policy 1`, the scheduler's
-  old bands (`omni/queue/scheduler.py`), until v2's live path passes its gates (`STATUS.md`), and the NFL
+  board policy". The app decides with it under `--board-policy 3`; `--board-policy 2` is still accepted, is read
+  as 3, and says so at startup and in the versions line. The default stays `--board-policy 1`, the scheduler's
+  old bands (`omni/queue/scheduler.py`), until the policy's live path passes its gates (`STATUS.md`), and the NFL
   single-game runner keeps its own focus as the rollback.
 - **Not yet built:**
   - **leverage models:** every league runs the labeled proxy (§3.1), so no action interrupt can qualify

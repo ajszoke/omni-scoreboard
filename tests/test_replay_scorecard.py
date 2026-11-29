@@ -47,7 +47,7 @@ from omni.tower.decisions import (
 from omni.tower.decisions import PromotionNote
 from tests.board_policy import at, evidence, facts, games, live
 
-V2 = PolicyName.BOARD_V2
+V2 = PolicyName.BOARD_V3
 GAMES = games(3)
 HOST, GUEST, OTHER = GAMES
 WEIGHT = GameWeight(g=0.5, status=ModelStatus.PROXY, f=4.0, q=0.5, t=1.0, b=7.0, favorite_rank=1, acting_favorite=True)

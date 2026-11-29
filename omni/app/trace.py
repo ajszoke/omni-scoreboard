@@ -33,11 +33,11 @@ One line per change, so a running board's log reads as a story rather than a hea
   either side, its last confirmed frame and the frames in flight. A **resumed** line names the first frame up after
   it (the up or frame line before it names what), and the display time unknown after output losses so far.
 
-Under `omni-board-policy/2` the board's decisions (`omni.tower.decisions`) are written too, one line each, with
+Under `omni-board-policy/3` the board's decisions (`omni.tower.decisions`) are written too, one line each, with
 the policy's factors as fields and the "why this card" sentence last:
 
-    base 19:05:12 omni-board-policy/2: mlb:mlb_statsapi:746:live (weighted) | G 0.620 proxy F 4.00 T 1.000 Q 0.500 | ...
-    promotion 19:05:30 omni-board-policy/2: mlb:mlb_statsapi:747:bigplay:9 (major) | I 1.200 late winner on model | ...
+    base 19:05:12 omni-board-policy/3: mlb:mlb_statsapi:746:live (weighted) | G 0.620 proxy F 4.00 T 1.000 Q 0.500 | ...
+    promotion 19:05:30 omni-board-policy/3: mlb:mlb_statsapi:747:bigplay:9 (major) | I 1.200 late winner on model | ...
     lease 19:05:18: opened mlb:mlb_statsapi:746 mlb mound visit @ m1 | 36.0s left | 1 guest
 
 - A **base** line is a base turn: its game's ``G`` (and what it rests on), ``F``, ``T`` and ``Q``; its target

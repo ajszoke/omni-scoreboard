@@ -1,6 +1,6 @@
 """The board policy's decisions as a replay's decision lines (`BOARD_POLICY.md` §8).
 
-A replay under `omni-board-policy/2` lists, beside what went up and down, what the policy decided and why, one line
+A replay under `omni-board-policy/3` lists, beside what went up and down, what the policy decided and why, one line
 per decision (`omni.tower.decisions`), each after the board's own lines of the same step. They carry the trace's
 fields (`omni.app.trace`) in the replay's own shape: a word for the kind, padded as the board's lines are, and every
 instant in seconds since the replay's start on its running clock, as the board's lines are timed. The policy's name

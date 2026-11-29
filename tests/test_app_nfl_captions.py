@@ -94,7 +94,7 @@ def test_the_board_s_confirmed_frames_start_the_final_s_caption_they_carried() -
 
 
 def _rotation(release: int) -> dict[int, set[str | None]]:
-    """`AppLoop` under `omni-board-policy/2`, with no delay: DAL@PHI and MIN@GB share the board in 12 s turns, and
+    """`AppLoop` under `omni-board-policy/3`, with no delay: DAL@PHI and MIN@GB share the board in 12 s turns, and
     DAL@PHI's play clears at ``release``, and after it only its clock runs. Each of DAL@PHI's turns by its first
     second, with the lines its frames drew."""
     other = nfl_game("402", "MIN", "GB")

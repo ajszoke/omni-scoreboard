@@ -1,4 +1,4 @@
-"""The board policy's production scenarios (`BOARD_POLICY.md`), end to end under `omni-board-policy/2`.
+"""The board policy's production scenarios (`BOARD_POLICY.md`), end to end under `omni-board-policy/3`.
 
 Each runs through `AppLoop.refresh` and `paint` with the real pipelines over synthetic timed feeds: the replay harness
 (`omni.replay.harness`, MLB alone, a refresh and a paint at every instant anything can change) or the mixed replay
@@ -498,7 +498,7 @@ def test_standing_offers_are_taken_once_each_and_no_refusal_is_written_twice() -
 def test_once_nflmeta_free_is_spent_nfl_degrades_with_the_reason_and_mlb_keeps_its_turns() -> None:
     """NFLMeta's month runs out at 15:00 with the Panthers and Steelers live: NFL's health goes stale naming the
     switch to Builder (then offline, ten minutes past its due read), its cards dim and come down, and MLB's game keeps
-    its base turns, under omni-board-policy/2."""
+    its base turns, under omni-board-policy/3."""
     board = planned_nfl._board(
         planned_nfl._et(planned_nfl.SUNDAY, 14, 59), ledger=QuotaLedger(account_limits(NflMetaPlan.FREE))
     )

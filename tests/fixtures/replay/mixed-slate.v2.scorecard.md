@@ -1,4 +1,4 @@
-# The mixed day under omni-board-policy/2
+# The mixed day under omni-board-policy/3
 
 Confirmed base airtime: 16889.2 s.
 

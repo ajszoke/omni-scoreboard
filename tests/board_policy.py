@@ -1,4 +1,4 @@
-"""A synthetic time loop for the board under `omni-board-policy/2`: cards staged and hand-built `PolicyView`s
+"""A synthetic time loop for the board under `omni-board-policy/3`: cards staged and hand-built `PolicyView`s
 published at set times, the board cued at each of its deadlines, and every cue committed at once, as a display
 that drew it would."""
 

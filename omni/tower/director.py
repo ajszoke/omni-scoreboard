@@ -1,7 +1,7 @@
-"""PolicyDirector: how the shared board shares its airtime under `omni-board-policy/2` (`BOARD_POLICY.md` §3-§6).
+"""PolicyDirector: how the shared board shares its airtime under `omni-board-policy/3` (`BOARD_POLICY.md` §3-§6).
 
 The board (`omni.tower.board.BoardSession`) keeps the card contract: dwell from the display's commit, a card that
-leaves or expires coming down, a card it can't draw set aside, the explicit frames. Under policy v2 it asks the
+leaves or expires coming down, a card it can't draw set aside, the explicit frames. Under policy 3 it asks the
 director, from the input last published (the cards, their source's health, and the `PolicyView` of released
 facts), what should go up next and whether the card on air should give way. The director owns the policy's state
 for one board: the airtime ledger, the promotion broker, the lease book and the run of non-base cards.
@@ -357,10 +357,10 @@ class PolicyDirector:
 
     @staticmethod
     def decides(settings: PolicySettings) -> bool:
-        """Whether ``settings`` choose this policy: `omni-board-policy/2`."""
+        """Whether ``settings`` choose this policy: `omni-board-policy/3`."""
         from omni.app.versions import PolicyName  # deferred: the versions' package imports the board
 
-        return settings.policy is PolicyName.BOARD_V2
+        return settings.policy is PolicyName.BOARD_V3
 
     # --- the board's questions ---------------------------------------------------------------------------------
 

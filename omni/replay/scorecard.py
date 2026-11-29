@@ -1,4 +1,4 @@
-"""The board policy's scorecard: what a mixed replay under `omni-board-policy/2` gave each league and game, and how.
+"""The board policy's scorecard: what a mixed replay under `omni-board-policy/3` gave each league and game, and how.
 
 A `ScoreKeeper` watches every step of `omni.replay.mixed.run_mixed` (pass it as ``watch``) and `ScoreKeeper.card` adds
 what the run measured. The replay steps at every instant anything can change, so the board holds what a step painted

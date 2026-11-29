@@ -15,7 +15,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 
 - **The shared board** (`python -m omni.app`) runs MLB, NFL and NBA on one queue. Each league has its own delay-safe pipeline, and all share one poll plan, a quota ledger per provider account, and the tower's rotation.
   - **Defaults in code:** `--leagues mlb`, `--board-policy 1`, and Free plans.
-  - **The user's launch:** policy 2, odds on, NFLMeta Builder, BALLDONTLIE ALL-STAR, favorites `nfl:CAR` and `nba:CHA`, `medium` scroll, and 40% brightness. The exact command is in the `run-on-board` skill.
+  - **The user's launch:** policy 3 (its `--board-policy 2` is read as 3, and says so), odds on, NFLMeta Builder, BALLDONTLIE ALL-STAR, favorites `nfl:CAR` and `nba:CHA`, `medium` scroll, and 40% brightness. The exact command is in the `run-on-board` skill.
   - **How frames reach the panel:** they render on the dev machine (WSL) and go over SSH to the Pi's display process (`tools/board_frame_sink.py` with `omni/app/receiver.py`). The receiver acknowledges each frame, and a card is booked on its confirmed first frame.
   - **One sink at a time** (#138): a starting sink takes the panel's lock and stops the one that held it, and the Pi's sshd drops a vanished client within about a minute (`tools/pi/sshd-omni-keepalive.conf`). A relaunch needs no cleanup.
 - **NFL's fallback** is the single-game runner, `python -m omni.app.football`.
@@ -47,7 +47,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 
 ### Board policy and visuals
 
-- **Policy v2** (`BOARD_POLICY.md`): opt-in with `--board-policy 2`, and the user's launches always use it.
+- **Policy 3** (`omni-board-policy/3`, `BOARD_POLICY.md`): v2's design with the 60–90% favorite floor, named on 2026-11-28 so no trace passes for /2's. Opt-in with `--board-policy 3`; the retired `2` is read as 3 and says so. The user's launches always use it.
   - **Rotation:** debt-based toward leverage-weighted targets, and the same card may repeat.
   - **The favorite floor** is `0.60 + 0.30·max(G)` (60% in a blowout, 90% close and late).
   - **Leverage** is a labeled proxy in every league until a model passes validation.

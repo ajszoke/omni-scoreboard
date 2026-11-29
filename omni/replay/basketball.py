@@ -21,7 +21,7 @@ frame as it's drawn, and the renderers are chosen and checked but not drawn.
   delay;
 - ``skip``: what a pass set aside: a caption dropped unseen, an outage's catch-up;
 - ``say``: what the source said in the log;
-- under `omni-board-policy/2`, what the policy decided (`omni.replay.policy_lines`), its break leases among it.
+- under `omni-board-policy/3`, what the policy decided (`omni.replay.policy_lines`), its break leases among it.
 
 What it measures (`NbaRun`): the requests BALLDONTLIE got, by kind.
 """

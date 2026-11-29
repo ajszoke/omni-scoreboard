@@ -1,4 +1,4 @@
-"""The board under `omni-board-policy/2`, rule by rule: NFL's line in rotation, a favorite's break and its guests,
+"""The board under `omni-board-policy/3`, rule by rule: NFL's line in rotation, a favorite's break and its guests,
 leases, promotion offers, the trace's records, and the settings under either policy."""
 
 from __future__ import annotations

@@ -11,11 +11,11 @@ from types import MappingProxyType
 
 from omni.core.enum import League
 from omni.domain.contest import TeamGame
-from omni.policy.names import PolicyName
+from omni.policy.names import SUPERSEDED, PolicyName
 
 __all__ = ["BOARD_POLICIES", "Mutes", "PolicySettings"]
 
-BOARD_POLICIES = (PolicyName.BOARD_V1, PolicyName.BOARD_V2)  # the shared board's policies a run may choose
+BOARD_POLICIES = (PolicyName.BOARD_V1, PolicyName.BOARD_V3)  # the shared board's policies a run may choose
 _WEIGHTS = (0.5, 2.0)  # a league's weight is allowed within these
 _SLOTS = (timedelta(seconds=8), timedelta(seconds=30))  # a safe turn length
 
@@ -54,13 +54,16 @@ class Mutes:
 class PolicySettings:
     """What the user may set about how the shared board shares its airtime."""
 
-    policy: PolicyName = PolicyName.BOARD_V2
+    policy: PolicyName = PolicyName.BOARD_V3
     mutes: Mutes = Mutes()
     league_weights: Mapping[League, float] = field(default_factory=lambda: MappingProxyType({}))
     slot: timedelta = timedelta(seconds=12)
     promotions: bool = True  # off keeps the weighted live rotation, with no cut-ins
 
     def __post_init__(self) -> None:
+        successor = SUPERSEDED.get(self.policy)
+        if successor is not None:
+            raise ValueError(f"{self.policy.value} is retired: no run decides under it (choose {successor.value})")
         if self.policy not in BOARD_POLICIES:
             raise ValueError(f"{self.policy.value} isn't a shared-board policy")
         low, high = _WEIGHTS

@@ -1,4 +1,4 @@
-"""When a cue's first frame lands, through `BoardSession.committed` under `omni-board-policy/2`: a landing judged at the
+"""When a cue's first frame lands, through `BoardSession.committed` under `omni-board-policy/3`: a landing judged at the
 receipt's instant. A guest cued while its host's break had room for it, whose first frame lands once the break no
 longer does, is an accidental display: its pixels went up, but no guest turn is granted and nothing is credited."""
 

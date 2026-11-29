@@ -199,7 +199,7 @@ class _Drawn(RendererRegistry):
 
 
 def test_a_promotion_on_the_board_draws_its_own_play_however_many_plays_came_while_it_waited() -> None:
-    """`AppLoop` under `omni-board-policy/2`: play 52's promotion (at 53) starts the 60 s cooldown, so play 57's waits
+    """`AppLoop` under `omni-board-policy/3`: play 52's promotion (at 53) starts the 60 s cooldown, so play 57's waits
     until 113, by when the live card's caption is play 59. Each promoted frame shows its own play."""
     clock = FakeClock(T)
     feeds = FakeNflFeeds()

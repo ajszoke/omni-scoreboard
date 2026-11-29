@@ -43,7 +43,7 @@ without NFL's source.
 - ``scope``: a scope's membership or outcome changed: its league and window, its outcome (``gone`` once the store
   drops it), and the ids it added and removed;
 - ``health``: a league's health changed: fresh, stale, offline or never loaded, and why;
-- under the board policy's settings (`omni-board-policy/2`), what the policy decided and why, after the board's own
+- under the board policy's settings (`omni-board-policy/3`), what the policy decided and why, after the board's own
   lines of the same step (`omni.replay.policy_lines`).
 
 **What a run measures** (`MixedRun`): every request each source got; what each account spent of its month, as the

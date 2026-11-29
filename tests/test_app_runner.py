@@ -27,6 +27,7 @@ from omni.domain.contest import TeamGame
 from omni.events.baseball import LiveBaseballFeed
 from omni.policy.settings import Mutes, PolicySettings
 from omni.preferences.favorites import Favorites
+from omni.preferences.migrations import AppliedMigration, ConfigMigration
 from omni.providers.base import ProviderError, ProviderUpdate
 from omni.providers.nflmeta import NFLMETA_SOURCE
 from omni.providers.mlb_teams import MlbTeamRegistry
@@ -380,7 +381,22 @@ def test_each_keyed_league_without_its_key_is_off_and_said_so_once_each() -> Non
 
 def test_the_board_policy_s_settings_default_to_policy_one_with_promotions_and_nothing_muted_or_weighted() -> None:
     assert _parse_args(["--profile", "quad_128x64"]).settings == PolicySettings(policy=PolicyName.BOARD_V1)
-    assert _parse_args(["--profile", "quad_128x64", "--board-policy", "2"]).settings == PolicySettings()
+    assert _parse_args(["--profile", "quad_128x64", "--board-policy", "3"]).settings == PolicySettings()
+
+
+def test_the_owner_s_launch_line_with_the_retired_policy_2_runs_policy_3_and_says_so_as_it_starts(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    launch = ["--profile", "quad_128x64", "--leagues", "nfl,nba", "--board-policy", "2", "--meter"]
+    launch += ["--nflmeta-plan", "builder", "--balldontlie-plan", "all-star", "--favorite", "nfl:CAR"]
+    launch += ["--favorite", "nba:CHA", "--scroll-speed", "medium", "--timezone", "America/Denver"]
+    args = _parse_args(launch)
+    assert args.settings == PolicySettings() and args.settings.policy is PolicyName.BOARD_V3
+    assert args.migrations == (AppliedMigration(ConfigMigration.BOARD_POLICY_2_IS_3, original="2", migrated="3"),)
+    assert capsys.readouterr().out == (
+        "omni.app: --board-policy 2 read as 3: this run decides under omni-board-policy/3 (v2's design with the"
+        " 60-90% favorite floor), not omni-board-policy/2\n"
+    )
 
 
 def test_the_board_policy_s_settings_come_from_their_flags() -> None:
@@ -401,7 +417,7 @@ def test_the_board_policy_s_settings_come_from_their_flags() -> None:
         (["--league-weight", "nfl"], "--league-weight nfl: give a weight, e.g. nfl=1.5"),
         (["--league-weight", "nfl=lots"], "--league-weight nfl=lots: give a weight, e.g. nfl=1.5"),
         (["--slot", "5"], "a turn of 5s is outside 8-30s"),
-        (["--board-policy", "3"], "--board-policy: invalid choice: '3'"),
+        (["--board-policy", "4"], "--board-policy: invalid choice: '4'"),
     ],
 )
 def test_a_board_policy_setting_out_of_bounds_stops_the_app_with_a_usage_error_naming_it(

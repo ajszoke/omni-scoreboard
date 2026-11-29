@@ -1,4 +1,4 @@
-"""The unseen major's result under `omni-board-policy/2`, through `BoardSession` in the synthetic time loop of
+"""The unseen major's result under `omni-board-policy/3`, through `BoardSession` in the synthetic time loop of
 `tests.board_policy` (`BOARD_POLICY.md` §4, §6).
 
 The case throughout: the Braves (a favorite) act from 3 on. The Angels' walk-off is offered at 0, decisive but on

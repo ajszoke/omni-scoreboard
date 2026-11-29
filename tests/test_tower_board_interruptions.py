@@ -1,4 +1,4 @@
-"""Interruptions on the board under `omni-board-policy/2`, through `BoardSession.interrupted` (`BOARD_POLICY.md` §6,
+"""Interruptions on the board under `omni-board-policy/3`, through `BoardSession.interrupted` (`BOARD_POLICY.md` §6,
 "Wake or output loss"): the turn on air ends at the last moment its display is known to have shown it.
 
 - After an **output loss** what the policy decided stands: the favorite's break still lends its airtime, and the time
