@@ -462,7 +462,8 @@ SPECIMENS: tuple[Specimen, ...] = (
     *(_queue(i) for i in range(1, 5)),
     Specimen("live-timeout", _timeout(caption(TimeoutTaken(side=A, left=4))), _TO_NOW),
     Specimen("live-box-score", _timeout(TeamBoxPanel.of(POR_Q3, MIN_Q3)), _TO_NOW, profiles=_NO_SINGLE),
-    # The player lines scroll: their first half at the head, their second at the tail.
+    # The player lines scroll: their first half at the head, their second 11.5 s in, where a long line holds at its
+    # tail and a shorter one has already started over from its head.
     Specimen(
         "live-player-lines",
         _timeout(PlayerLinesPanel.ranked(0, POR_Q3, MIN_Q3)),

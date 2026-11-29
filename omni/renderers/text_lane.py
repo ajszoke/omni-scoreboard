@@ -26,10 +26,12 @@ The clock also keeps when its presentation went up, the moment its first frame w
 what it shows as it stays up (a live basketball card's two 6 s halves) can ask a frame how long that has been
 (`LaneFrame.up_for`), on the same terms as its lines.
 
-Every marquee moves the same way, whatever its length. It holds at the head, speeds up along one
-fixed ramp to a cruising speed, cruises, slows along the same ramp mirrored, holds at the tail, then
-comes back the same way. Only the cruise stretches with the text; a trip too short to reach cruising
-speed rides the same ramps and turns around in the middle.
+Every marquee moves the same way, whatever its length, and only ever forward. It holds at the head,
+speeds up along one fixed ramp to a cruising speed, cruises, slows along the same ramp mirrored, and
+holds at the tail as long as it held at the head; then, in one frame, it is back at its head, and the
+cycle starts again. It never scrolls back, so two lines scrolling one above the other never run in
+opposite directions. Only the cruise stretches with the text; a trip too short to reach cruising speed
+rides the same ramps, slowing from its midpoint.
 """
 
 from __future__ import annotations
@@ -129,8 +131,10 @@ class MarqueePlan:
     """The resolved scroll for one overflowing string: its travel distance and its timing.
 
     ``offset_at`` maps seconds into the cycle to how far left the text is shifted, in pixels — 0 at
-    the head, ``distance`` at the tail. It is cyclic and depends only on its argument, so a given
-    instant always produces the same offset (no hidden per-frame state to drift or reset).
+    the head, ``distance`` at the tail. Within a cycle it only grows; the cycle ends at the tail and
+    the next one starts at the head, so the one fall is a jump straight from ``distance`` to 0. It is
+    cyclic and depends only on its argument, so a given instant always produces the same offset (no
+    hidden per-frame state to drift or reset).
     """
 
     distance: int  # pixels the text must travel for its tail to reach the lane's right edge
@@ -147,15 +151,15 @@ class MarqueePlan:
 
     @property
     def travel_s(self) -> float:
-        """Seconds one trip takes, in either direction."""
+        """Seconds the trip from the head to the tail takes."""
         ramps = 2.0 * self.ramp_time_s
         cruise_px = max(self.distance - 2.0 * self.style.ramp_px, 0.0)
         return ramps + cruise_px / self.style.cruise_px_per_s
 
     @property
     def period_s(self) -> float:
-        """One full cycle: hold at the head, out, hold at the tail, back."""
-        return 2.0 * (self.style.hold_s + self.travel_s)
+        """One full cycle: hold at the head, out to the tail, hold at the tail. The next starts back at the head."""
+        return 2.0 * self.style.hold_s + self.travel_s
 
     def offset_at(self, clock_s: float) -> int:
         """The leftward pixel shift ``clock_s`` seconds into the cycle, which repeats every period."""
@@ -165,9 +169,7 @@ class MarqueePlan:
             return 0
         if t < hold + travel:
             return round(self._along(t - hold))
-        if t < 2.0 * hold + travel:
-            return self.distance
-        return round(self.distance - self._along(t - 2.0 * hold - travel))
+        return self.distance  # holding at the tail until the cycle starts over at the head
 
     def _along(self, t: float) -> float:
         """How far along a trip the text is, ``t`` seconds into it."""
