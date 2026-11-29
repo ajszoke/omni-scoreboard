@@ -4,6 +4,7 @@ receiver that held it. Every process here is a fake: nothing real is signalled."
 from __future__ import annotations
 
 import ast
+import os
 import signal
 import sys
 from dataclasses import dataclass, field
@@ -112,12 +113,25 @@ def test_the_lock_is_one_holder_s_at_a_time_and_its_file_names_the_holder(tmp_pa
     assert second.holder() is None
 
 
-def test_the_lock_file_is_the_first_that_can_be_opened_and_a_board_with_none_says_why(tmp_path: Path) -> None:
+def test_the_lock_file_is_one_path_and_a_board_that_can_t_open_it_says_why_and_locks_nothing_else(
+    tmp_path: Path,
+) -> None:
+    assert sink_lock.LOCK_PATH == "/run/lock/omni-board-sink.lock"
     missing = str(tmp_path / "no-such-dir" / "omni-board-sink.lock")
-    assert open_lock((missing, _path(tmp_path))).path == _path(tmp_path)
-    with pytest.raises(PanelUnavailable, match="can't open the panel's lock file .*no-such-dir"):
-        open_lock((missing,))
-    assert sink_lock.LOCK_PATHS[0] == "/run/lock/omni-board-sink.lock" and sink_lock.LOCK_PATHS[1].startswith("/tmp")
+    with pytest.raises(PanelUnavailable, match="can't open the panel's lock file .*no-such-dir.* won't start"):
+        open_lock(missing)
+    assert list(tmp_path.iterdir()) == []  # it locked no other file instead
+    assert open_lock(_path(tmp_path)).path == _path(tmp_path)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root opens a read-only file for writing anyway")
+def test_two_callers_with_different_access_never_both_hold_the_panel_s_lock(tmp_path: Path) -> None:
+    privileged = open_lock(_path(tmp_path))
+    assert privileged.acquire(111)
+    os.chmod(_path(tmp_path), 0o444)  # as root's 0644 file looks to the board's own user
+    with pytest.raises(PanelUnavailable, match="Permission denied"):
+        open_lock(_path(tmp_path))
+    assert privileged.holder() == 111 and list(tmp_path.iterdir()) == [Path(_path(tmp_path))]
 
 
 def test_the_lock_file_is_never_opened_through_a_link(tmp_path: Path) -> None:
@@ -125,7 +139,7 @@ def test_the_lock_file_is_never_opened_through_a_link(tmp_path: Path) -> None:
     target.write_text("keep me")
     Path(_path(tmp_path)).symlink_to(target)
     with pytest.raises(PanelUnavailable):
-        open_lock((_path(tmp_path),))
+        open_lock(_path(tmp_path))
     assert target.read_text() == "keep me"
 
 

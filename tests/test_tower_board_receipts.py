@@ -8,7 +8,7 @@ from datetime import timedelta
 
 from omni.cards.base import ScoreboardCard
 from omni.domain.breaks import BreakKind
-from omni.tower.board import BoardCue
+from omni.tower.board import BoardCue, CommitOutcome
 from omni.policy.leases import LeaseRefusal
 from omni.tower.decisions import GrantBoundary, GuestNote
 from omni.tower.lane import ChangeKind, EndReason
@@ -29,7 +29,7 @@ def _guest_cued() -> tuple[Run, BoardCue, str]:
 
 def test_a_guest_whose_first_frame_lands_while_its_host_s_break_has_room_is_granted_its_turn() -> None:
     run, cue, _ = _guest_cued()
-    assert run.board.committed(cue, at(1)) is True
+    assert run.board.committed(cue, at(1)) is CommitOutcome.UP
     [up] = run.board.changes()
     assert up.kind is ChangeKind.UP
     assert [note for note in run.board.decisions() if isinstance(note, GuestNote) and note.refusal is None]
@@ -37,7 +37,7 @@ def test_a_guest_whose_first_frame_lands_while_its_host_s_break_has_room_is_gran
 
 def test_a_guest_whose_first_frame_lands_after_its_host_s_break_ran_short_is_an_accidental_display() -> None:
     run, cue, key = _guest_cued()
-    assert run.board.committed(cue, at(30)) is False  # 6 s of the visit left
+    assert run.board.committed(cue, at(30)) is CommitOutcome.VOID  # 6 s of the visit left
     [down] = run.board.changes()
     assert (down.kind, down.reason, down.aired) == (ChangeKind.DOWN, EndReason.GRANT_LAPSED, timedelta(0))
     guests = [note for note in run.board.decisions() if isinstance(note, GuestNote)]

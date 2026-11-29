@@ -6,9 +6,10 @@ Python 3.9. The conversation (the wire, the replies, the watchdog) is `omni/app/
 its path: from ``omni/app/receiver.py`` beside this file (the board's ``~/omni`` holds a copy of the repo's
 ``omni/``), else from the repo this file is in. It says it's ready, shows each frame and acknowledges it once it's
 on the panel, keeps at most one frame waiting (a newer one replaces it), ignores frames from a session older than
-the newest it has heard, and blanks the panel, saying so, once an app that sends heartbeats has sent neither a
-frame nor a heartbeat for 8 seconds, even while the frame is unchanged. An older app (``OMN2`` or ``OMNF`` frames,
-no heartbeats) is served as before, without the watchdog. The panel blanks when the stream ends, and on SIGTERM or
+the newest it has heard or from one it has blanked, and blanks the panel, saying so, once an app that sends
+heartbeats has sent neither a frame nor a heartbeat for 8 seconds, even while the frame is unchanged. A frame drawn
+while its session ended, or while the watchdog fired, never goes up. An older app (``OMN2`` or ``OMNF`` frames, no
+heartbeats) is served as before, without the watchdog. The panel blanks when the stream ends, and on SIGTERM or
 SIGHUP, which end the sink cleanly.
 
 It is the panel's only display process: before it opens the matrix it takes the panel's lock
@@ -104,7 +105,7 @@ def main():
     matrix = None
     try:
         matrix = RGBMatrix(options=matrix_options(args))
-        show(protocol, matrix)
+        show(protocol, matrix, sys.stdin.buffer, sys.stdout.buffer)
     except KeyboardInterrupt:
         pass
     except panel.Stopped as stopped:
@@ -127,11 +128,10 @@ def leave():
     os._exit(0)
 
 
-def show(protocol, matrix):
-    """Show the app's frames on ``matrix`` until its stream ends."""
+def show(protocol, matrix, messages, replies):
+    """Show the app's frames, read from ``messages``, on ``matrix`` until its stream ends, answering on ``replies``."""
     canvas = matrix.CreateFrameCanvas()
     receiver = protocol.Receiver(secrets.token_hex(8))
-    replies = sys.stdout.buffer
     changed = threading.Condition()
     ended = []
 
@@ -139,7 +139,7 @@ def show(protocol, matrix):
         """Read the app's messages on a thread of its own, so a frame waiting never holds up the panel."""
         try:
             while True:
-                message = protocol.read_message(sys.stdin.buffer)
+                message = protocol.read_message(messages)
                 if message is None:
                     break
                 with changed:
@@ -160,19 +160,33 @@ def show(protocol, matrix):
             deadline = receiver.deadline()
             timeout = max(deadline - time.monotonic(), 0.0) if deadline is not None else None
             changed.wait_for(lambda: receiver.waiting or ended, timeout)
+            blank = receiver.expired(time.monotonic())  # first: a frame waiting when it fires goes with the panel
             frame = receiver.take()
+        blank_panel(matrix, replies, blank)
+        if frame is None:
+            if ended:
+                break
+            continue
+        canvas.SetImage(Image.frombytes("RGB", (frame.width, frame.height), frame.pixels))
+        said = []
+        # The frame is drawn outside the lock, so the app's messages keep coming in meanwhile: a newer session, or
+        # the watchdog's deadline, may have come by the time it's drawn. So it's looked at again under the lock,
+        # and swapped under it too, so nothing can come between that look and the panel. A message heard during
+        # the swap waits for it: one refresh at most.
+        with changed:
             blank = receiver.expired(time.monotonic())
-        if blank:
-            matrix.Clear()
-            say(replies, blank)
-        if frame is not None:
-            canvas.SetImage(Image.frombytes("RGB", (frame.width, frame.height), frame.pixels))
-            canvas = matrix.SwapOnVSync(canvas)
-            with changed:
+            if receiver.stands(frame):
+                canvas = matrix.SwapOnVSync(canvas)
                 said = receiver.swapped(frame)
-            say(replies, said)
-        elif ended:
-            break
+        blank_panel(matrix, replies, blank)
+        say(replies, said)
+
+
+def blank_panel(matrix, replies, blank):
+    """Blank the panel, and say so, when the watchdog has fired (``blank`` holds its word)."""
+    if blank:
+        matrix.Clear()
+        say(replies, blank)
 
 
 if __name__ == "__main__":

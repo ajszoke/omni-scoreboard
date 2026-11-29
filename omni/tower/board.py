@@ -111,6 +111,7 @@ __all__ = [
     "BoardPayload",
     "BoardPolicy",
     "BoardSession",
+    "CommitOutcome",
     "FrameKind",
     "SourceHealth",
     "UNDRAWN_RETRY",
@@ -180,6 +181,22 @@ class BoardInput:
     health: BoardHealth
     policy: PolicyView = EMPTY_POLICY_VIEW  # what the policy reads about each game, from the same refresh
     after: int = 0  # the newest host interruption the refresh had taken in before it published
+
+
+class CommitOutcome(StrEnumMixin, str, Enum):
+    """What a frame the display showed did for the cue it was drawn from (`BoardSession.committed`)."""
+
+    UP = "put the card up"  # its first frame: the card's dwell starts here
+    CONTINUED = "continued the card"  # a later frame of the card up, its dwell already running
+    # Its cue is no longer on air, or the board voided it: an unconfirmed display's word on a policy-2 cue, a
+    # landing after its latest start or its grant, a start the policy refused, or a card that changed or left
+    # while it was drawn.
+    VOID = "counted for nothing"
+
+    @property
+    def stands(self) -> bool:
+        """Whether the frame counts as the card's: it put the card up, or continued it."""
+        return self is not CommitOutcome.VOID
 
 
 class BoardNote(StrEnumMixin, str, Enum):
@@ -334,42 +351,44 @@ class BoardSession:
         """What the policy decided since the last ask, oldest first, for the trace; nothing under policy v1."""
         return self._director.decisions() if self._director is not None else []
 
-    def committed(self, cue: BoardCue, at: ClockReading, *, confirmed: bool = True) -> bool:
+    def committed(self, cue: BoardCue, at: ClockReading, *, confirmed: bool = True) -> CommitOutcome:
         """The display showed ``cue`` at ``at``: by its own word, or, not ``confirmed``, credited on its say-so. A
         card's first commit starts its dwell and books it, if the latest published view still holds the card as
         drawn and it landed within its latest start and its grant; otherwise it counts for nothing (a landing too
-        late is an accidental display), and the next cue takes up the change. Returns whether this commit put
-        ``cue`` up."""
+        late is an accidental display), and the next cue takes up the change. Returns what this commit did for
+        ``cue``: put it up, continued it, or nothing."""
         on = self._on_air
-        if on is None or cue.occurrence != on.occurrence or on.since is not None:
-            return False  # no longer on air, or its dwell already runs
+        if on is None or cue.occurrence != on.occurrence:
+            return CommitOutcome.VOID  # no longer on air
+        if on.since is not None:
+            return CommitOutcome.CONTINUED  # its dwell already runs
         if not confirmed:
             if not self._unconfirmed:
                 self._notes.append(BoardNote.UNCONFIRMED_DISPLAY)
             self._unconfirmed = True
             if on.air is not None:  # the director's cue: it counts for nothing, and policy 1 rotates from here
                 self._void(on, on.air, EndReason.UNCONFIRMED, at, aired=None)
-                return False
+                return CommitOutcome.VOID
         accident = self._accident(on, at)
         if accident is not None:
             self._void(on, on.air, accident, at, aired=timedelta(0))
-            return False
+            return CommitOutcome.VOID
         if on.pick is None:
             self._takeover_run = timedelta(0)  # a quiet board: takeovers before it weren't back to back
         elif on.air is not None:
             if not self._started(on.air, at):
-                return False
+                return CommitOutcome.VOID
         else:
             drawn = cue.payload
             assert not isinstance(drawn, BoardFrame)
             if not self._queue.book(Pick(drawn, on.pick.reason), at):
-                return False  # it changed or left while it was drawn
+                return CommitOutcome.VOID  # it changed or left while it was drawn
         on.since = at.monotonic
         self._changes.append(LaneChange(ChangeKind.UP, on.segment, at))
         if confirmed and self._unknown_from is not None:  # the display's word again: the unknown time ends here
             self._unknown += max(at.monotonic.since(self._unknown_from), timedelta(0))
             self._unknown_from = None
-        return True
+        return CommitOutcome.UP
 
     def _accident(self, on: _OnAir, at: ClockReading) -> EndReason | None:
         """Why a card's first frame, landing at ``at``, is an accidental display: too late to start, or its grant

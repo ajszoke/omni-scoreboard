@@ -12,6 +12,10 @@ app is the only launcher and a newer launch means the older one is stale. A rece
 keeps the panel, and this one gives way: so even two receivers waiting on a third settle on the newest. A lock held
 by anything that isn't a receiver is never signalled: the receiver gives up instead.
 
+The lock is one file, `LOCK_PATH`, for every receiver. One that can't open it (it isn't running as root, say, and
+the file is root's) gives up rather than lock a file of its own: two receivers holding locks on different files
+would both drive the panel.
+
 Like `omni.app.receiver`, the tool loads this file by its path under the board's system Python (3.9), not as part
 of the ``omni`` package: so it uses the standard library only, and Python 3.9's language. That's why its
 dataclasses aren't slotted. The process operations (`Host`) are injected, so the tests signal nothing real.
@@ -24,11 +28,11 @@ import os
 import signal
 import time
 from dataclasses import dataclass
-from typing import Callable, Optional, Protocol, Sequence, Tuple
+from typing import Callable, Optional, Protocol, Tuple
 
 __all__ = [
     "GRACE",
-    "LOCK_PATHS",
+    "LOCK_PATH",
     "POLL",
     "SINK_SCRIPT",
     "STOP_SIGNALS",
@@ -44,7 +48,7 @@ __all__ = [
     "take_panel",
 ]
 
-LOCK_PATHS = ("/run/lock/omni-board-sink.lock", "/tmp/omni-board-sink.lock")  # the first that can be written
+LOCK_PATH = "/run/lock/omni-board-sink.lock"  # the panel's lock, the same file for every receiver
 SINK_SCRIPT = "board_frame_sink.py"
 GRACE = 3.0  # seconds a stopped receiver has to let go of the lock, after SIGTERM and again after SIGKILL
 POLL = 0.05  # seconds between looks at the lock
@@ -159,15 +163,16 @@ class LockFile:
         os.close(self._fd)
 
 
-def open_lock(paths: Sequence[str] = LOCK_PATHS) -> LockFile:
-    """The lock file at the first of ``paths`` that can be opened for writing."""
-    failures = []
-    for path in paths:
-        try:
-            return LockFile(path)
-        except OSError as exc:
-            failures.append(f"{path}: {exc.strerror}")
-    raise PanelUnavailable("can't open the panel's lock file (" + "; ".join(failures) + ")")
+def open_lock(path: str = LOCK_PATH) -> LockFile:
+    """The panel's lock file at ``path``, open for writing. Raises `PanelUnavailable` if it can't be opened: the
+    receiver locks no other file instead."""
+    try:
+        return LockFile(path)
+    except OSError as exc:
+        raise PanelUnavailable(
+            f"can't open the panel's lock file {path} ({exc.strerror}): every sink locks that one file, so this one"
+            " won't start without it (a sink runs as root)"
+        ) from None
 
 
 @dataclass(frozen=True)

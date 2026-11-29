@@ -18,17 +18,19 @@ standard library only, and Python 3.9's language. That's why its dataclasses are
 - ``OMN2 READY`` then ``OMN3 READY <boot>`` once the receiver is up. ``<boot>`` is a fresh id for each start of the
   receiver, so the app can tell a restarted receiver from the one it had. An older app reads only the first.
 - ``SHOWN <session> <id>`` once an ``OMN3`` frame is on the panel; ``ACK <id>`` for an ``OMN2`` frame.
-- ``ALIVE <session>`` for each heartbeat of the newest session.
+- ``ALIVE <session>`` for each heartbeat of the newest session, unless the receiver has blanked it.
 - ``BLANK <session>`` when the receiver blanked the panel itself (its watchdog).
 
 **The receiver** keeps the newest session it has heard. A frame or a heartbeat from an older session is ignored,
-since an app that has moved on to a new session no longer answers for it; a newer one takes over. Frames wait in a
-single slot: one that arrives while another waits replaces it, so the panel only ever catches up to the newest
-frame, and a frame replaced before it was shown is never acknowledged. Once it has heard a session (an ``OMN3``
-frame or a heartbeat), it blanks the panel `WATCHDOG` after the last frame or heartbeat of the newest session, even
-if the frame on the panel hasn't changed, and says so: an app that has stopped running stops sending heartbeats,
-and its last frame must not stay up as if it were current. An older app's frames never arm the watchdog, since
-that app sends nothing while its frame is unchanged.
+since an app that has moved on to a new session no longer answers for it; a newer one takes over. So is one from a
+session the watchdog blanked: the app ends a session it hears was blanked, so what comes from it after the blank was
+sent before the app heard, and must not light the panel again. Frames wait in a single slot: one that arrives while
+another waits replaces it, so the panel only ever catches up to the newest frame, and a frame replaced before it was
+shown is never acknowledged. Neither is one whose session ended, or that the watchdog overtook, while it was drawn:
+it never goes up. Once it has heard a session (an ``OMN3`` frame or a heartbeat), it blanks the panel `WATCHDOG`
+after the last frame or heartbeat of the newest session, even if the frame on the panel hasn't changed, and says so:
+an app that has stopped running stops sending heartbeats, and its last frame must not stay up as if it were current.
+An older app's frames never arm the watchdog, since that app sends nothing while its frame is unchanged.
 """
 
 from __future__ import annotations
@@ -203,18 +205,24 @@ class Receiver:
     """One run of a receiver: the newest session it has heard, the frame waiting for the panel, what the panel shows,
     and its watchdog. Times are seconds on the receiver's own monotonic clock.
 
-    The caller reads messages and hands each to `heard`, takes the frame waiting (`take`) to put on the panel and
-    says when it's there (`swapped`), and asks `expired` now and then (at `deadline` at the latest) whether the
-    watchdog has blanked the panel. Each returns the replies to write.
+    The caller reads messages and hands each to `heard`, asks `expired` now and then (at `deadline` at the latest)
+    whether the watchdog has blanked the panel, takes the frame waiting (`take`) to put on the panel, and says when
+    it's there (`swapped`). Those that answer return the replies to write. The caller asks `expired` before it
+    takes a frame, so a frame waiting when the watchdog fires goes with the panel. Once the frame is drawn, it asks
+    `expired` again and whether the frame still `stands`, and swaps it only if it does, under the same lock as it
+    hands messages to `heard`: so neither a newer session nor a blank can come between that look and the panel.
     """
 
     def __init__(self, boot: str, *, watchdog: float = WATCHDOG) -> None:
         self._boot = boot
         self._watchdog = watchdog
         self._session: Optional[int] = None  # the newest session heard; None until one is
+        self._blanked: Optional[int] = None  # the newest session the watchdog blanked: it, and any older, is over
         self._waiting: Optional[Frame] = None  # the frame to put on the panel next: at most one
         self._lit = False  # the panel shows a frame
         self._heard: Optional[float] = None  # when the newest session's last frame or heartbeat came
+        self._blanks = 0  # how many times the watchdog has blanked the panel
+        self._taken_after = 0  # the blanks there had been when the frame taken last was taken
 
     def hello(self) -> List[Reply]:
         """What it says once it's up: ready, to an older app and to a new one."""
@@ -222,11 +230,13 @@ class Receiver:
 
     def heard(self, message: Message, now: float) -> List[Reply]:
         """A message from the app, at ``now``: a frame waits for the panel (replacing one that was), a heartbeat is
-        answered. Either from a session older than the newest heard is ignored."""
+        answered. Either from a session older than the newest heard, or from one the watchdog blanked, is ignored."""
         session = message.session
         if session is not None:
             if self._session is not None and session < self._session:
                 return []  # the app has moved on from that session
+            if self._blanked is not None and session <= self._blanked:
+                return []  # sent before the app heard the blank: it moves on to a new session once it does
             if self._session is None or session > self._session:
                 self._session = session
                 if self._waiting is not None and self._waiting.session != session:
@@ -245,7 +255,15 @@ class Receiver:
     def take(self) -> Optional[Frame]:
         """The frame to put on the panel now, if one is waiting."""
         frame, self._waiting = self._waiting, None
+        self._taken_after = self._blanks
         return frame
+
+    def stands(self, frame: Frame) -> bool:
+        """Whether ``frame``, the one taken last, may still go up: the watchdog hasn't blanked the panel since it
+        was taken, and its session is still the newest heard. A frame that doesn't stand is never acknowledged."""
+        if self._blanks != self._taken_after:
+            return False
+        return frame.session is None or frame.session == self._session
 
     def swapped(self, frame: Frame) -> List[Reply]:
         """``frame`` is on the panel: acknowledge it, as its wire asks."""
@@ -269,4 +287,6 @@ class Receiver:
         if deadline is None or now < deadline:
             return []
         self._lit, self._waiting = False, None
+        self._blanks += 1
+        self._blanked = self._session
         return [Reply(ReplyKind.BLANK, session=self._session)]
