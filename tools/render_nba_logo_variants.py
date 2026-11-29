@@ -34,6 +34,9 @@ _WHITE = RGBColor(255, 255, 255)
 _RENDER_PX = 720  # rendered large, so the one shrink to the tile has detail to work from
 _PAD = 1  # a pixel of margin all round: the mark as big as the tile allows
 _DARK_LUMA = 0.45  # below this a background takes the mark drawn for dark backgrounds
+# The silver the Pacers rim their P in, as their own mark draws it. Drawn there it is under half a
+# pixel wide at this size, so their tiles stroke the P in it about a pixel wide.
+_PACERS_SILVER = RGBColor(158, 162, 162)
 
 
 def _source(surface: LogoSurface) -> str:
@@ -93,7 +96,7 @@ _BASE_TREAT: dict[str, Treatment] = {
     # the blue tile. The white ring starts about 8.5% in from the logo's edge.
     "DET": _on("DET", "base", crop=(0.08, 0.08, 0.92, 0.92), crop_round=True),
     "HOU": _on("HOU", "base", recolors=((RGBColor(206, 14, 45), _WHITE, 60),)),  # white R on red
-    "IND": _on("IND", "base", recolors=((RGBColor(12, 35, 64), _WHITE, 40),)),  # white P on navy
+    "IND": _on("IND", "base", outline=_PACERS_SILVER),  # the navy P, stroked silver, shows on navy
     # Bucks: the green buck and its cream markings trade colors, so the buck shows on green.
     "MIL": _on(
         "MIL",
@@ -107,6 +110,7 @@ _BASE_TREAT: dict[str, Treatment] = {
     "TOR": _on("TOR", "base", recolors=((RGBColor(188, 33, 38), _WHITE, 60),)),  # white claws on red
 }
 _ALT_TREAT: dict[str, Treatment] = {
+    "IND": _on("IND", "alt", outline=_PACERS_SILVER),  # the same P on white, its silver stroke kept
     "PHI": _on("PHI", "alt", recolors=((RGBColor(200, 16, 46), _WHITE, 40),)),  # an all-white 76 on red
     "PHX": _on("PHX", "alt", outline=LOGO_BASE_COLOR["PHX"]),  # the sun-ball on white, stroked in the club's purple
     "UTA": _on("UTA", "alt", source=_source(LogoSurface.ON_LIGHT)),  # the purple note: a white one blurs on sky blue

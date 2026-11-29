@@ -85,7 +85,9 @@ def test_a_club_carries_its_names_division_and_palette() -> None:
 
 
 def test_a_navy_club_spends_white_on_its_meter_beside_its_alt() -> None:
-    assert REGISTRY.resolve("IND").logo.meter_color == RGBColor(255, 255, 255)
+    assert REGISTRY.resolve("NOP").logo.meter_color == RGBColor(255, 255, 255)
+    # The Pacers' alt is white, so they spend the gold of their ball instead.
+    assert REGISTRY.resolve("IND").logo.meter_color == RGBColor(255, 213, 32)
     # Denver's navy lifts to the skyline blue the club wears, so it keeps that.
     assert REGISTRY.resolve("DEN").logo.meter_color is None
     assert REGISTRY.resolve("LAL").logo.meter_color is None

@@ -36,7 +36,7 @@ LOGO_BASE_COLOR: dict[str, RGBColor] = {
     "DET": RGBColor(29, 66, 138),
     "GSW": RGBColor(29, 66, 138),
     "HOU": RGBColor(206, 14, 45),
-    "IND": RGBColor(12, 35, 64),
+    "IND": RGBColor(12, 35, 64),  # the user's pick: the gold ball on the navy P, stroked silver to show
     "LAC": RGBColor(18, 23, 63),
     "LAL": RGBColor(49, 0, 111),
     "MEM": RGBColor(93, 118, 169),
@@ -70,7 +70,7 @@ LOGO_ALT_COLOR: dict[str, RGBColor] = {
     "DET": RGBColor(200, 16, 46),
     "GSW": RGBColor(253, 185, 39),
     "HOU": RGBColor(255, 213, 32),
-    "IND": RGBColor(255, 213, 32),
+    "IND": _WHITE,  # the user's pick: the base's silver-stroked navy P and gold ball, on white
     "LAC": RGBColor(200, 16, 46),
     "LAL": RGBColor(253, 185, 39),
     "MEM": RGBColor(18, 23, 63),
@@ -92,10 +92,11 @@ LOGO_ALT_COLOR: dict[str, RGBColor] = {
 }
 
 # abbreviation -> the meter color when the club shows its alt, where its base won't do. These navy
-# bases lift to a royal blue none of these clubs wear, so the meter goes white beside the alt instead.
-# Denver's navy is left out: it lifts to the skyline blue the Nuggets do wear.
+# bases lift to a royal blue none of these clubs wear, so the meter goes white beside the alt instead,
+# or for the Pacers, whose alt is white, the gold of their ball. Denver's navy is left out: it lifts to
+# the skyline blue the Nuggets do wear.
 FREED_BASE_METER_COLOR: dict[str, RGBColor] = {
-    "IND": _WHITE,
+    "IND": RGBColor(255, 213, 32),
     "LAC": _WHITE,
     "NOP": _WHITE,
     "WAS": _WHITE,
