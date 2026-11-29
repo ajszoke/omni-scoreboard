@@ -104,7 +104,7 @@ def main():
     matrix = None
     try:
         matrix = RGBMatrix(options=matrix_options(args))
-        show(protocol, matrix)
+        show(protocol, matrix, sys.stdin.buffer, sys.stdout.buffer)
     except KeyboardInterrupt:
         pass
     except panel.Stopped as stopped:
@@ -127,11 +127,10 @@ def leave():
     os._exit(0)
 
 
-def show(protocol, matrix):
-    """Show the app's frames on ``matrix`` until its stream ends."""
+def show(protocol, matrix, messages, replies):
+    """Show the app's frames, read from ``messages``, on ``matrix`` until its stream ends, answering on ``replies``."""
     canvas = matrix.CreateFrameCanvas()
     receiver = protocol.Receiver(secrets.token_hex(8))
-    replies = sys.stdout.buffer
     changed = threading.Condition()
     ended = []
 
@@ -139,7 +138,7 @@ def show(protocol, matrix):
         """Read the app's messages on a thread of its own, so a frame waiting never holds up the panel."""
         try:
             while True:
-                message = protocol.read_message(sys.stdin.buffer)
+                message = protocol.read_message(messages)
                 if message is None:
                     break
                 with changed:
