@@ -408,6 +408,7 @@ def _state_record(state: FootballGameState) -> dict[str, Any]:
         "challenges": [state.challenges.away, state.challenges.home] if state.challenges is not None else None,
         "interval": state.interval.value if state.interval is not None else None,
         "set_piece": state.set_piece.value if state.set_piece is not None else None,
+        "receiving": state.receiving.value if state.receiving is not None else None,
     }
     record.update({key: value for key, value in optional.items() if value is not None})
     return record
@@ -415,12 +416,16 @@ def _state_record(state: FootballGameState) -> dict[str, Any]:
 
 def _state(record: dict[str, Any]) -> FootballGameState:
     timeouts, challenges = record.get("timeouts"), record.get("challenges")
+    possession = HomeAway(record["possession"]) if "possession" in record else None
+    receiving = HomeAway(record["receiving"]) if "receiving" in record else None
+    if record.get("interval") == FootballInterval.HALFTIME.value and possession is not None:
+        possession, receiving = None, possession  # an older trace gave halftime's receiver as having the ball
     return FootballGameState(
         period=record["period"],
         clock_seconds=record["clock"],
         away_score=record["score"][0],
         home_score=record["score"][1],
-        possession=HomeAway(record["possession"]) if "possession" in record else None,
+        possession=possession,
         down=record.get("down"),
         distance=record.get("distance"),
         yards_to_goal=record.get("to_goal"),
@@ -428,6 +433,7 @@ def _state(record: dict[str, Any]) -> FootballGameState:
         challenges=TeamChallenges(away=challenges[0], home=challenges[1]) if challenges is not None else None,
         interval=FootballInterval(record["interval"]) if "interval" in record else None,
         set_piece=SetPiece(record["set_piece"]) if "set_piece" in record else None,
+        receiving=receiving,
     )
 
 

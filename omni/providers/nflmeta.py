@@ -793,10 +793,11 @@ def _with_plays(
     Until the play feed has been read through (``known``), the ledger holds only part of the game, so
     its counts would be guesses: no timeouts or challenges show, and nothing is inferred from it.
 
-    Over halftime the ball is the second half's receiver's and timeouts start over, so none show. At
-    regulation's end overtime has its own toss, so no one has the ball yet; after the final, nothing
-    is left to spend. In overtime every review is the booth's, so no challenges show, and postseason
-    overtime's timeouts (three for each of its halves) aren't counted yet, so none show there either.
+    Over halftime no one has the ball: the plays tell who receives the second half's kickoff
+    (``receiving``), and timeouts start over, so none show. At regulation's end overtime has its own
+    toss, so no one has the ball or is known to receive it yet; after the final, nothing is left to
+    spend. In overtime every review is the booth's, so no challenges show, and postseason overtime's
+    timeouts (three for each of its halves) aren't counted yet, so none show there either.
 
     The coverage says which of those a None is: a count the plays can't give yet is UNAVAILABLE, one
     with nothing to count is NOT_APPLICABLE, and whatever the plays do give is INFERRED.
@@ -818,10 +819,10 @@ def _with_plays(
         receiver = ledger.second_half_receiver()
         coverage = {
             **counted,
-            FootballField.POSSESSION: _from_plays(receiver),
+            FootballField.RECEIVING: _from_plays(receiver),
             FootballField.TIMEOUTS: FieldCoverage.NOT_APPLICABLE,  # they start over for the second half
         }
-        return _marked(state, coverage, possession=receiver, timeouts=None, challenges=challenges)
+        return _marked(state, coverage, receiving=receiver, timeouts=None, challenges=challenges)
     if interval is FootballInterval.END_OF_QUARTER and state.period == _REGULATION_PERIODS:
         to_overtime = {**spent, **dict.fromkeys(_NEXT_SNAP, FieldCoverage.NOT_APPLICABLE)}
         return _marked(
@@ -975,8 +976,9 @@ def _state(row: Mapping[str, Any], game: TeamGame) -> FootballGameState:
 
     The row has no timeouts or challenges; only the plays can give those (`_with_plays`). A part the row leaves
     out shows a stand-in where the board needs one: the 1st period, a 0:00 clock, play on. The next snap's
-    possession, down and spot are None when the row doesn't place them. After the final they mean nothing, and
-    over halftime only possession does: who receives the second half's kickoff, which the plays may tell.
+    possession, down and spot are None when the row doesn't place them, and mean nothing over halftime or after
+    the final. Over halftime what's left to tell is who receives the second half's kickoff, which only the plays
+    may (`receiving`); at the end of a tied regulation, overtime's coin toss hasn't said yet.
     """
     final = row["phase"] == NflPhase.POST
     detail = row.get("status_detail")
@@ -1004,6 +1006,7 @@ def _state(row: Mapping[str, Any], game: TeamGame) -> FootballGameState:
         FootballField.INTERVAL: FieldCoverage.REPORTED if final or detail else FieldCoverage.DEFAULTED,
         FootballField.TIMEOUTS: FieldCoverage.UNAVAILABLE,
         FootballField.CHALLENGES: FieldCoverage.UNAVAILABLE,
+        FootballField.RECEIVING: FieldCoverage.NOT_APPLICABLE,  # only halftime, and a tied regulation's end, await one
     }
     if live:
         coverage.update(
@@ -1016,8 +1019,8 @@ def _state(row: Mapping[str, Any], game: TeamGame) -> FootballGameState:
     else:
         coverage.update(dict.fromkeys(_NEXT_SNAP, FieldCoverage.NOT_APPLICABLE))
         if not final:
-            coverage[FootballField.POSSESSION] = FieldCoverage.UNAVAILABLE  # halftime's receiver, until the plays say
-    return FootballGameState(
+            coverage[FootballField.RECEIVING] = FieldCoverage.UNAVAILABLE  # halftime's receiver, until the plays say
+    state = FootballGameState(
         period=max(period, 1),
         clock_seconds=_clock_seconds(str(clock or "0:00")),
         away_score=int(row["away_team"]["score"]),
@@ -1029,3 +1032,6 @@ def _state(row: Mapping[str, Any], game: TeamGame) -> FootballGameState:
         interval=interval,
         coverage=CoverageMap.of(coverage),
     )
+    if state.overtime_next:  # overtime's coin toss decides who receives
+        state = _marked(state, {FootballField.RECEIVING: FieldCoverage.UNAVAILABLE})
+    return state

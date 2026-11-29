@@ -129,6 +129,7 @@ class FootballField(StrEnumMixin, str, Enum):
     CLOCK = "clock"
     INTERVAL = "interval"  # whether play is on, or which break the game is in
     POSSESSION = "possession"
+    RECEIVING = "receiving"  # over halftime, who receives the second half's kickoff
     DOWN_DISTANCE = "down_distance"
     SPOT = "spot"  # where the ball sits: its yards to the goal
     TIMEOUTS = "timeouts"
@@ -143,6 +144,11 @@ class FootballGameState:
     when there isn't one to describe: a try after a score, an interval, or a feed that hasn't said. A
     kickoff is a ``set_piece``: the kicking side has the ball, ``yards_to_goal`` counted from where it
     kicks (65 from its own 35). Overtime periods count on past 4.
+
+    Over halftime no one has the ball: ``receiving`` names the side due to receive the second half's kickoff,
+    or None until the plays say. It's None at any other moment: while play is on (a live kickoff's kicker is
+    ``possession``), and before overtime, whose own coin toss decides; nothing the board reads names its winner
+    ahead of overtime's kickoff.
     """
 
     period: int
@@ -157,6 +163,7 @@ class FootballGameState:
     challenges: TeamChallenges | None = None
     interval: FootballInterval | None = None
     set_piece: SetPiece | None = None
+    receiving: HomeAway | None = None  # over halftime, who receives the second half's kickoff
     # What each field above rests on: whether a None is a gap in the feed or means there's nothing to show, and
     # whether a value came from the scoreboard or was worked out from the plays.
     coverage: CoverageMap[FootballField] = CoverageMap()
@@ -174,6 +181,10 @@ class FootballGameState:
             raise ValueError("distance can't be negative")
         if self.yards_to_goal is not None and not 1 <= self.yards_to_goal <= 99:
             raise ValueError("yards to goal is 1..99")
+        if self.interval is FootballInterval.HALFTIME and self.possession is not None:
+            raise ValueError("no one has the ball over halftime; the second half's receiver is `receiving`")
+        if self.receiving is not None and self.interval is not FootballInterval.HALFTIME:
+            raise ValueError("a receiver is named only over halftime")
 
     def known(self, field: FootballField) -> bool:
         """Whether ``field`` holds a value to reason from: reported, or worked out from plays that vouch for it."""
@@ -182,6 +193,16 @@ class FootballGameState:
     @property
     def is_overtime(self) -> bool:
         return self.period > _REGULATION_PERIODS
+
+    @property
+    def overtime_next(self) -> bool:
+        """Whether regulation has ended tied, so overtime comes next, opened by a kickoff its own coin toss
+        decides. A later overtime period carries on from the one before, so only regulation's end waits on it."""
+        return (
+            self.interval is FootballInterval.END_OF_QUARTER
+            and self.period == _REGULATION_PERIODS
+            and self.away_score == self.home_score
+        )
 
     @property
     def goal_to_go(self) -> bool:

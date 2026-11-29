@@ -1100,7 +1100,8 @@ def _bounds(caption: _Caption | None) -> list[MonotonicTime]:
 
 
 def _field_of(state: FootballGameState) -> tuple[object, ...]:
-    """What the field shows: the score, the period or break, and the next snap. The clock alone doesn't count."""
+    """What the field shows: the score, the period or break, and the next snap, or over halftime who receives the
+    second half's kickoff. The clock alone doesn't count."""
     return (
         state.period,
         state.interval,
@@ -1111,6 +1112,7 @@ def _field_of(state: FootballGameState) -> tuple[object, ...]:
         state.distance,
         state.yards_to_goal,
         state.set_piece,
+        state.receiving,
     )
 
 

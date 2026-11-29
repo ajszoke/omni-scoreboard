@@ -24,15 +24,19 @@ from omni.domain.football import (
     TeamTimeouts,
 )
 from omni.panels.geometry import geometry_for
-from omni.renderers.canvas import RecordingCanvas
+from omni.providers.nfl_teams import NFL_TEAMS
+from omni.renderers.canvas import DrawOp, RecordingCanvas
 from omni.renderers.context import RenderContext
+from omni.renderers.font import rasterize
 from omni.renderers.image import LogoStore
+from omni.renderers.live_football import _BALL as BALL
 from omni.renderers.live_football import _LOSER as LOSER
 from omni.renderers.live_football import _RED as RED
 from omni.renderers.live_football import _WHITE as WHITE
 from omni.renderers.live_football import _YELLOW as YELLOW
-from omni.renderers.live_football import LiveFootballRenderer, clock_text, period_parts
+from omni.renderers.live_football import LiveFootballRenderer, clock_text, next_words, period_parts
 from omni.renderers.pillow_canvas import PillowCanvas
+from omni.renderers.text import text_width
 from tests.football_fixtures import ALL_PROFILES, T, live_football_card, nfl_game
 
 GOLDEN_DIR = Path(__file__).parent / "golden"
@@ -348,7 +352,7 @@ _HALF = FootballGameState(
     away_score=3,
     home_score=24,
     interval=FootballInterval.HALFTIME,
-    possession=HomeAway.AWAY,  # the second half's receiver
+    receiving=HomeAway.AWAY,  # the second half's receiver
     challenges=TeamChallenges(away=2, home=1),  # they last the game; the timeouts start over, so none show
 )
 _HALF_METER = WinProbability(home=97.0, away=3.0)
@@ -416,3 +420,123 @@ def test_a_kickoff_label_is_a_size_down_on_the_down_lines_bottom_row(profile: Pa
     down_face = {PanelProfile.QUAD_128X64: "8x13", PanelProfile.STACK_64X64: "5x7", PanelProfile.SINGLE_64X32: "4x6"}
     smaller = {"8x13": "6x10", "5x7": "4x6", "4x6": "tom-thumb"}[down_face[profile]]
     assert label.font == smaller
+
+
+# --- what's next at a break that a kickoff ends --------------------------------------------------------------
+
+_REGULATION_END = FootballGameState(
+    period=4, clock_seconds=0, away_score=20, home_score=20, interval=FootballInterval.END_OF_QUARTER
+)
+# What each board says under its label, PIT receiving the second half or overtime next: the quad's strip takes two
+# lines; the stack's band has room for one, and the single's column for two short ones.
+_NEXT = {
+    PanelProfile.QUAD_128X64: (("PIT RECEIVES", "SECOND HALF KICK"), ("OVERTIME", "COIN TOSS")),
+    PanelProfile.STACK_64X64: (("PIT RECEIVES",), ("OT COIN TOSS",)),
+    PanelProfile.SINGLE_64X32: (("PIT", "RECV"), ("OT", "NEXT")),
+}
+# Where what's next may sit, left, right and top: below the team block on the quad (its strip) and the stack (its
+# band), and in the single's right-hand column.
+_NEXT_LANE = {
+    PanelProfile.QUAD_128X64: (0, 128, 40),
+    PanelProfile.STACK_64X64: (0, 64, 42),
+    PanelProfile.SINGLE_64X32: (41, 64, 0),
+}
+
+
+def _next_ops(canvas: RecordingCanvas, profile: PanelProfile) -> list[DrawOp]:
+    left, _, top = _NEXT_LANE[profile]
+    return [op for op in canvas.texts() if op.color == WHITE and op.x >= left and op.y >= top]
+
+
+def _white_lines(canvas: RecordingCanvas, profile: PanelProfile) -> list[str]:
+    return [op.text for op in _next_ops(canvas, profile)]
+
+
+def _balls(canvas: RecordingCanvas) -> int:
+    return sum(op.color == BALL for op in canvas.ops if op.op == "set_pixel")
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+def test_halftime_names_the_second_halfs_receiver_instead_of_drawing_a_ball(profile: PanelProfile) -> None:
+    canvas = _ops(_HALF, profile)
+    received, _ = _NEXT[profile]
+    assert _white_lines(canvas, profile) == list(received)
+    assert _balls(canvas) == 0
+    pair = [op for op in canvas.texts() if op.text in received]
+    assert len({op.font for op in pair}) == 1  # one face for the whole of it
+    assert "HALF" in " ".join(_texts(_HALF, profile))  # the label stays
+    assert _balls(_ops(STATES["drive"][0], profile)) > 0  # in play, the ball still shows
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+def test_the_end_of_a_tied_regulation_says_overtimes_coin_toss_comes_next(profile: PanelProfile) -> None:
+    canvas = _ops(_REGULATION_END, profile)
+    _, toss = _NEXT[profile]
+    assert _white_lines(canvas, profile) == list(toss)
+    assert "END" in " ".join(_texts(_REGULATION_END, profile))
+    decided = dataclasses.replace(_REGULATION_END, home_score=23)  # the final comes next, not overtime
+    assert _white_lines(_ops(decided, profile), profile) == []
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+def test_a_halftime_whose_receiver_isnt_known_shows_its_label_alone_as_before(profile: PanelProfile) -> None:
+    unknown = dataclasses.replace(_HALF, receiving=None)
+    assert _white_lines(_ops(unknown, profile), profile) == []
+    quarter = FootballGameState(
+        period=1, clock_seconds=0, away_score=7, home_score=0, interval=FootballInterval.END_OF_QUARTER
+    )
+
+    def label_rows(state: FootballGameState) -> list[int]:
+        return [op.y for op in _ops(state, profile).texts() if op.color == YELLOW]
+
+    assert label_rows(unknown) == label_rows(quarter)  # where a break's label stands with nothing under it
+
+
+def test_a_caption_at_halftime_keeps_the_quads_strip() -> None:
+    play = PlaySummary(tone=PlayTone.SCORE, headline="FIELD GOAL GOOD", detail="C.Boswell 48 yard field goal")
+    texts = _texts(_HALF, PanelProfile.QUAD_128X64, last_play=play)
+    assert "FIELD GOAL GOOD" in texts and "PIT RECEIVES" not in texts
+
+
+def test_whats_next_names_the_home_side_when_it_receives() -> None:
+    home = dataclasses.replace(_HALF, receiving=HomeAway.HOME)
+    assert next_words(nfl_game(), home, PanelProfile.QUAD_128X64) == ("CIN RECEIVES", "SECOND HALF KICK")
+    assert next_words(nfl_game(), STATES["drive"][0], PanelProfile.QUAD_128X64) == ()
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+@pytest.mark.parametrize("club", sorted(NFL_TEAMS))
+def test_whats_next_fits_its_lane_for_every_club_in_pixels(profile: PanelProfile, club: str) -> None:
+    game = nfl_game(away=club, home="CIN" if club != "CIN" else "PIT")
+    left, right, _ = _NEXT_LANE[profile]
+    width, height = geometry_for(profile).size
+    for state in (_HALF, _REGULATION_END):
+        canvas = RecordingCanvas(width, height)
+        LiveFootballRenderer().render(
+            live_football_card(state, game=game), RenderContext(profile=profile, now=T), canvas
+        )
+        lines = _next_ops(canvas, profile)
+        assert [op.text for op in lines] == list(next_words(game, state, profile))
+        for op in lines:
+            assert left <= op.x and op.x + text_width(op.text, op.font) <= right, op
+            assert op.y + len(rasterize(op.font, op.text)) <= height, op
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+@pytest.mark.parametrize(
+    "name, state, ends",
+    [
+        ("halftime_receiver", _HALF, None),
+        ("halftime_unknown", dataclasses.replace(_HALF, receiving=None), None),
+        ("regulation_end", _REGULATION_END, None),
+    ],
+)
+def test_golden_whats_next_at_a_break(
+    name: str, state: FootballGameState, ends: timedelta | None, profile: PanelProfile
+) -> None:
+    width, height = geometry_for(profile).size
+    canvas = PillowCanvas(width, height)
+    meter = WinProbability(home=50.0, away=50.0) if name == "regulation_end" else _HALF_METER
+    card = live_football_card(state, win_probability=meter)
+    LiveFootballRenderer().render(card, RenderContext(profile=profile, now=T, logos=LOGOS), canvas)
+    _assert_matches_golden(canvas.image(), f"live_football_{name}_{profile.to_json_value()}.png")

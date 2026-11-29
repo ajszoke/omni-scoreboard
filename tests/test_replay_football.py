@@ -151,7 +151,14 @@ def test_a_trace_reads_back_every_answer_as_written() -> None:
         challenges=TeamChallenges(away=2, home=1),
     )
     kickoff = _state(period=3, away_score=7, home_score=3, possession=HomeAway.AWAY, set_piece=SetPiece.KICKOFF)
-    half = _state(period=2, clock_seconds=0, away_score=7, home_score=3, interval=FootballInterval.HALFTIME)
+    half = _state(
+        period=2,
+        clock_seconds=0,
+        away_score=7,
+        home_score=3,
+        interval=FootballInterval.HALFTIME,
+        receiving=HomeAway.HOME,
+    )
     stoppage = FootballEvent(
         key="t",
         kind=FootballEventKind.OFFICIAL_TIMEOUT,
@@ -221,6 +228,16 @@ def test_a_trace_naming_an_official_timeout_by_its_former_name_reads_it_as_one()
     older["snapshot"]["events"][0]["kind"] = "tv_timeout"  # as an older trace names it
     (read,) = load_trace([header, json.dumps(older)]).answers
     assert read.snapshot is not None and read.snapshot.events == (stoppage,)
+
+
+def test_a_trace_giving_halftimes_receiver_the_ball_reads_it_as_the_receiver() -> None:
+    half = _state(period=2, clock_seconds=0, interval=FootballInterval.HALFTIME, receiving=HomeAway.AWAY)
+    header, line = _trace(_answer(10 * S, half))
+    older = json.loads(line)
+    assert older["snapshot"]["state"]["receiving"] == "away"  # written as the receiver
+    older["snapshot"]["state"]["possession"] = older["snapshot"]["state"].pop("receiving")  # as an older trace has it
+    (read,) = load_trace([header, json.dumps(older)]).answers
+    assert read.snapshot is not None and read.snapshot.state == half
 
 
 def _reading(at: timedelta) -> ClockReading:

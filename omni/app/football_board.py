@@ -754,13 +754,15 @@ def _closing_view(before: FootballGameState, at_break: FootballGameState) -> Foo
         distance=None,
         yards_to_goal=None,
         set_piece=None,
+        receiving=None,
         timeouts=before.timeouts,
         challenges=before.challenges,
     )
 
 
 def _field(state: FootballGameState) -> tuple[Any, ...]:
-    """What the field shows: the score, the period, and the next snap. The clock alone doesn't count."""
+    """What the field shows: the score, the period, and the next snap, or over halftime who receives the second
+    half's kickoff. The clock alone doesn't count."""
     return (
         state.period,
         state.interval,
@@ -771,6 +773,7 @@ def _field(state: FootballGameState) -> tuple[Any, ...]:
         state.distance,
         state.yards_to_goal,
         state.set_piece,
+        state.receiving,
     )
 
 

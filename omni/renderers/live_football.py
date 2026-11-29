@@ -20,6 +20,14 @@ At an interval (end of a quarter, halftime) there is no next snap, so the down, 
 clock give way to a label. Halftime keeps the challenges (they last the game) but not the timeouts,
 which start over. A final settles the meter, full for the winner (even on a tie), and dims the loser's
 abbreviation and score as the baseball final does; the marks stay in full color.
+
+No one has the ball over halftime or before overtime, so no football shows. In its place the card says
+what's next, in white under the label: who receives the second half's kickoff (``CAR RECEIVES`` over
+``SECOND HALF KICK`` on the quad's strip), or that overtime's coin toss comes first (``OVERTIME`` over
+``COIN TOSS``). The quad says it only while its strip holds no caption. COMPROMISE: the stack has room
+for one line under the label (``CAR RECEIVES``, ``OT COIN TOSS``), and the single two short ones in its
+column (``CAR`` over ``RECV``, ``OT`` over ``NEXT``), the label moving up to make room. A halftime whose
+receiver isn't known says nothing more than its label.
 """
 
 from __future__ import annotations
@@ -55,7 +63,7 @@ from omni.renderers.text_lane import Marquee, TextLane, draw_text_lane
 from omni.renderers.visual_treatment import resolve_matchup_treatment
 from omni.renderers.win_meter import draw_win_meter
 
-__all__ = ["NO_STRIP_NOTE", "STRIP_PROFILES", "LiveFootballRenderer", "clock_text", "period_parts"]
+__all__ = ["NO_STRIP_NOTE", "STRIP_PROFILES", "LiveFootballRenderer", "clock_text", "next_words", "period_parts"]
 
 _BLACK = RGBColor(0, 0, 0)
 _WHITE = RGBColor(255, 255, 255)
@@ -106,6 +114,7 @@ _QUAD_SPOT_Y = 29
 _QUAD_INTERVAL_Y = (5, 21)
 _QUAD_HEADLINE_Y = 42
 _QUAD_DETAIL_Y = 55
+_QUAD_NEXT_Y = (42, 53)  # what's next at a break: two lines of the headline's face, in the strip's place
 _PIP = 4  # quad and stack pip size
 _PIP_GAP = 2
 # stack
@@ -145,6 +154,51 @@ _SUFFIX_DROP = {_STATE_FONT: 1, _SCORE_FONT: 0, _SMALL_FONT: 0}  # where a raise
 _MICRO_FONT = "tom-thumb"
 # The next face down, for a label set a size smaller than the line it stands in for.
 _SIZE_DOWN = {_STATE_FONT: _SCORE_FONT, _SCORE_FONT: _SMALL_FONT, _SMALL_FONT: _TINY_FONT, _TINY_FONT: _MICRO_FONT}
+
+
+class _Next(Enum):
+    """What a break that a kickoff ends is waiting on, which the card names under its label."""
+
+    RECEIVER = "receiver"  # halftime: the second half's receiver, from the plays
+    SECOND_HALF = "second_half"  # halftime, its receiver not known
+    TOSS = "toss"  # regulation's end, tied: overtime's coin toss decides who receives
+
+
+# Each profile's words for what's next, ``{team}`` filled with the receiver's abbreviation; every line fits its
+# lane for any club. An unknown receiver gets none: the label already says it's halftime.
+_NEXT_WORDS: dict[PanelProfile, dict[_Next, tuple[str, ...]]] = {
+    PanelProfile.QUAD_128X64: {
+        _Next.RECEIVER: ("{team} RECEIVES", "SECOND HALF KICK"),
+        _Next.SECOND_HALF: (),
+        _Next.TOSS: ("OVERTIME", "COIN TOSS"),
+    },
+    PanelProfile.STACK_64X64: {
+        _Next.RECEIVER: ("{team} RECEIVES",),
+        _Next.SECOND_HALF: (),
+        _Next.TOSS: ("OT COIN TOSS",),
+    },
+    PanelProfile.SINGLE_64X32: {
+        _Next.RECEIVER: ("{team}", "RECV"),
+        _Next.SECOND_HALF: (),
+        _Next.TOSS: ("OT", "NEXT"),
+    },
+}
+
+
+def next_words(game: TeamGame, state: FootballGameState, profile: PanelProfile) -> tuple[str, ...]:
+    """What's next at a break that a kickoff ends, in ``profile``'s words, a line each; none at any other moment.
+
+    Over halftime, who receives the second half's kickoff; at the end of a tied regulation, overtime's coin toss.
+    """
+    if state.interval is FootballInterval.HALFTIME:
+        receiver = state.receiving
+        if receiver is None:
+            return _NEXT_WORDS[profile][_Next.SECOND_HALF]
+        team = game.away if receiver is HomeAway.AWAY else game.home
+        return tuple(line.format(team=team.abbreviation) for line in _NEXT_WORDS[profile][_Next.RECEIVER])
+    if state.overtime_next:
+        return _NEXT_WORDS[profile][_Next.TOSS]
+    return ()
 
 
 def period_parts(period: int) -> tuple[str, str]:
@@ -366,6 +420,9 @@ class LiveFootballRenderer:
         self._quad_state_module(canvas, game, state, _interval_words(state, payload, context.now))
         if payload.last_play is not None:
             self._play_strip(canvas, payload.last_play, now=context.now, marquee=context.marquee)
+        else:  # what's next at a break takes the empty strip; a caption, while up, keeps it
+            for line, y in zip(next_words(game, state, PanelProfile.QUAD_128X64), _QUAD_NEXT_Y):
+                draw_centered(canvas, 0, 128, y, line, _WHITE, _SCORE_FONT)
 
     def _quad_state_module(
         self, canvas: Canvas, game: TeamGame, state: FootballGameState, words: tuple[str, ...]
@@ -439,10 +496,16 @@ class LiveFootballRenderer:
         self._stack_band(canvas, game, state, _interval_words(state, payload, context.now))
 
     def _stack_band(self, canvas: Canvas, game: TeamGame, state: FootballGameState, words: tuple[str, ...]) -> None:
-        """The quarter and clock, then the down and distance beside the spot, each line centered."""
+        """The quarter and clock, then the down and distance beside the spot, each line centered.
+
+        At a break its label stands alone, midway down the band; with what's next under it, the label takes the
+        quarter's line and what's next the down's, in white."""
         if state.interval is not None:
             label = "".join(words) if words == ("HALF", "TIME") else " ".join(words)
-            draw_centered(canvas, 0, 64, _STACK_INTERVAL_Y, label, _YELLOW, _SCORE_FONT)
+            after = next_words(game, state, PanelProfile.STACK_64X64)
+            draw_centered(canvas, 0, 64, _STACK_PERIOD_Y if after else _STACK_INTERVAL_Y, label, _YELLOW, _SCORE_FONT)
+            for line, y in zip(after, (_STACK_DOWN_Y,)):
+                draw_centered(canvas, 0, 64, y, line, _WHITE, _SMALL_FONT)
             return
         clock = _Piece(clock_text(state.clock_seconds), _SCORE_FONT, gap=text_width(" ", _SCORE_FONT))
         _draw_pieces_centered(
@@ -500,12 +563,18 @@ class LiveFootballRenderer:
         self._single_column(canvas, game, state, _interval_words(state, payload, context.now))
 
     def _single_column(self, canvas: Canvas, game: TeamGame, state: FootballGameState, words: tuple[str, ...]) -> None:
-        """Quarter, clock, down and distance, and spot, stacked and centered in the right-hand column."""
+        """Quarter, clock, down and distance, and spot, stacked and centered in the right-hand column.
+
+        At a break its label stands alone, centered in the column; with what's next, the label takes the quarter's
+        and clock's lines and what's next the two below, in white."""
         left, right = _SINGLE_COLUMN_LEFT, _SINGLE_COLUMN_RIGHT
         if state.interval is not None:
-            for word, y in _word_rows(words, _SINGLE_INTERVAL_Y):
+            after = next_words(game, state, PanelProfile.SINGLE_64X32)
+            for word, y in _word_rows(words, _SINGLE_LINES_Y[:2] if after else _SINGLE_INTERVAL_Y):
                 font = _SMALL_FONT if text_width(word, _SMALL_FONT) <= right - left else _TINY_FONT
                 draw_centered(canvas, left, right, y, word, _YELLOW, font)
+            for line, y in zip(after, _SINGLE_LINES_Y[2:]):
+                draw_centered(canvas, left, right, y, line, _WHITE, _TINY_FONT)
             return
         period_y, clock_y, down_y, spot_y = _SINGLE_LINES_Y
         _draw_pieces_centered(canvas, left, right, period_y, _period_pieces(state.period, _SMALL_FONT), _YELLOW)
