@@ -49,8 +49,9 @@ class Treatment:
     bg: RGBColor
     source: str | None = None  # source stem; None -> cap polarity chosen by bg luminance
     recolors: tuple[tuple[RGBColor, RGBColor, int], ...] = ()  # (from, to, tolerance)
-    knockout: RGBColor | None = None  # make this colour transparent before cropping
-    dx: int = 0  # nudge the centred mark horizontally
+    knockout: RGBColor | None = None  # make this color transparent before cropping
+    dx: int = 0  # nudge the centered mark horizontally
+    dy: int = 0  # nudge the centered mark vertically (positive is down)
     pad: int = PAD  # margin inside the tile (smaller -> larger mark)
     on_background: bool = False  # lay the mark on its tile color at full size, then shrink bicubically
     outline: RGBColor | None = None  # a one-pixel stroke around the mark, to set it off its own background color
@@ -69,7 +70,7 @@ def rasterize(folder: str, stem: str, *, px: int = RENDER_PX) -> np.ndarray:
 
 
 def knockout(rgba: np.ndarray, color: RGBColor, tol: int = 45) -> np.ndarray:
-    """Make a baked-in background colour transparent (so the crop is the mark, not a square)."""
+    """Make a baked-in background color transparent (so the crop is the mark, not a square)."""
     rgb = rgba[:, :, :3].astype(int)
     near = np.sqrt(((rgb - [color.r, color.g, color.b]) ** 2).sum(2)) <= tol
     out = rgba.copy()
@@ -136,7 +137,7 @@ def detrademark(rgba: np.ndarray, min_frac: float = 0.04) -> np.ndarray:
 
 
 def recolor(rgba: np.ndarray, recolors: tuple[tuple[RGBColor, RGBColor, int], ...]) -> np.ndarray:
-    # Masks are computed against the ORIGINAL so rules can't chain — a two-colour swap
+    # Masks are computed against the ORIGINAL so rules can't chain — a two-color swap
     # (NYM orange<->white) works because each side keys off the unmodified image.
     out = rgba.copy()
     rgb = rgba[:, :, :3].astype(int)
@@ -147,13 +148,13 @@ def recolor(rgba: np.ndarray, recolors: tuple[tuple[RGBColor, RGBColor, int], ..
     return out
 
 
-def compose(rgba: np.ndarray, bg: RGBColor, dx: int, pad: int) -> Image.Image:
+def compose(rgba: np.ndarray, bg: RGBColor, dx: int, pad: int, dy: int = 0) -> Image.Image:
     alpha = rgba[:, :, 3]
     ys, xs = np.where(alpha > 30)
     mark = Image.fromarray(rgba[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1])
     mark.thumbnail((SIZE - 2 * pad, SIZE - 2 * pad), Image.Resampling.LANCZOS)
     tile = Image.new("RGBA", (SIZE, SIZE), (bg.r, bg.g, bg.b, 255))
-    tile.alpha_composite(mark, ((SIZE - mark.width) // 2 + dx, (SIZE - mark.height) // 2))
+    tile.alpha_composite(mark, ((SIZE - mark.width) // 2 + dx, (SIZE - mark.height) // 2 + dy))
     return tile.convert("RGB")
 
 
@@ -176,7 +177,7 @@ def compose_on_background(rgba: np.ndarray, treatment: Treatment) -> Image.Image
     full.alpha_composite(Image.fromarray(mark))
     small = full.convert("RGB").resize((width, height), Image.Resampling.BICUBIC)
     tile = Image.new("RGB", (SIZE, SIZE), (bg.r, bg.g, bg.b))
-    tile.paste(small, ((SIZE - width) // 2 + treatment.dx, (SIZE - height) // 2))
+    tile.paste(small, ((SIZE - width) // 2 + treatment.dx, (SIZE - height) // 2 + treatment.dy))
     return tile
 
 
@@ -214,4 +215,4 @@ def tile(rgba: np.ndarray, treatment: Treatment) -> Image.Image:
     rgba = recolor(detrademark(rgba), treatment.recolors)
     if treatment.on_background or treatment.outline is not None:
         return compose_on_background(rgba, treatment)
-    return compose(rgba, treatment.bg, treatment.dx, treatment.pad)
+    return compose(rgba, treatment.bg, treatment.dx, treatment.pad, treatment.dy)

@@ -85,11 +85,45 @@ def _light(p: RGBColor) -> bool:
     return min(p.r, p.g, p.b) > 120
 
 
-@pytest.mark.parametrize("abbreviation", ["HOU", "IND", "MIL", "TOR"])
+@pytest.mark.parametrize("abbreviation", ["HOU", "MIL", "TOR"])
 def test_a_mark_drawn_in_its_own_background_color_was_recolored_to_show(abbreviation: str) -> None:
-    # The Rockets' red R, the Pacers' navy P, the Bucks' green buck and the Raptors' red claws would
-    # each vanish into the base tile they sit on; each is recolored light.
+    # The Rockets' red R, the Bucks' green buck and the Raptors' red claws would each vanish into the
+    # base tile they sit on; each is recolored light.
     assert _count(_tile(abbreviation), _light) >= 40
+
+
+def _silver(p: RGBColor) -> bool:
+    return 130 < p.r < 200 and abs(p.r - p.g) < 15 and abs(p.g - p.b) < 15
+
+
+def _gold(p: RGBColor) -> bool:
+    return p.r > 200 and p.g > 150 and p.b < 100
+
+
+def test_the_pacers_base_strokes_its_navy_p_silver_around_the_gold_ball() -> None:
+    # The P is drawn in the base's own navy, so a silver stroke outlines it there. Nothing on the tile
+    # is white: the gold ball sits on the navy P, never on a white one.
+    tile = _tile("IND")
+    assert _count(tile, _silver) >= 35
+    assert _count(tile, _gold) >= 18
+    assert _count(tile, lambda p: min(p.r, p.g, p.b) > 200) == 0
+
+
+def test_the_pacers_alt_shows_the_same_stroked_p_and_gold_ball_on_white() -> None:
+    tile = _tile("IND", "-alt")
+    assert tile.pixel(0, 0) == _WHITE
+    assert _count(tile, lambda p: p.delta_e(LOGO_BASE_COLOR["IND"]) < 12) >= 30  # the navy P
+    assert _count(tile, _silver) >= 35  # its silver stroke
+    assert _count(tile, _gold) >= 18  # the ball
+
+
+@pytest.mark.parametrize("suffix", ["", "-alt"])
+def test_the_grizzly_sits_a_pixel_low_with_field_still_below_it(suffix: str) -> None:
+    tile = _tile("MEM", suffix)
+    field = tile.pixel(0, 0)
+    clear = [all(tile.pixel(x, y) == field for x in range(tile.width)) for y in range(tile.height)]
+    assert clear[:3] == [True, True, False]  # two rows of field above, then the mark
+    assert clear[-1]  # and a row of field still below it: nothing clipped
 
 
 @pytest.mark.parametrize("abbreviation", ["PHI", "UTA"])
@@ -212,23 +246,6 @@ def test_every_matchup_keeps_its_marks_and_meters_apart(profile: PanelProfile, h
                 assert side.meter_color.delta_e(_shown_color(team, side)) >= _FLOOR, team.abbreviation
 
 
-def test_a_navy_club_meters_white_when_it_switches_to_its_alt() -> None:
-    # The Pacers and the Pelicans share a navy, which lifts to a royal blue neither wears.
-    ind, nop = _REGISTRY.resolve("IND"), _REGISTRY.resolve("NOP")
-    treatment = resolve_matchup_treatment(
-        ind,
-        nop,
-        profile=PanelProfile.QUAD_128X64,
-        logos=_LOGOS,
-        policy=DEFAULT_CONTRAST_POLICY,
-        away_top=0,
-        home_top=20,
-    )
-    assert treatment.away.variant is LogoVariant.ALT and treatment.away.meter_color == _WHITE
-    assert treatment.home.variant is LogoVariant.BASE
-    assert treatment.home.meter_color == DEFAULT_CONTRAST_POLICY.lift(LOGO_ALT_COLOR["NOP"])
-
-
 def _quad(away: str, home: str) -> tuple[MarkTreatment, MarkTreatment]:
     treatment = resolve_matchup_treatment(
         _REGISTRY.resolve(away),
@@ -240,6 +257,37 @@ def _quad(away: str, home: str) -> tuple[MarkTreatment, MarkTreatment]:
         home_top=20,
     )
     return treatment.away, treatment.home
+
+
+_PACERS_GOLD = RGBColor(255, 213, 32)
+
+
+def test_a_navy_club_meters_white_when_it_switches_to_its_alt() -> None:
+    # The Pelicans and the Pacers share a navy, which lifts to a royal blue neither wears.
+    nop, ind = _quad("NOP", "IND")
+    assert nop.variant is LogoVariant.ALT and nop.meter_color == _WHITE
+    # The Pacers at home keep their navy base and spend their white alt on the meter.
+    assert ind.variant is LogoVariant.BASE and ind.meter_color == _WHITE
+
+
+def test_the_pacers_meter_gold_beside_their_white_alt() -> None:
+    # White would vanish beside the white alt, so the visiting Pacers spend the gold of their ball.
+    ind, nop = _quad("IND", "NOP")
+    assert ind.variant is LogoVariant.ALT and ind.meter_color == _PACERS_GOLD
+    assert nop.variant is LogoVariant.BASE
+    assert nop.meter_color == DEFAULT_CONTRAST_POLICY.lift(LOGO_ALT_COLOR["NOP"])
+    # As bars, the visitor paints white beside the same gold meter.
+    single = resolve_matchup_treatment(
+        _REGISTRY.resolve("IND"),
+        _REGISTRY.resolve("NOP"),
+        profile=PanelProfile.SINGLE_64X32,
+        logos=_LOGOS,
+        policy=DEFAULT_CONTRAST_POLICY,
+        away_top=0,
+        home_top=16,
+    )
+    assert not single.away.is_tile
+    assert (single.away.bar_color, single.away.meter_color) == (_WHITE, _PACERS_GOLD)
 
 
 def test_charlotte_meters_teal_beside_its_purple_base() -> None:
