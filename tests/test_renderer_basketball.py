@@ -189,6 +189,13 @@ def _joined(ops: list[DrawOp]) -> list[tuple[str, DrawOp]]:
 
 
 _RECORDS = (WinLossRecord(wins=6, losses=8), WinLossRecord(wins=9, losses=5))
+
+
+def _thin(text: str) -> str:
+    """A stat line as the board sets it, each ``·`` the thin space between a number and its label."""
+    return text.replace("·", "\N{THIN SPACE}")
+
+
 _Q3 = (side(58, 4, False, (26, 25, 7)), side(68, 5, True, (26, 33, 9)))
 _HALF = (side(51, 5, False, (26, 25)), side(59, 4, True, (26, 33)))
 _FINAL = (side(98, 2, True, (26, 25, 22, 25)), side(106, 1, True, (26, 33, 28, 19)))
@@ -452,7 +459,7 @@ def test_a_player_line_reads_an_even_plus_minus_in_gray_and_its_field_goals_alon
     panel = PlayerLinesPanel(rank=0, players=BySide(_EVEN, None))
     texts = _ops(_live(bottom=panel), profile).texts()
     assert any(op.text.strip() == "0" and op.color == SECONDARY for op in texts)
-    assert any("8 PTS 4/5 FG" in op.text for op in texts)
+    assert any(_thin("8·PTS 4/5·FG") in op.text for op in texts)
 
 
 _LONG = player("N.Alexander-Walker", 12, 6, 11, 2, 5, 2, 2, 0, 3, 4, 1, 0, 1, 2)  # 18 letters, a two-digit +/-
@@ -606,23 +613,27 @@ def test_on_the_quad_a_plays_second_half_puts_its_players_where_its_words_were_e
     assert _rows(_FOUL, QUAD) == [
         ("POR: PERSONAL FOUL", 0, TONE[PlayTone.ALERT]),
         ("D.Clingan", 0, WHITE),
-        ("4 PF 6 PTS", 50, TEAL),  # after the name and a space, held still: no plus-minus
+        ("-6", 50, RED),  # the plus-minus after the name, in its sign's color
+        (_thin("4·PF 6·PTS"), 65, TEAL),
     ]
     assert _rows(_ASSISTED, QUAD) == [  # the scorer's line takes the headline's row
         ("MIN", 3, TONE[PlayTone.SCORE]),
         ("A.Edwards", 18, WHITE),
-        ("28 PTS 9/16", 68, TEAL),
+        (_thin("28·PTS 9/16"), 68, TEAL),  # no room for +12: 122 columns from 18, the row's 110
         ("AST", 3, SECONDARY),
         ("N.Reid", 18, WHITE),
-        ("9 PTS 3 AST", 53, TEAL),
+        ("+5", 53, GREEN),
+        (_thin("9·PTS 3·AST"), 68, TEAL),
     ]
     assert _rows(_STEAL, QUAD) == [
         ("MIN", 3, TONE[PlayTone.TURNOVER]),
         ("N.Reid", 18, WHITE),
-        ("2 STL 9 PTS", 53, TEAL),
+        ("+5", 53, GREEN),
+        (_thin("2·STL 9·PTS"), 68, TEAL),
         ("TO", 3, SECONDARY),
         ("D.Clingan", 18, WHITE),
-        ("3 TO 6 PTS", 68, TEAL),
+        ("-6", 68, RED),
+        (_thin("3·TO 6·PTS"), 83, TEAL),
     ]
 
 
@@ -632,10 +643,10 @@ def test_on_the_quad_a_plays_second_half_puts_its_players_where_its_words_were_e
         (
             FreeThrow(side=HomeAway.HOME, shooter="A.Edwards", place=1, made=True, game_made=6, game_attempted=6),
             _SCORER,
-            "28 PTS 6/6 FT",
+            "28·PTS 6/6·FT",
         ),
-        (FieldGoalMade(side=HomeAway.HOME, shooter="A.Edwards", value=ShotValue.TWO), _SCORER, "28 PTS 9/16"),
-        (Turnover(side=HomeAway.AWAY, player="D.Clingan"), _LOSER, "3 TO 6 PTS"),
+        (FieldGoalMade(side=HomeAway.HOME, shooter="A.Edwards", value=ShotValue.TWO), _SCORER, "28·PTS 9/16"),
+        (Turnover(side=HomeAway.AWAY, player="D.Clingan"), _LOSER, "3·TO 6·PTS"),
     ],
     ids=["free-throw", "basket", "turnover"],
 )
@@ -643,8 +654,17 @@ def test_one_players_line_shows_the_stats_of_its_part_on_both_boards(
     event: BasketballCaption, line: PlayerLine, stats: str
 ) -> None:
     panel = CaptionPanel(caption=event, players=(line,))
-    assert [text for text, _, _ in _rows(panel, QUAD)][1:] == [line.name, stats]
-    assert [text for text, _, _ in _rows(panel, STACK)][1:] == [stats]  # under the headline, unnamed
+    plus_minus = f"{line.plus_minus:+d}"
+    assert [text for text, _, _ in _rows(panel, QUAD)][1:] == [line.name, plus_minus, _thin(stats)]
+    assert [text for text, _, _ in _rows(panel, STACK)][1:] == [plus_minus, _thin(stats)]  # under the headline
+
+
+def test_a_players_line_without_room_for_the_plus_minus_goes_without_it() -> None:
+    shooter = player("A.Edwards", 15, 8, 15, 4, 9, 16, 17, 0, 4, 3, 1, 0, 2, 1)  # 36 PTS 16/17 FT
+    shot = FreeThrow(side=HomeAway.HOME, shooter="A.Edwards", place=1, made=True, game_made=16, game_attempted=17)
+    panel = CaptionPanel(caption=shot, players=(shooter,))
+    assert [text for text, _, _ in _rows(panel, STACK)][1:] == [_thin("36·PTS 16/17·FT")]  # with +15, 72 columns
+    assert [text for text, _, _ in _rows(panel, QUAD)][1:] == ["A.Edwards", _thin("36·PTS 16/17·FT")]  # 139
 
 
 def test_a_name_too_long_for_its_quad_row_scrolls_in_the_room_left_before_its_stats() -> None:
@@ -653,24 +673,28 @@ def test_a_name_too_long_for_its_quad_row_scrolls_in_the_room_left_before_its_st
     panel = CaptionPanel(caption=basket, players=(_SCORER, long))
     name, stats = [op for op in _turn([(0.0, panel)], QUAD, 7.0) if op.y == 55 and op.x > 3]
     assert long.name.startswith(name.text) and name.text != long.name and name.x == 18
-    assert stats.text == "16 PTS 14 AST" and stats.x + 13 * 5 == 128  # held at the row's end
+    assert stats.text == _thin("16·PTS 14·AST") and stats.x + text_width(stats.text, "5x7") == 128  # at its end
 
 
 def test_on_the_stack_a_plays_second_half_shows_its_player_under_the_headline_or_a_pair_by_name_and_part() -> None:
-    assert _rows(_FOUL, STACK)[0][0] == "POR: FOUL" and [text for text, _, _ in _rows(_FOUL, STACK)][1:] == [
-        "4 PF 6 PTS"
+    assert [(text, color) for text, _, color in _rows(_FOUL, STACK)] == [
+        ("POR: FOUL", TONE[PlayTone.ALERT]),
+        ("-6", RED),
+        (_thin("4·PF 6·PTS"), TEAL),
     ]
     assert [(text, color) for text, _, color in _rows(_ASSISTED, STACK)] == [
-        ("A.Edwards ", WHITE),
-        ("28 PTS", TEAL),
-        ("N.Reid ", WHITE),
-        ("3 AST", TEAL),
+        ("A.Edwards", WHITE),  # no room for +12: 78 columns, the line's 64
+        (_thin("28·PTS"), TEAL),
+        ("N.Reid", WHITE),
+        ("+5", GREEN),
+        (_thin("3·AST"), TEAL),
     ]
     assert [(text, color) for text, _, color in _rows(_STEAL, STACK)] == [
-        ("N.Reid ", WHITE),
-        ("2 STL", TEAL),
-        ("D.Clingan ", WHITE),
-        ("3 TO", TEAL),
+        ("N.Reid", WHITE),
+        ("+5", GREEN),
+        (_thin("2·STL"), TEAL),
+        ("D.Clingan", WHITE),  # no room for -6: 66 columns
+        (_thin("3·TO"), TEAL),
     ]
 
 
@@ -682,7 +706,7 @@ def test_a_name_too_long_for_the_stacks_line_scrolls_left_of_its_points() -> Non
     )
     first, points, *_ = _turn([(0.0, panel)], STACK, 7.0)
     assert first.x == 0 and long.name.startswith(first.text) and first.text != long.name
-    assert points.text == "16 PTS" and points.x == 64 - 6 * 4  # held at the right edge
+    assert points.text == _thin("16·PTS") and points.x == 64 - text_width(points.text, "4x6")  # at the right edge
 
 
 def test_a_play_without_its_players_keeps_its_words_all_turn() -> None:
@@ -701,7 +725,7 @@ def _bottom(payload: BasketballGameCardPayload, *, up: float = 1.0) -> list[str]
 
 def test_the_stacks_player_lines_show_one_team_a_half_and_nothing_for_a_team_with_no_one_there() -> None:
     panel = PlayerLinesPanel(rank=0, players=BySide(_EVEN, None))
-    assert "8 PTS 4/5 FG" in _bottom(_live(bottom=panel))
+    assert _thin("8·PTS 4/5·FG") in _bottom(_live(bottom=panel))
     assert _bottom(_live(bottom=panel), up=7.0) == []
 
 
@@ -717,7 +741,7 @@ def test_a_finals_best_player_line_takes_as_many_numbers_as_fit() -> None:
     quiet = player("J.Doe", 4, 4, 5, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1)  # a steal is too few to mention
     best = BestPlayers(players=BySide(None, quiet))
     named = dataclasses.replace(_final(), best=best)
-    assert _bottom(named)[-1] == "8 PTS 1 REB"
+    assert _bottom(named)[-1] == _thin("8·PTS 1·REB")
     assert _bottom(named, up=7.0) == []  # the loser has no line
     assert _bottom(_final()) == []  # no best players named
 
@@ -753,7 +777,7 @@ def test_a_scoring_plays_score_stays_green_all_its_turn_through_its_players_half
         lanes.commit()
         texts = canvas.texts()
         assert {op.text: op.color for op in texts if op.text in ("58", "68")} == {"58": WHITE, "68": GREEN}
-        assert any("28 PTS" in op.text for op in texts) is (second >= 6)  # the scorer's line, in the second half
+        assert any(_thin("28·PTS") in op.text for op in texts) is (second >= 6)  # the scorer's line, in the second half
 
 
 @pytest.mark.parametrize("profile", PROFILES)

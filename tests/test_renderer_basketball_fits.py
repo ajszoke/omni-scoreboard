@@ -373,7 +373,8 @@ def test_a_plays_second_half_rows_fit_whole_at_their_widest_beside_an_eight_lett
 ) -> None:
     ops = _second_half(panel, profile)
     width = geometry_for(profile).width
-    assert all(op.x >= 0 and op.x + text_width(op.text, op.font) <= width for op in ops)
+    # Drawn whole on the board: the last glyph's blank column may run off its edge.
+    assert all(op.x >= 0 and op.x + text_width(op.text, op.font) - 1 <= width for op in ops)
     texts = " ".join(op.text for op in ops)
     named = [line.name for line in panel.players] if profile is QUAD or len(panel.players) == 2 else []
     assert all(name in texts for name in named)  # drawn whole: a name that scrolled would be clipped

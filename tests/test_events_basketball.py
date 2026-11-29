@@ -260,12 +260,12 @@ def test_a_timeout_leaves_no_more_than_six(left: int) -> None:
 def test_a_won_challenge_reverses_the_call_and_names_the_change_when_a_line_shows_one() -> None:
     plain = ChallengeWon(side=A).words(CODES)
     first = CaptionLines("POR: CHALLENGE", "CALL REVERSED")
-    assert plain == CaptionWords(
-        tone=PlayTone.ALERT, headline="POR: CHALLENGE WON", detail="CALL REVERSED", narrow=(first, first)
+    assert plain == CaptionWords(  # a call changed reads in red
+        tone=PlayTone.TURNOVER, headline="POR: CHALLENGE WON", detail="CALL REVERSED", narrow=(first, first)
     )
     block = PlayerCallChange(change=CallChange.FOUL_TO_BLOCK, player="T.Camara")
     assert ChallengeWon(side=A, change=block).words(CODES) == CaptionWords(
-        tone=PlayTone.ALERT,
+        tone=PlayTone.TURNOVER,
         headline="POR: CHALLENGE WON",
         detail="BLOCK, NOT FOUL: T.Camara",
         narrow=(first, CaptionLines("BLOCK, NOT FOUL", "T.Camara")),
@@ -285,7 +285,7 @@ def test_a_reversal_with_no_challenge_names_no_one_who_asked(change: CallChange,
     reversal = CallReversed(change=PlayerCallChange(change=change, player="J.Randle"))
     assert reversal.side is None and reversal.featured == ()
     assert reversal.words(CODES) == CaptionWords(
-        tone=PlayTone.ALERT,
+        tone=PlayTone.TURNOVER,
         headline="CALL REVERSED",
         detail=detail,
         narrow=(CaptionLines("CALL REVERSED", words), CaptionLines("CALL REVERSED", "J.Randle")),

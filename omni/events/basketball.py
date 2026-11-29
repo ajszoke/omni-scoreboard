@@ -400,6 +400,7 @@ _CHANGE_WORDS = {
     CallChange.OFFENSIVE_FOUL_OFF: "OFFENSIVE FOUL OFF",
 }
 _REVERSED = "CALL REVERSED"
+_CALL_CHANGED = PlayTone.TURNOVER  # a challenge won or a call taken back reads in red, as a turnover does
 
 
 def _change_detail(change: PlayerCallChange) -> str:
@@ -413,7 +414,7 @@ class ChallengeWon:
     ``POR: CHALLENGE WON`` over ``CALL REVERSED``, or over the change when a player's line shows one
     (``BLOCK, NOT FOUL: T.Camara``). A narrow lane gives the first half to ``POR: CHALLENGE`` over
     ``CALL REVERSED``, and the second to the change over the player, when there is one. A ruling, it features no
-    one: the player is the one the call was about.
+    one: the player is the one the call was about. A call changed reads in the turnover's red tone.
     """
 
     side: HomeAway
@@ -427,10 +428,10 @@ class ChallengeWon:
         headline = _headline(codes, self.side, "CHALLENGE WON")
         first = CaptionLines(_headline(codes, self.side, "CHALLENGE"), _REVERSED)
         if self.change is None:
-            return CaptionWords(tone=PlayTone.ALERT, headline=headline, detail=_REVERSED, narrow=(first, first))
+            return CaptionWords(tone=_CALL_CHANGED, headline=headline, detail=_REVERSED, narrow=(first, first))
         second = CaptionLines(_CHANGE_WORDS[self.change.change], self.change.player)
         return CaptionWords(
-            tone=PlayTone.ALERT,
+            tone=_CALL_CHANGED,
             headline=headline,
             detail=_change_detail(self.change),
             narrow=(first, second),
@@ -442,7 +443,7 @@ class CallReversed:
     """A player's line took a call back with no challenge signal: ``CALL REVERSED`` over ``FOUL OFF J.Randle``.
 
     Nobody is named as having asked, and no side is credited: the data doesn't say who did. A ruling, it features
-    no one.
+    no one. A call changed reads in the turnover's red tone.
     """
 
     change: PlayerCallChange
@@ -460,7 +461,7 @@ class CallReversed:
             CaptionLines(_REVERSED, _CHANGE_WORDS[self.change.change]),
             CaptionLines(_REVERSED, self.change.player),
         )
-        return CaptionWords(tone=PlayTone.ALERT, headline=_REVERSED, detail=_change_detail(self.change), narrow=narrow)
+        return CaptionWords(tone=_CALL_CHANGED, headline=_REVERSED, detail=_change_detail(self.change), narrow=narrow)
 
 
 BasketballCaption = (
