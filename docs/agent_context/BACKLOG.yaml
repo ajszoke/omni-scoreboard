@@ -217,6 +217,19 @@ milestones:
       - id: M5-001
         title: "First-boot Wi-Fi AP and local config portal"
         labels: [setup, wifi, p0]
+        notes:
+          - "2026-11-28: part of the family service (docs/design/family-service-2026-11.md). The local portal does Wi-Fi only; the claim and the settings are in the dashboard. QR-first with no button, assigned at handoff, authorized browsers (passkeys); settled 2026-11-29."
+      - id: M5-007
+        title: "Family service: AWS collector and release API, control API, invite-only dashboard"
+        labels: [cloud, setup, secrets, p0]
+        notes:
+          - "Ratified 2026-11-28. Phases 1-4 of the design reference. NFL and NBA lanes first, within a $20 a month incremental AWS envelope. Production deploys need the owner's approval (AGENTS.md)."
+      - id: M5-008
+        title: "Runtime brightness and its schedule (fixed steps; sunrise and sunset later)"
+        labels: [device, schedule, p1]
+        notes:
+          - "The owner's step: 100% until 16:10, then 40%. Brightness is fixed when the sink starts today (tools/board_frame_sink.py --brightness)."
+
       - id: M5-002
         title: "Safe systemd updater with rollback"
         labels: [updater, systemd, p0]
@@ -235,6 +248,7 @@ milestones:
         title: "Shared odds and market service for multiple boards (AWS)"
         labels: [cloud, odds, secrets, p3]
         notes:
+          - "2026-11-28: the family service (M5-007) supersedes this item's data role. The market stack stays separate and isolated, and Polymarket's meter stays off for family boards until its scope is confirmed in writing."
           - "Direction from the user, 2026-11-01: once there are several boards, they pull odds from one source on our side rather than each making the same requests. It can also be the key store, so no board holds a secret."
           - "Go-ahead given 2026-11-02: heartbeat every 5 minutes, poll until 10 minutes after the latest, a table row per poll, boards pull the latest. Built in cloud/ (Lambda ZIP, DynamoDB, S3) and deployed 2026-11-15; tested on live NBA games, where 25 of 30 prices in the first run came off the keyed stream. PR #95's stream client moved there, so the Pi needs neither cryptography nor websockets."
           - "Board client done 2026-11-15: omni/providers/market_service.py behind WinProbFetcher, with a 5-minute heartbeat and a guard that ignores readings over 60 seconds old by the service's clock. Remaining: a token on each board (the physical board still runs pre-revival code), then CI deploys."

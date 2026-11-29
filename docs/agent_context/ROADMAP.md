@@ -266,11 +266,12 @@ Goal: make a box that can be handed to someone.
 
 Setup:
 
-- First boot without Wi-Fi creates local AP: `OmniScoreboard-XXXX`.
-- Device shows setup URL/QR or simple setup text.
-- User configures Wi-Fi, favorite teams/golfers, display profile, time zone, brightness, delay preset, sleep schedule, and optional API keys.
-- Wi-Fi credentials stay local.
-- Hosted web page, if any, is docs/static helper only.
+- **2026-11-28:** the ratified device policy (`AGENTS.md`) and `docs/design/family-service-2026-11.md` supersede this list.
+  - Wi-Fi is provisioned through a local portal, and Wi-Fi credentials stay on the board.
+  - Pairing, settings and maintenance are in an invite-only dashboard at `andyszoke.com/omni-scoreboard`.
+  - Provider keys stay in AWS; no board holds one.
+  - Setup is QR-first, with no button. Boards are assigned at an in-person handoff, and a private setup card carries the AP password. Owners manage their own authorized browsers (passkeys), and a linked board can show a recovery code.
+- Onboarding gathers: Wi-Fi, time zone and an optional coarse location, leagues and ranked favorites, brightness and its schedule, sleep, and the per-league delay.
 
 Updater:
 

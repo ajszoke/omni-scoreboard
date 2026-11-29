@@ -67,7 +67,10 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 
 ## Open
 
-- **Friends' boards and the data they read:** the user's BALLDONTLIE and NFLMeta keys can't go on a friend's board. Polymarket's terms bar redistribution, and the cloud market service relays its prices to boards. These are the user's calls, best taken as one design.
+- **Family boards: decided 2026-11-28** (review round 9, ratified).
+  - A central AWS collector holds the keys and releases each board's state after that board's delay. Boards keep the director, rotation and rendering.
+  - The lanes are NFL and NBA first, within a $20 a month AWS envelope.
+  - The design is `docs/design/family-service-2026-11.md`. Setup is QR-first with no button, assigned at handoff, with authorized browsers (passkeys), settled 2026-11-29.
 - **On the device:**
   - `MatrixDisplaySink`/`MatrixCanvas` set pixels one at a time from Python; render into `PillowCanvas` and push one `SetImage`.
   - The app doesn't run on the Pi yet. Prototype parts were ordered on 2026-11-28: a Zero 2 W and two Triple Bonnets (`HARDWARE.md`).
@@ -99,18 +102,27 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 
   Upstream code itself isn't merged: Omni runs none of it, and `upstream/dev` drops `bdfparser`, which Omni's renderers use.
 
-## Next (suggested 2026-11-28; the user picks)
+## Next (review round 9's sequence, 2026-11-28)
 
-1. **Friends' boards: the data path and terms.** Decide how a friend's board gets each league without the user's keys. Run it as review round 9, with the hardware findings and the NBA player-line selector.
+1. **Safety and policy identity:**
+   - the receiver must never show an expired frame;
+   - held finals across a wake, in NFL and NBA;
+   - NBA standings released with the viewer delay;
+   - policy `/3` for the 60–90% floor;
+   - the scorecard's scope section.
 2. **The app on the Pi:**
    - target a Zero 2 W with the Adafruit Triple LED Matrix Bonnet, once the ordered parts arrive;
    - push one `SetImage` a frame;
    - run as a `systemd` service;
    - add a panel-type option;
    - measure p50/p95/p99 frame and data costs.
-3. **Device basics** (`ROADMAP.md` Phase 5, BACKLOG M5): a setup portal, a safe updater with rollback, a sleep schedule and a button.
+3. **The family service and device basics** (BACKLOG M5-007 and M5-001 to M5-004, M5-008), in the design reference's phases.
 4. **The enclosure** (M5-005), once the panels arrive to measure. A quad of Waveshare P4 64x32 panels is 512×256 mm, so it prints in sections.
-5. **NBA follow-ups,** as dogfooding finds them (above).
+5. **NBA and NFL presentation:**
+   - the player-line selector (contribution first, then plus-minus);
+   - cue the foul count as an estimate;
+   - the timeout-inference fixes;
+   - an NFL pregame card from an authorized record source.
 
 ## Milestones
 
