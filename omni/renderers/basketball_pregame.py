@@ -52,13 +52,14 @@ _STATS_TEAL = RGBColor(50, 180, 180)  # the MLB pregame's stat lines
 
 _TIME_SPACE = 3  # between a time's clock and its AM or PM
 
-# The Atlantic keeps mixed case and a period so it can't be read as Atlanta's code.
+# A one-word division is cut to three letters in mixed case with a period, so it can't be read as a club's code
+# (Atl. for Atlanta's, and the same look for the Central and the Pacific); a compass division keeps its initials.
 _DIVISION = {
     "Atlantic": "Atl.",
-    "Central": "CEN",
+    "Central": "Cen.",
     "Southeast": "SE",
     "Northwest": "NW",
-    "Pacific": "PAC",
+    "Pacific": "Pac.",
     "Southwest": "SW",
 }
 

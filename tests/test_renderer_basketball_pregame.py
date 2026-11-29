@@ -147,6 +147,8 @@ def test_a_standing_names_the_conference_and_the_division_as_far_as_theyre_known
     boston = nba_game("ORL", "BOS").home
     assert isinstance(boston, BasketballTeam)
     assert _standing(boston, StandingRanks(conference=2, division=1)) == ["2nd East, 1st Atl."]  # not Atlanta
+    for division, short in (("Central", "Cen."), ("Pacific", "Pac."), ("Southeast", "SE"), ("Southwest", "SW")):
+        assert _standing(dataclasses.replace(portland, division=division), ranks) == [f"11th West, 4th {short}"]
     assert _standing(dataclasses.replace(portland, division="Midwest"), ranks) == ["11th West"]
     assert _standing(dataclasses.replace(portland, conference=None, division=None), ranks) == ["11th"]
 
