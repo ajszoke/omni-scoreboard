@@ -32,32 +32,33 @@ reaches its second half; one in a run is gone at its first half's end.
 - quad_128x64 : 20-row team rows over a divider at row 40. The code is 6x10 at any score; the record is 6x10 while
   both scores have two digits and 5x7 once either reaches 100. The counts are 6x10 at any score, the fouls on the
   code's row and the timeouts on the two-digit record's, the × between a count and its label a size down in 5x7. The
-  9x18B scores end at x82; right of them, the clock (8x13B) over the period, centered in x84-127: the period a size
-  down in 6x10 with its suffix in 5x7, or the pips; a run raises them and sits under the period, ``MIN 7-0`` over
-  how long it has run, ``LAST 1:28``, with two blank rows above it and above the divider; a break shows its words instead (``END`` over ``1st``, ``HALF`` over ``12:35``, ``FINAL`` over ``2OT``). Under the divider: the line score by default (the period under way, or just
-  finished, gold; none at a final); a caption, NFL's way, a headline in the event's tone over a white detail line;
-  the two teams' box-score lines; or one player a team, away over home, from each team's plus-minus order, the stats
-  scrolling when they overflow. A play's caption held a whole turn shows its players in its second half, each by
-  name, plus-minus and the stats that tell its part, sized to fit: the headline over the one player (``D.Clingan -6
-  4 PF 6 PTS``), or the main player beside the play's code in its tone over the second beside its part (``AST
-  N.Reid +5 11 PTS 6 AST``, ``TO D.Clingan -6 3 TO 6 PTS``).
+  9x18B scores end at x82; right of them, the clock (8x13B) over the period, centered in x84-127, four blank rows
+  between them: the period a size down in 6x10 with its suffix in 5x7, or the pips; a run raises them, two blank rows
+  between them, and sits under the period, ``MIN 7-0`` over how long it has run, ``LAST 1:28``, with two blank rows
+  above it and above the divider; a break shows its words instead (``END`` over ``1st``, ``HALF`` over ``12:35``,
+  ``FINAL`` over ``2OT``). Under the divider: the line score by default (the period under way, or just finished, gold;
+  none at the half or a final); a caption, NFL's way, a headline in the event's tone over a white detail line; the two
+  teams' box-score lines; or one player a team, away over home, from each team's plus-minus order, the stats scrolling
+  when they overflow. A play's caption held a whole turn shows its players in its second half, each by name,
+  plus-minus and the stats that tell its part, sized to fit: the headline over the one player (``D.Clingan -6 4 PF 6
+  PTS``), or the main player beside the play's code in its tone over the second beside its part (``AST N.Reid +5 11
+  PTS 6 AST``, ``TO D.Clingan -6 3 TO 6 PTS``).
 - stack_64x64 : 20-row team rows; the clock pinned left on row 40 and the period pinned right, in the clock's 6x10
   with its suffix in 4x6 (or the pips, or the overtime); a divider at row 50 and two 4x6 lines under it. The code is
   6x10 with two-digit scores and 5x7 from 100; the record is 4x6 at any score, under the code with two blank rows
   below the score's ink. Under the divider: the line score as two rows (``Q1`` over ``Q2``, the first half's total
   ``H1`` over ``Q3``, ``Q3`` over ``Q4``, the last two periods in overtime); a caption, its rulings split across the
-  halves; a run (``MIN 7-0`` over ``LAST 1:28``); FG% and rebounds; one player a half, away
-  first; and at a final, the winner's best player, then the loser's. A play's caption held a whole turn shows its
-  players in its second half: the headline over the one player's plus-minus and stats for its part, or the main
-  player over the second, each by name, plus-minus and the one stat that tells its part. COMPROMISE: with a 1xx score, the record passes
-  under the score's first two columns; the box score keeps FG% and rebounds, and a player's line its points and field
-  goals. COMPROMISE: the counts stack the other way up, the timeouts left on the code's rows (5x7, 4x6 from 100)
-  over the fouls in 4x6 where the record sits, since only the line under the score has the width for ``9+FLS``
-  boxed; and neither has the ×, the fouls parted from their label by two blank columns instead (``4 FLS``), as the
-  5x7 ``4 TOL`` is by its own glyphs. From 100 the timeouts left drop to 4x6 against their label (``4TOL``): two
-  blank columns there would leave one before a 1xx score's ink.
-  COMPROMISE: a play's one player goes unnamed in its second half, and a pair leaves out the headline and all but
-  one stat each.
+  halves; a run (``MIN 7-0`` over ``LAST 1:28``); FG% and rebounds; one player a half, away first; and at a final, the
+  winner's best player, then the loser's. A play's caption held a whole turn shows its players in its second half: the
+  headline over the one player's plus-minus and stats for its part, or the main player over the second, each by name,
+  plus-minus and the one stat that tells its part. COMPROMISE: with a 1xx score, the record passes under the score's
+  first two columns; the box score keeps FG% and rebounds, and a player's line its points and field goals. COMPROMISE:
+  the counts stack the other way up, the timeouts left on the code's rows (5x7, 4x6 from 100) over the fouls in 4x6
+  where the record sits, since only the line under the score has the width for ``9+FLS`` boxed; and neither has the ×,
+  the fouls parted from their label by two blank columns instead (``4 FLS``), as the 5x7 ``4 TOL`` is by its own
+  glyphs. From 100 the timeouts left drop to 4x6 against their label (``4TOL``): two blank columns there would leave
+  one before a 1xx score's ink. COMPROMISE: a play's one player goes unnamed in its second half, and a pair leaves out
+  the headline and all but one stat each.
 - single_64x32: 16-row team rows with color bars. The code is 6x10 with two-digit scores and 5x7 from 100, over
   a 5x7 record that may run beneath a three-digit score. The 6x10 scores end at x42; right of them, the clock
   (4x6) over the period, ``T/O`` over the team's code while a timeout lasts, a break's words, or a big ``F`` at a
@@ -355,9 +356,10 @@ def _even_cross(font: str) -> tuple[str, ...]:
     return tuple("X" * side if row == arm else "." * arm + "X" + "." * arm for row in range(side))
 
 
-def _raised_plus(font: str) -> _Run:
-    """The plus of ``9+``: the even cross, its top on the top of a 9 in ``font``, as a superscript."""
-    return _Run("+", font, drop=_ink_rows(font, "9")[0], sprite=_even_cross(_CROSS_FONT))
+def _raised_plus(font: str, drop: int = 0) -> _Run:
+    """The plus of ``9+``: the even cross, its top on the top of a 9 in ``font``, as a superscript; ``drop`` rows
+    lower on a board that sets it so."""
+    return _Run("+", font, drop=_ink_rows(font, "9")[0] + drop, sprite=_even_cross(_CROSS_FONT))
 
 
 @dataclass(frozen=True, slots=True)
@@ -367,12 +369,15 @@ class _Signs:
     times: _Run
 
 
-def _count_line(count: int | None, label: str, font: str, signs: _Signs | None = None, gap: int = 0) -> _Line:
-    """A count and what it counts, ``4×FLS``; ``9+FLS`` past nine, the plus raised; ``-×FLS`` for a count not known.
-    With no ``signs`` the count sits ``gap`` blank columns more from its label (``4 FLS``)."""
+def _count_line(
+    count: int | None, label: str, font: str, signs: _Signs | None = None, gap: int = 0, plus_drop: int = 0
+) -> _Line:
+    """A count and what it counts, ``4×FLS``; ``9+FLS`` past nine, the plus raised (``plus_drop`` rows less so);
+    ``-×FLS`` for a count not known. With no ``signs`` the count sits ``gap`` blank columns more from its label
+    (``4 FLS``)."""
     label_run = _Run(label, font)
     if count is not None and count > 9:
-        plus = _raised_plus(font)
+        plus = _raised_plus(font, plus_drop)
         return (
             (_Run("9", font), plus, label_run)
             if gap == 0
@@ -596,15 +601,17 @@ _Q_COUNTS_ROWS = (1, 10)  # the fouls on the code's row, the timeouts left on th
 # The times sign a size down, so a boxed five-character count keeps two blank columns before a 1xx score's ink,
 # centered on the capitals.
 _Q_SIGNS = _Signs(times=_Run(_TIMES, "5x7", drop=1))
-# The clock's cell row: over the period, the two centered above the divider; raised for a run, so the run's lines
-# have two blank rows above them.
+# The clock's cell row, its ink from row 9, over the period; raised for a run, so the run's lines have two blank
+# rows above them.
 _Q_CLOCK_Y = {
-    (PeriodStyle.ORDINAL, False): 9,
+    (PeriodStyle.ORDINAL, False): 8,
     (PeriodStyle.ORDINAL, True): 4,
     (PeriodStyle.PIPS, False): 8,
     (PeriodStyle.PIPS, True): 1,
 }
-_Q_PERIOD_DROP = 12  # the period's cell top below the clock's: two blank rows between their inks
+# The period's cell top below the clock's: four blank rows between their inks, or two over a run, which keeps the
+# clock and the period together so the run has room under them.
+_Q_PERIOD_DROP = {False: 14, True: 12}
 _Q_PERIOD_FONTS = ("6x10", "5x7")  # the period's number a size down from the clock's face, its suffix's
 _Q_PIP_DROP = 15  # the pips' top below the clock's cell top
 _Q_PIP_GAP = 4
@@ -665,7 +672,7 @@ def _quad_module(canvas: Canvas, context: RenderContext, card: _Card) -> None:
         draw_centered(canvas, left, right, clock_y, _clock_text(state), _GOLD, "8x13B")
         if card.style is PeriodStyle.ORDINAL:
             period = _period_line(card, state.period, *_Q_PERIOD_FONTS)
-            _draw_line_centered(canvas, left, right, clock_y + _Q_PERIOD_DROP, period, _GOLD)
+            _draw_line_centered(canvas, left, right, clock_y + _Q_PERIOD_DROP[run is not None], period, _GOLD)
         elif state.is_overtime:  # the label's ink rows match the pips'
             pip_y = clock_y + _Q_PIP_DROP
             draw_centered(canvas, left, right, pip_y - 1, period_label(state.period), _GOLD, "6x10")
@@ -689,15 +696,16 @@ def _quad_module(canvas: Canvas, context: RenderContext, card: _Card) -> None:
 
 
 def _quad_line_score(canvas: Canvas, card: _Card) -> None:
-    """Quarter by quarter under the divider: headers (the period under way, or just finished, gold; none at a final),
-    then the away and home rows; a period not yet scored reads ``-``. Past three overtimes the earliest periods give
-    way."""
+    """Quarter by quarter under the divider: headers (the period under way, or just finished, gold; none at the half or
+    a final), then the away and home rows; a period not yet scored reads ``-``. Past three overtimes the earliest
+    periods give way."""
     state = card.state
     entered = max(len(state.away.periods), len(state.home.periods), state.period)
     headers = _period_headers(entered)
     first = max(0, len(headers) - len(_Q_LINE_CENTERS))
     columns = list(zip(range(first, len(headers)), _Q_LINE_CENTERS))
-    current = state.period - 1 if state.phase is not BasketballPhase.FINAL else None
+    unlit = (BasketballPhase.HALFTIME, BasketballPhase.FINAL)
+    current = state.period - 1 if state.phase not in unlit else None
     for i, center in columns:
         color = _GOLD if i == current else _SECONDARY
         draw_centered(canvas, center - 7, center + 7, 42, headers[i], color, "4x6")
@@ -830,6 +838,7 @@ _S_LINES_Y = (52, 58)
 # A column more between the fouls and their label: two blank, as the 5x7 ``4 TOL`` has. The timeouts left in 4x6
 # (from 100) go without: beside a 1xx score it would leave a single blank column before the score's ink.
 _S_FOULS_GAP = 1
+_S_PLUS_DROP = 1  # the plus of 9+ a row under the 9's top: on the stack it sits better centered on the capitals
 _PIP_STACK = (".XXX.", "XXXXX", "XXXXX", "XXXXX", ".XXX.")
 
 
@@ -853,7 +862,8 @@ def _stack(canvas: Canvas, context: RenderContext, card: _Card) -> None:
         side = card.state.side(which)
         draw_treated_mark(canvas, context, card.team(which), mark)
         if card.shows_counts:
-            _small_counts(canvas, card, which, _S_LANE_X, top, (_S_TIMEOUTS[three], _S_FOULS), _S_FOULS_GAP)
+            places = (_S_TIMEOUTS[three], _S_FOULS)
+            _small_counts(canvas, card, which, _S_LANE_X, top, places, _S_FOULS_GAP, _S_PLUS_DROP)
         else:
             _names(canvas, card, which, _S_LANE_X, (top + code_row, top + record_row), (code_font, record_font))
         draw_right_aligned(canvas, 64, top + 1, str(side.score), card.score_color(which), "8x13B")
@@ -871,13 +881,15 @@ def _small_counts(
     top: int,
     places: tuple[tuple[str, int], tuple[str, int]],
     gap: int = 0,
+    plus_drop: int = 0,
 ) -> None:
     """The stack's and the single's counts, each (face, cell row below ``top``): the timeouts left on the score's
-    rows, over the fouls under the score, without the ×; the fouls ``gap`` columns more from their label."""
+    rows, over the fouls under the score, without the ×; the fouls ``gap`` columns more from their label, and the plus
+    of their ``9+`` ``plus_drop`` rows lower than the 9's top."""
     (timeouts_font, timeouts_row), (fouls_font, fouls_row) = places
     timeouts = _count_line(card.state.side(which).timeouts, _TIMEOUTS_LEFT, timeouts_font)
     _draw_line(canvas, x, top + timeouts_row, timeouts, _GOLD)
-    fouls = _count_line(card.payload.fouls[which], _FOULS, fouls_font, gap=gap)
+    fouls = _count_line(card.payload.fouls[which], _FOULS, fouls_font, gap=gap, plus_drop=plus_drop)
     _draw_fouls(canvas, card, which, x, top + fouls_row, fouls)
 
 

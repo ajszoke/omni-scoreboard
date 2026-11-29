@@ -268,12 +268,13 @@ def test_a_count_not_known_reads_a_dash(profile: PanelProfile) -> None:
     assert all(text in texts for text in _DASHES[profile])  # the away side's timeouts and fouls alike
 
 
-_NINES = {QUAD: ("9×FLS", "6x10", 10), STACK: ("9 FLS", "4x6", 9), SINGLE: ("9FLS", "4x6", 8)}  # 9, its face, the label
+# The nine's line, its face, where the label starts, and the plus's rows under the 9's top: a row on the stack.
+_NINES = {QUAD: ("9×FLS", "6x10", 10, 0), STACK: ("9 FLS", "4x6", 9, 1), SINGLE: ("9FLS", "4x6", 8, 0)}
 
 
 @pytest.mark.parametrize("profile", PROFILES)
 def test_a_count_past_nine_reads_9_plus_the_plus_an_even_cross_raised_to_the_9s_top(profile: PanelProfile) -> None:
-    nine, font, label_at = _NINES[profile]
+    nine, font, label_at, lower = _NINES[profile]
     for fouls in (10, 14):
         canvas = _ops(_live(fouls=BySide(fouls, 9)), profile, up=4.0)
         texts = _joined(canvas.texts())
@@ -282,7 +283,7 @@ def test_a_count_past_nine_reads_9_plus_the_plus_an_even_cross_raised_to_the_9s_
         label = next(op for text, op in texts if text == "FLS" and op.y == count.y)
         assert label.x - count.x == label_at  # the 9, the plus, and the fouls' own gap on the stack
         plus = {(op.x - count.x, op.y - count.y) for op in canvas.ops if op.op == "set_pixel" and op.y < _ROW[profile]}
-        top = _ink_top(font, "9")
+        top = _ink_top(font, "9") + lower
         width = text_width("9", font)
         assert plus == {
             (width + 1, top),
@@ -499,22 +500,50 @@ def test_a_run_on_the_quad_raises_the_clock_and_the_period_over_its_score_and_ho
     run = ScoringRun(team=HomeAway.HOME, scored=7, allowed=0, span_seconds=88)
     drawn = {text: (op.y, op.color) for text, op in _module(_live(run=run)).items()}
     assert drawn == {"6:07": (4, GOLD), "3rd": (16, GOLD), "MIN 7-0": (26, WHITE), "LAST 1:28": (33, SECONDARY)}
-    assert {text: op.y for text, op in _module(_live()).items()} == {"6:07": 9, "3rd": 21}
+    assert {text: op.y for text, op in _module(_live()).items()} == {"6:07": 8, "3rd": 22}
     pips = {text: op.y for text, op in _module(_live(run=run), PeriodStyle.PIPS).items()}
     assert pips == {"6:07": 1, "MIN 7-0": 26, "LAST 1:28": 33}
 
 
-def test_the_quads_period_is_a_size_down_from_the_clock_centered_under_it_with_its_suffix_as_it_was() -> None:
-    column = _ops(_live(), QUAD).texts()
-    clock, number, suffix = (op for op in column if op.x >= 84 and op.y < 40)
+def _clock_and_period(payload: BasketballGameCardPayload) -> tuple[tuple[int, int], tuple[int, int], DrawOp, DrawOp]:
+    """The quad's clock and period, above the divider: the rows of each one's ink, and their first ops."""
+    column = [op for op in _ops(payload, QUAD).texts() if op.x >= 84 and op.y < 40]
+    clock, number = column[0], column[1]
+    clock_ink = (clock.y + _ink_top(clock.font, clock.text), clock.y + _ink_bottom(clock.font, clock.text))
+    number_ink = (number.y + _ink_top(number.font, number.text), number.y + _ink_bottom(number.font, number.text))
+    return clock_ink, number_ink, clock, number
+
+
+def test_the_quads_period_is_a_size_down_four_blank_rows_under_the_clock_with_its_suffix_as_it_was() -> None:
+    clock_ink, number_ink, clock, number = _clock_and_period(_live())
+    suffix = next(op for op in _ops(_live(), QUAD).texts() if op.text == "rd")
     assert (clock.font, number.font, suffix.font) == ("8x13B", "6x10", "5x7")
-    clock_ink = (clock.y + _ink_top(clock.font, "6:07"), clock.y + _ink_bottom(clock.font, "6:07"))
-    number_ink = (number.y + _ink_top(number.font, "3"), number.y + _ink_bottom(number.font, "3"))
-    assert number_ink[0] - clock_ink[1] - 1 == 2  # two blank rows between them
-    assert abs(clock_ink[0] - (39 - number_ink[1])) <= 1  # the two centered above the divider
+    assert clock_ink == (9, 18) and number_ink == (23, 29)  # four blank rows between them
     assert suffix.y + _ink_top(suffix.font, "rd") == number_ink[0]  # the suffix's top on the number's
-    overtime = live(*_Q3, 5, 1360, home_win=None)
-    assert [op.font for op in _ops(overtime, QUAD).texts() if op.text == "OT" and op.y < 40] == ["6x10"]
+    for period, label in ((5, "OT"), (6, "2OT")):
+        overtime = live(*_Q3, period, 1360, home_win=None)
+        clock_ink, number_ink, _, number = _clock_and_period(overtime)
+        assert (number.text, number.font, clock_ink, number_ink) == (label, "6x10", (9, 18), (23, 29))
+    run = ScoringRun(team=HomeAway.HOME, scored=7, allowed=0, span_seconds=88)
+    clock_ink, number_ink, _, _ = _clock_and_period(_live(run=run))
+    assert number_ink[0] - clock_ink[1] - 1 == 2  # over a run, the clock and the period keep together
+
+
+def test_at_the_half_no_period_is_lit_in_any_line_score() -> None:
+    quad = _ops(_halftime(), QUAD).texts()
+    assert [(op.text, op.color) for op in quad if op.y == 42] == [
+        ("Q1", SECONDARY),
+        ("Q2", SECONDARY),
+        ("Q3", SECONDARY),
+        ("Q4", SECONDARY),
+    ]
+    live_q2 = _ops(live(*_HALF, 2, 1200, home_win=None), QUAD).texts()
+    assert ("Q2", GOLD) in [(op.text, op.color) for op in live_q2 if op.y == 42]  # lit while the period is under way
+    stack = _ops(_halftime(), STACK).texts()
+    assert [(op.text, op.color) for op in stack if op.y > 50 and op.text.startswith("Q")] == [
+        ("Q1", SECONDARY),
+        ("Q2", SECONDARY),
+    ]
 
 
 def test_on_the_quad_two_blank_rows_part_a_runs_lines_from_the_period_above_and_the_divider_below() -> None:
