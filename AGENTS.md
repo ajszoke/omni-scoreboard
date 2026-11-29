@@ -79,11 +79,20 @@ Every spacing/animation bug fixed should get a fixture or golden-image snapshot 
 
 ## Data policy
 
+Ratified 2026-11-28 (the design: `docs/design/family-service-2026-11.md`):
+
+> Run shared provider polling, normalization and release in Omni's AWS account. Provider credentials stay server-side. Enforce per-source permissions, plan quotas, per-board league delays, bounded operational copies and redacted telemetry. The private rendering contract serves invited devices for transient display under the owner's interpretation. Confirm each provider's grant for that use and keep uncertain lanes disabled. A separate review is required for public display, commercial use or changes in retention and access. Development can use typed fixtures or separately authorized credentials.
+
+- **Family lanes** (2026-11-28): family boards start with NFL and NBA.
+  - MLB waits for MLBAM's written permission, since a shared cache changes the basis of each board asking for its own owner.
+  - The Polymarket US meter and odds wait for Polymarket's written scope.
+  - Bovada is excluded from central collection and family display.
+
 Free/low-cost by default:
 
 - MLB: upstream MLB StatsAPI integration.
 - NFL: NFLMeta (chosen 2026-11-15; ESPN's terms bar automated access), behind a provider. The app defaults to Free; the user's board runs Builder (`--nflmeta-plan builder`, since 2026-11-22), which reads every live game's plays.
-- NBA: BALLDONTLIE (chosen 2026-11-16), behind a provider. The app defaults to Free; the user's board runs ALL-STAR (`--balldontlie-plan all-star`, since 2026-11-18) for players' lines. Its terms bar sharing a key, so the key never goes onto a friend's board.
+- NBA: BALLDONTLIE (chosen 2026-11-16), behind a provider. The app defaults to Free; the user's board runs ALL-STAR (`--balldontlie-plan all-star`, since 2026-11-18) for players' lines. Its terms bar sharing a key (§§5, 7(b)), so the key stays server-side and never goes onto any board, encrypted or not.
 - NHL/PGA: not yet chosen; candidates in `docs/agent_context/SOURCES.md`.
 - PGA probability/cut-line optional: DataGolf if worth the key/cost.
 - MLB pregame odds: Bovada's public coupon, behind a provider; it sits behind a 10-minute CDN cache, so never use it for a live value. Its terms limit content to private personal use and bar storing it elsewhere without consent, so the cloud poller leaves it off by default.
@@ -95,20 +104,19 @@ Free/low-cost by default:
 
 ## Device policy
 
-For friends/family units:
+Ratified 2026-11-28. It replaces "local config and credentials" and "a board must keep working when the cloud is down":
 
-- Local Wi-Fi setup portal, not mobile app.
-- Safe `systemd` updater with rollback, not cron `git pull`.
-- Local config and credentials.
-- Sleep/wake schedule.
-- Physical switch/button support.
-- A board must keep working when the cloud is down: the shared market service (`cloud/`) improves a board but is never required.
+> Omni is a cloud-backed scoreboard for an invited friends-and-family fleet. A local setup portal provisions Wi-Fi and supports recovery. The browser dashboard handles pairing, settings and maintenance. Wi-Fi credentials and device credentials stay on the device. The cloud stores desired settings and their bounded revision history. Boards render and schedule released data locally, enforce a local sleep and brightness schedule, and provide a physical control and signed `systemd` updates with rollback. During loss of service, show the prescribed last-safe and offline states. Support all three profiles.
+
+The setup and claim flow is being redesigned (QR-first, trust on first use, authorized devices); see the design reference.
 
 ## Never do these without explicit human approval
 
 - Delete or force-push legacy branches.
 - Rewrite published history on `main`.
 - Add paid data/API dependency as required default.
-- Add user accounts/cloud backend.
 - Drop support for any of the three display profiles.
 - Commit secrets, Wi-Fi credentials, or API keys.
+- Deploy to production; enable a new source for family delivery; widen access or retention; or raise recurring spend above the approved budget ($20 a month of incremental AWS, alerts at $15 and $20, approved 2026-11-28).
+
+The invite-only accounts and the AWS backend in `docs/design/family-service-2026-11.md` are permitted within its ratified scope (2026-11-28).
