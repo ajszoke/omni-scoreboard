@@ -533,6 +533,24 @@ SPECIMENS: tuple[Specimen, ...] = (
         _PREGAME_TIP - timedelta(hours=1, minutes=23),
         moments=_ONE,
     ),
+    Specimen(  # a Pacific club at a Central one: the one-word divisions cut short with a period, as the Atlantic is
+        "pregame-divisions",
+        pregame_card(
+            BasketballPregameCardPayload(
+                phase=BasketballPhase.SCHEDULED,
+                tip=_PREGAME_TIP,
+                records=BySide(WinLossRecord(wins=9, losses=6), WinLossRecord(wins=7, losses=8)),
+                ranks=BySide[StandingRanks | None](
+                    StandingRanks(conference=5, division=2), StandingRanks(conference=9, division=3)
+                ),
+                line=FavoriteLine(favorite=A, moneyline=-140, spread=-2.5),
+            ),
+            away="LAL",
+            home="CHI",
+        ),
+        _PREGAME_TIP - timedelta(hours=1, minutes=23),
+        moments=_ONE,
+    ),
     Specimen(
         "pregame-postponed-new-tip",
         pregame_card(
