@@ -1,4 +1,4 @@
-"""The board's rotation under `omni-board-policy/2`, through `BoardSession` in the synthetic time loop of
+"""The board's rotation under `omni-board-policy/3`, through `BoardSession` in the synthetic time loop of
 `tests.board_policy`: a stale game kept out of the weighted turns, the non-base cap counted on confirmed time with a
 live base on hand, and a base turn's accounting split where its eligible games change."""
 

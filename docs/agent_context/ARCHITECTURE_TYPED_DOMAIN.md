@@ -604,11 +604,13 @@ Provider modules own raw API shape. The rest of the system never sees raw JSON. 
   - **Persistence:** monthly usage persists under `--state-dir`, written atomically at most once a minute
     and at shutdown.
 - **Versions** (`omni/app/versions.py`): every run names its policy (`omni-board-policy/1` for the shared
-  board by default, `/2` with `--board-policy 2`, `omni-nfl-solo/1` for the NFL runner), its config schema and the digest of the settings
+  board by default, `/3` with `--board-policy 3`, `omni-nfl-solo/1` for the NFL runner), its config schema and the digest of the settings
   that change decisions, its rules (`omni/domain/rules.py`: MLB extra innings and NFL overtime by stage and
   season), its models (none yet) and its code's commit. Traces open with them, and replay decisions with
-  all but the commit. Config migrations are typed and keep the original entry
-  (`ConfigMigration.BARE_FAVORITE_IS_MLB`).
+  all but the commit. A policy whose constants change takes a new name; the retired name still reads back
+  (`omni/policy/names.py`, `SUPERSEDED`) but decides nothing. Config migrations are typed and keep the original
+  entry (`omni/preferences/migrations.py`: `BARE_FAVORITE_IS_MLB`, and `BOARD_POLICY_2_IS_3`, which reads the retired
+  `--board-policy 2` as 3, says so at startup, and lists it in the versions line).
 - **Rights** (`omni/providers/rights.py`): a typed manifest of each source's terms. It covers display,
   cache, archive (none, a diagnosis with a retention period, or kept), training, redistribution,
   attribution, termination and key sharing; an unstated term counts as refused. Every recording folder
@@ -628,7 +630,7 @@ Provider modules own raw API shape. The rest of the system never sees raw JSON. 
 
 Plays travel with each game's feed, not in `ProviderUpdate`.
 
-## The board policy (`omni-board-policy/2`, as built)
+## The board policy (`omni-board-policy/3`, as built)
 
 `docs/agent_context/BOARD_POLICY.md` is the spec. The pieces:
 
@@ -649,7 +651,7 @@ Plays travel with each game's feed, not in `ProviderUpdate`.
   questions, what next and whether the card up yields, keeping the board's contract (dwell from the
   commit, protected minimums, hand-off to a final, frames). Its decisions reach the trace with their
   factors and a plain "why this card" line (`omni/app/trace.py`).
-- **Settings** (`omni/policy/settings.py`): `--board-policy 1|2`, `--mute`, `--league-weight`,
+- **Settings** (`omni/policy/settings.py`): `--board-policy 1|3` (the retired `2` is read as 3), `--mute`, `--league-weight`,
   `--no-promotions`, `--slot`. A loop built without settings keeps the old bands, as the older replays do.
 - **Promotions name their event:** every scored offer names a card fixed for that event's revision (an MLB
   big-play card; NFL's per-play card, `<game>:play:<moment>:r<revision>`, the field its answer showed with the

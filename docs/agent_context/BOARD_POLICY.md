@@ -1,11 +1,15 @@
 # Board policy: which card the shared board shows, and when
 
-**Version:** `omni-board-policy/2`.
+**Version:** `omni-board-policy/3`: v2's design with the 60–90% favorite floor (§3.4), adopted 2026-11-28.
+- **Why a new name:** the floor rose from 30–70% to 60–90% on 2026-11-22 (#129), and the name stayed
+  `omni-board-policy/2`, so a /2 trace can't say which floor made it. `/2` is retired: its traces still read
+  back as a typed name (`omni/policy/names.py`), but no run decides under it. Every other constant is v2's.
 - **Ratified by the user** 2026-11-17, from the design in review round 7. The favorite floor scales with
   leverage (§3.4); the rest is as designed.
 - **Built** with NFL on the shared board (2026-11-17), on H5's types: `ARCHITECTURE_TYPED_DOMAIN.md`, "The
-  board policy". The app decides with it under `--board-policy 2`. The default stays `--board-policy 1`, the scheduler's
-  old bands (`omni/queue/scheduler.py`), until v2's live path passes its gates (`STATUS.md`), and the NFL
+  board policy". The app decides with it under `--board-policy 3`; `--board-policy 2` is still accepted, is read
+  as 3, and says so at startup and in the versions line. The default stays `--board-policy 1`, the scheduler's
+  old bands (`omni/queue/scheduler.py`), until the policy's live path passes its gates (`STATUS.md`), and the NFL
   single-game runner keeps its own focus as the rollback.
 - **Not yet built:**
   - **leverage models:** every league runs the labeled proxy (§3.1), so no action interrupt can qualify
@@ -69,7 +73,7 @@ on-device or downloaded automatically. Each needs a model registry entry.
 |---|---|---|---|
 | MLB | an original WP table from Retrosheet transitions: fit 2023–24, hold out 2025; rule modes for the automatic runner and postseason extras | a WP/LI lookup table, about 0.45 MiB | `PROXY` |
 | NFL | the pinned nflfastR non-spread WP (MIT) | a fitted `\|ΔWP\|` estimator on nflverse history (CC BY 4.0; **no FTN columns**, which are share-alike). **Never trained on NFLMeta** (its terms bar it) | `PROXY`; no action interrupts from it |
-| NBA | an original WP table fitted on the BALLDONTLIE sampled-state archive (its terms allow it) | a 24 s game-clock horizon, no possession (Free has none) | `PROXY`. No displayed WP; close-game snapshots only (§6) |
+| NBA | an original WP table fitted on the BALLDONTLIE sampled-state archive (its terms allow it) | a 24 s game-clock horizon, no possession (Free has none) | `PROXY`. No displayed WP; close-game snapshots only (§6; designed, not built) |
 | NHL | later: a goal and manpower model | a 30 s horizon | n/a |
 
 **Attribution:**
@@ -348,10 +352,12 @@ a lease.
 | NFL | injury timeout (active) | **30 s, one turn** |
 | NFL | review in progress (no marker yet) | 36 s, one turn, once detectable. A ruling grants nothing |
 | NFL | score → try → kickoff; a turnover; a snap gap | none |
-| NBA | a one-team timeout decrement, coherent, that is the first or second of a regulation quarter (the TV timeouts) | **165 s from inferred onset** (twelve 12 s turns after 15 s detection and the margin). Cancel when the clock runs again. Measured: play resumed 220 s after the clock stopped (median; p5 182 s, n 150) |
-| NBA | a later decrement in the quarter, or one in overtime | **60 s from inferred onset** (three 12 s turns after 15 s detection and the margin). Cancel when the clock runs again. Measured: 113 s from the decrement's receipt (median), with a tail that resumes inside 30 s |
+| NBA | a one-team timeout decrement, coherent, that is the first or second of a regulation quarter whose order is known (the TV timeouts) | **165 s from inferred onset** (twelve 12 s turns after 15 s detection and the margin). Cancel when the clock runs again. Measured: play resumed 220 s after the clock stopped (median; p5 182 s, n 150) |
+| NBA | a later decrement in the quarter, any decrement in a quarter whose order is unknown, or one in overtime | **60 s from inferred onset** (three 12 s turns after 15 s detection and the margin). Cancel when the clock runs again. Measured: 113 s from the decrement's receipt (median), with a tail that resumes inside 30 s |
+| NBA | a quarter's order unknown: its first read past its full clock, a read in an outage's catch-up (the deriver takes `catch_up`; the NBA pipeline doesn't pass it yet), or a count down by two or more in play | its timeouts may have gone unseen, so none of its decrements is taken as the first or second |
 | NBA | a decrement at a period's full clock (taken in the break) | none of its own: the break's ceiling holds |
-| NBA | a drop the league's caps make: to 4 at Q4's full clock, to 2 at Q4's first stoppage at or under 3:00 | none: it isn't a timeout, and it doesn't count toward the quarter's order |
+| NBA | a drop the league's caps make: to 4 at Q4's full clock; to 2 at Q4's first stoppage at or under 3:00, once Q4 was watched from its start and two of its timeouts were seen | none: it isn't a timeout, and it doesn't count toward the quarter's order |
+| NBA | a drop to 2 at or under Q4's 3:00 before then | none: it may be the cap or the quarter's second mandatory timeout, so it's told as nothing, and Q4's order is unknown from there |
 | NBA | a coach's challenge | none of its own. It begins as a decrement and gets that ceiling; a won challenge's restored count arrives 1–2 minutes later, with play resuming soon after |
 | NBA | END Q1, END Q3 | **135 s** local or unknown; **195 s** verified national (the rule is 150/210 s) |
 | NBA | halftime | **840 s** (the rule is 900 s) |
@@ -388,7 +394,7 @@ recovery survives an outage, and a short or failed one stays owed.
 | Pregame | 8 s, from 90 min before the start. Due every 300/120/60/30 s across the ramps at 90–30/30–10/10–2/2–0 min. With live games, at most one per four base turns, in a break or open rotation |
 | Initial final | one 8 s turn, in confirmed end order. An unseen decisive predecessor goes first. While a favorite acts, unrelated finals wait for a break unless promoted |
 | Final repeats | at most two 8 s repeats, at ≥5 and ≥15 min after its first physical start, each only if its whole turn ends by 30 min after confirmation; one path with or without a live base |
-| NBA Free highlights | a close-game snapshot (≤3 pts in the last 2 min), a new tie or lead change there, or a confirmed OT. Breaks and open rotation only, at most one per 90 s and two a game, and within the cooldown |
+| NBA Free highlights | **Designed, not built:** NBA's policy view offers nothing yet. A close-game snapshot (≤3 pts in the last 2 min), a new tie or lead change there, or a confirmed OT. Breaks and open rotation only, at most one per 90 s and two a game, and within the cooldown |
 | Reminders | an MLB no-hit or perfect bid after six completed innings: when new, then every 60 open seconds, three at most. An NFL late one-score red-zone drive: one. Never into favorite action |
 | Delay or suspension | a fresh explicit status opens rotation; a favorite's at most once per 120 open seconds |
 | No live base | pregame, results and statuses at neutral weight; else the clock and the next favorite start. A confirmed empty slate is offday, not offline |

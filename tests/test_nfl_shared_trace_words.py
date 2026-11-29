@@ -1,5 +1,5 @@
 """NFLMeta's own words never reach the shared board's trace: a game read through the production path (the provider over
-a fake HTTP feed, the shared plan, `LiveFootballPipeline`, `AppLoop` under `omni-board-policy/2`, `DecisionTracer`)
+a fake HTTP feed, the shared plan, `LiveFootballPipeline`, `AppLoop` under `omni-board-policy/3`, `DecisionTracer`)
 whose plays, injury, late play and failed read all carry one unique marker. The marker reaches the board's captions,
 and no trace line, warning or skipped line holds it."""
 

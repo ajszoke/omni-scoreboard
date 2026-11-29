@@ -1,4 +1,4 @@
-"""What the board decided under `omni-board-policy/2`, as typed records for the trace (`BOARD_POLICY.md` §8).
+"""What the board decided under `omni-board-policy/3`, as typed records for the trace (`BOARD_POLICY.md` §8).
 
 The policy director (`omni.tower.director`) writes one record per decision that changes something:
 - a base turn (`BaseTurnNote`): its game's ``G``, ``F``, ``T`` and ``Q``, its target and actual shares, the debts,

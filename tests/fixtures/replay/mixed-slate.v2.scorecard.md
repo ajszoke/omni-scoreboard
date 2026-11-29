@@ -1,6 +1,11 @@
-# The mixed day under omni-board-policy/2
+# The mixed day under omni-board-policy/3
 
 Confirmed base airtime: 16889.2 s.
+
+## Test scope
+
+- **What it exercises:** a fixture replay through the board's decisions. Recorded feeds run through the leagues' pipelines and delays, the policy director's turns, promotions and leases, and a recording display's commits, on the replay's own clock.
+- **What it doesn't:** physical panel swap timing, live provider behavior (latency, outages and rate limits as they really come), and the Pi.
 
 ## Leagues
 

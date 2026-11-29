@@ -1,4 +1,4 @@
-"""The board under `omni-board-policy/2`, through `BoardSession`: the reference numbers of `BOARD_POLICY.md` §9 and
+"""The board under `omni-board-policy/3`, through `BoardSession`: the reference numbers of `BOARD_POLICY.md` §9 and
 the packet's acceptance, measured from confirmed airtime in a synthetic time loop that publishes hand-built
 views and commits every frame at once."""
 

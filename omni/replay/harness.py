@@ -15,7 +15,7 @@ replay decided with (`replay_versions`). Identical timeline + parameters always 
 trace, so a fixture timeline proves entry, fairness, delay, and removal without real time or network.
 
 Without the board policy's settings a replay decides by the queue's bands (`omni-board-policy/1`), as every replay that
-predates the policy does, so their fixtures stand. Given settings that choose `omni-board-policy/2`, the policy
+predates the policy does, so their fixtures stand. Given settings that choose `omni-board-policy/3`, the policy
 director decides, and `replay_decisions` lists its decisions too (`omni.replay.policy_lines`).
 
 A feed's answer arrives when the replay first reads its frame, which is the frame's own instant
@@ -178,7 +178,7 @@ def replay_decisions(
     ever aired, and why; ``final`` a final revealed, with when its game ended and what that rests on;
     ``note`` something else the board decided; ``source`` a change in how far the board trusts its
     source. With ``seek``, the replay's wall clock jumps once, and the times follow it. With ``settings`` choosing
-    `omni-board-policy/2`, each step's lines end with what the policy decided (`omni.replay.policy_lines`).
+    `omni-board-policy/3`, each step's lines end with what the policy decided (`omni.replay.policy_lines`).
     """
     versions = replay_versions(
         profile, broadcast_lag=broadcast_lag, favorites=favorites, policy=policy, settings=settings

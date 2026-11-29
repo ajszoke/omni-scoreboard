@@ -1,4 +1,4 @@
-"""The trace of the board's decisions under `omni-board-policy/2`: one line per decision, its factors as fields, and
+"""The trace of the board's decisions under `omni-board-policy/3`: one line per decision, its factors as fields, and
 the "why this card" sentence, written from what a board in a synthetic time loop decided."""
 
 from __future__ import annotations
@@ -40,19 +40,19 @@ def test_a_promotion_in_a_mound_visit_is_written_with_its_value_bar_hold_cooldow
     run.run(0, 31)
     assert _lines(run.notes) == [
         "wait 23:00:00: mlb:mlb_statsapi:g01 play 9 r0 (holding) | bar 1.10 action",
-        "base 23:00:00 omni-board-policy/2: mlb:mlb_statsapi:g00:live (weighted) | G 0.400 proxy F 4.00 T 1.000"
+        "base 23:00:00 omni-board-policy/3: mlb:mlb_statsapi:g00:live (weighted) | G 0.400 proxy F 4.00 T 1.000"
         " Q 0.500 | target 80.00% (league 100.00%, 80.00% within) | actual - | debt +0.00s (league +0.00s)"
         " | why: Braves: favorite",
-        "base 23:00:12 omni-board-policy/2: mlb:mlb_statsapi:g00:live (weighted, again) | G 0.400 proxy F 4.00"
+        "base 23:00:12 omni-board-policy/3: mlb:mlb_statsapi:g00:live (weighted, again) | G 0.400 proxy F 4.00"
         " T 1.000 Q 0.500 | target 80.00% (league 100.00%, 80.00% within) | actual 100.00% | debt -2.40s"
         " (league +0.00s) | why: Braves: favorite",
         "lease 23:00:18: opened mlb:mlb_statsapi:g00 mlb mound visit @ b1 | 36.0s left | 1 guest",
-        "promotion 23:00:18 omni-board-policy/2: mlb:mlb_statsapi:g01:bigplay:p1 (major) | I 1.200 late winner on"
+        "promotion 23:00:18 omni-board-policy/3: mlb:mlb_statsapi:g01:bigplay:p1 (major) | I 1.200 late winner on"
         " model | bar 0.85 micro_break | hold until 23:00:24 | cooldown until 23:01:18"
         " | guest of mlb:mlb_statsapi:g00 | why: Angels at D-backs: late winner; Braves in mound visit",
         "guest 23:00:18: admitted mlb:mlb_statsapi:g01:bigplay:p1 in mlb:mlb_statsapi:g00",
         "guest 23:00:30: refused mlb:mlb_statsapi:g01:live in mlb:mlb_statsapi:g00 (turns_spent)",
-        "base 23:00:30 omni-board-policy/2: mlb:mlb_statsapi:g00:live (return) | G 0.400 proxy F 4.00 T 1.000"
+        "base 23:00:30 omni-board-policy/3: mlb:mlb_statsapi:g00:live (return) | G 0.400 proxy F 4.00 T 1.000"
         " Q 0.500 | target 80.00% (league 100.00%, 80.00% within) | actual 100.00% | debt -3.60s (league +0.00s)"
         " | why: Braves: favorite, back before its break ends",
     ]
@@ -70,11 +70,11 @@ def test_the_cap_and_a_result_in_a_favorite_s_break_are_written() -> None:
     run.run(68, 100)
     lines = _lines(run.notes)
     assert lines[2] == (
-        "card 23:01:08 omni-board-policy/2: mlb:mlb_statsapi:g02:final (result) | guest of mlb:mlb_statsapi:g00"
+        "card 23:01:08 omni-board-policy/3: mlb:mlb_statsapi:g02:final (result) | guest of mlb:mlb_statsapi:g00"
         " | why: Orioles at Red Sox: final; Braves in inning break"
     )
     assert "cap 23:01:40: the non-base cap is reached; refused initial_result" not in lines  # four finals only
-    assert lines[-1].startswith("base 23:01:40 omni-board-policy/2: mlb:mlb_statsapi:g01:live (recovery)")
+    assert lines[-1].startswith("base 23:01:40 omni-board-policy/3: mlb:mlb_statsapi:g01:live (recovery)")
     capped = Run(favorites=Favorites())
     capped.stage(live(other), *(final(each, ended=-50 + 10 * index) for index, each in enumerate(slate[2:7])))
     capped.describe(facts(other, 0.4))
@@ -173,7 +173,7 @@ def test_a_rescue_a_clamp_a_reminder_and_an_offer_kept_back_are_written() -> Non
         " mlb:mlb_statsapi:g01 debt +1.09s held at +1.00s"
     )
     assert lines[-1] == (
-        "base 23:00:48 omni-board-policy/2: mlb:mlb_statsapi:g01:live (rescue) | G 0.000 proxy F 1.00 T 1.000"
+        "base 23:00:48 omni-board-policy/3: mlb:mlb_statsapi:g01:live (rescue) | G 0.000 proxy F 1.00 T 1.000"
         " Q 0.500 | target 9.09% (league 100.00%, 9.09% within) | actual 0.00% | debt +1.00s (league +0.00s)"
         " | rescue 4/4 misses | why: Angels at D-backs: lopsided game, overdue for a turn"
     )
@@ -190,6 +190,6 @@ def test_a_rescue_a_clamp_a_reminder_and_an_offer_kept_back_are_written() -> Non
     quiet.step(0)
     assert _lines(quiet.notes) == [
         "wait 23:00:00: mlb:mlb_statsapi:g02 play 3 r0 (not_in_view)",
-        "promotion 23:00:00 omni-board-policy/2: mlb:mlb_statsapi:g01:bigplay:bid (reminder) | I - | bar 0.35 open"
+        "promotion 23:00:00 omni-board-policy/3: mlb:mlb_statsapi:g01:bigplay:bid (reminder) | I - | bar 0.35 open"
         " | cooldown until 23:01:00 | why: Angels at D-backs: reminder; no favorite in action",
     ]

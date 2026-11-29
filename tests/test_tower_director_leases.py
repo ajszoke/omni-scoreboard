@@ -1,4 +1,4 @@
-"""A favorite's break lent to guests, through `BoardSession` under `omni-board-policy/2` (`BOARD_POLICY.md` §4-§5).
+"""A favorite's break lent to guests, through `BoardSession` under `omni-board-policy/3` (`BOARD_POLICY.md` §4-§5).
 
 Each test reads COL@LAD (the Rockies a favorite) from synthetic StatsAPI answers, through the provider's parse and
 the MLB break detectors, holds what each answer shows through a 45 s delay as the pipeline does (`ReleasedBreaks`),

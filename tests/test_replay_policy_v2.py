@@ -1,4 +1,4 @@
-"""Policy v2 through the production spine: the MLB slate and the mixed day replayed under `omni-board-policy/2`.
+"""Policy v2 through the production spine: the MLB slate and the mixed day replayed under `omni-board-policy/3`.
 
 Both replays run the real pipelines over their timed feeds, the released generations, the board's policy director
 and the display's commits, on all three profiles, and list every decision with the policy's own lines
@@ -33,8 +33,8 @@ FIXTURES = Path(__file__).parent / "fixtures" / "replay"
 SLATE = FIXTURES / "mlb-slate.v2.decisions.txt"
 DAY = FIXTURES / "mixed-slate.v2.decisions.txt"
 SCORECARD = FIXTURES / "mixed-slate.v2.scorecard.md"
-SCORECARD_TITLE = "The mixed day under omni-board-policy/2"
-V2 = PolicySettings()  # the app's default: omni-board-policy/2
+SCORECARD_TITLE = "The mixed day under omni-board-policy/3"
+V2 = PolicySettings()  # the app's default: omni-board-policy/3
 QUAD = PanelProfile.QUAD_128X64
 DAY_LAG = DurationSeconds(45)
 
@@ -82,13 +82,13 @@ def test_the_mixed_day_under_policy_v2_replays_to_its_recorded_decisions_on_ever
 
 def test_the_v2_fixtures_name_the_policy_and_the_settings_that_made_them() -> None:
     versions = replay_versions(QUAD, broadcast_lag=DAY_LAG, favorites=FAVORITES, settings=V2, nfl_delay=DAY_LAG)
-    assert versions.policy.value == "omni-board-policy/2"
+    assert versions.policy.value == "omni-board-policy/3"
     assert versions.config.canonical() == (
         "delay=45s;favorites=mlb:ATL,mlb:COL,nfl:CAR;league_weights=none;meter=off;mutes=none;nfl_delay=45s;"
-        "odds=off;policy=omni-board-policy/2;profile=quad_128x64;promotions=on;scroll_speed=slow;takeover_cap=30s;"
+        "odds=off;policy=omni-board-policy/3;profile=quad_128x64;promotions=on;scroll_speed=slow;takeover_cap=30s;"
         "turn=12s"
     )
-    assert SLATE.read_text().splitlines()[0].startswith("versions: policy omni-board-policy/2 |")
+    assert SLATE.read_text().splitlines()[0].startswith("versions: policy omni-board-policy/3 |")
     # Without settings, a replay decides by the bands and its header is as it always was.
     assert replay_versions(QUAD, broadcast_lag=LAG, favorites=SLATE_FAVORITES).policy.value == "omni-board-policy/1"
 

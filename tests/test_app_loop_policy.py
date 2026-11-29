@@ -240,7 +240,7 @@ def test_under_policy_v2_the_board_decides_from_the_published_view_and_the_trace
     def live(game: TeamGame, now: datetime) -> LiveBaseballFeed:
         return LiveBaseballFeed(state=_mlb_state())
 
-    settings = PolicySettings(policy=PolicyName.BOARD_V2)
+    settings = PolicySettings(policy=PolicyName.BOARD_V3)
     loop, _ = _loop(FakeSlate(League.MLB, MLB_SOURCE, mlb), nfl_slate(GAME), feed=live, feeds=feeds, settings=settings)
     feeds.answer(GAME, drive(), _seconds(0))
     loop.refresh(_seconds(0))
@@ -248,4 +248,4 @@ def test_under_policy_v2_the_board_decides_from_the_published_view_and_the_trace
     assert painted.shown is not None and painted.decisions
     lines: list[str] = []
     DecisionTracer(lines.append).painted(painted)
-    assert any(line.startswith("base ") and "omni-board-policy/2" in line and "why:" in line for line in lines)
+    assert any(line.startswith("base ") and "omni-board-policy/3" in line and "why:" in line for line in lines)

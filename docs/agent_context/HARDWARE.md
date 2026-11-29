@@ -42,7 +42,7 @@ The reference board is a Raspberry Pi 3 Model A+ (512 MB, `isolcpus` on core 3),
 | i7-1360P, before #131 | 2.6 | 2.2 | 1.6 | 1.0 |
 
 - **Why the drop:** before #131, about 55% of a frame was re-rasterizing the same text in pure Python, and about 17% was recomputing each matchup's visual treatment. Caching both and pasting in C took a quad frame from 104 ms to 11.7 ms, within the app's 10 fps.
-- **The Pi Zero 2 W:** the same A53 cores, estimated at about 16 ms a quad frame, so it fits every profile.
+- **The Pi Zero 2 W:** projected, not measured. It has the same A53 cores at 1 GHz against the 3A+'s 1.4 GHz, so the 3A+'s 11.7 ms scales to about 16 ms a quad frame, which would fit every profile. That stays a projection until a native canary measures it on the device.
 - **Still to do on the device:** `MatrixDisplaySink`/`MatrixCanvas` set pixels one at a time from Python. Render into `PillowCanvas` and push one `SetImage`, as the sink does.
 
 **Pis, 2026:**
@@ -74,6 +74,6 @@ The reference board is a Raspberry Pi 3 Model A+ (512 MB, `isolcpus` on core 3),
 ## Leading choice (to confirm with a prototype)
 
 - **The board:** a Pi Zero 2 W plus the Triple Bonnet plus Waveshare P4 panels, with a 5 V supply sized to the panel count.
-- **The prototype:** one Zero 2 W and one bonnet, to bring up the app on the device (STATUS, Next 2) and settle the panel type.
+- **The prototype:** one Zero 2 W and one bonnet, to bring up the app on the device (STATUS, Next 2), measure its render cost natively (its fit is projected from the 3A+ until then), and settle the panel type.
   - **Ordered 2026-11-28:** a new Zero 2 W (eBay) and two Triple Bonnets (Adafruit).
   - The bonnet plugs onto the Pi's 40-pin header. A bare Zero 2 W needs one soldered on.

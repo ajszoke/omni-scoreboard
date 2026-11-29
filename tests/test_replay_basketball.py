@@ -30,7 +30,7 @@ from tests.balldontlie_replay import RecordedNight
 DECISIONS = Path(__file__).parent / "fixtures" / "replay" / "nba-2026-11-18.decisions.txt"
 LAKERS = Favorites({League.NBA: ["LAL"]})
 DELAY = DurationSeconds(30)
-SETTINGS = PolicySettings()  # omni-board-policy/2
+SETTINGS = PolicySettings()  # omni-board-policy/3
 UTA_LAL = "nba:balldontlie:21718141"
 DET_NOP = "nba:balldontlie:21718137"
 HOU_IND = "nba:balldontlie:21718132"

@@ -26,6 +26,8 @@ from omni.app.versions import (
 )
 from omni.core.enum import League, PanelProfile
 from omni.domain.rules import RULES
+from omni.policy.names import SUPERSEDED
+from omni.policy.settings import BOARD_POLICIES
 from omni.preferences.favorites import AppliedMigration, ConfigMigration, Favorites
 from omni.providers.nflmeta import PlayFeedPace
 from omni.renderers.text_lane import ScrollSpeed
@@ -86,7 +88,7 @@ def test_a_setting_a_runner_doesn_t_have_is_left_out_and_no_favorites_reads_none
         ["--no-odds"],
         ["--scroll-speed", "medium"],
         ["--favorite", "nfl:CAR"],
-        ["--board-policy", "2"],
+        ["--board-policy", "3"],
         ["--mute", "nba"],
         ["--mute", "nfl:DAL"],
         ["--league-weight", "nfl=1.5"],
@@ -157,7 +159,24 @@ def test_the_mlb_board_names_its_policy_rules_commit_and_settings() -> None:
         f"versions: policy omni-board-policy/1 | config omni-config/1 {versions.config.digest}"
         " | rules omni-rules/2026.1 | models none | source 7518dd6 | migrations none"
     )
-    assert _mlb("--board-policy", "2").policy is PolicyName.BOARD_V2  # the run's policy is the one its settings chose
+    assert _mlb("--board-policy", "3").policy is PolicyName.BOARD_V3  # the run's policy is the one its settings chose
+
+
+def test_the_retired_policy_2_flag_decides_as_policy_3_and_its_versions_line_records_the_reading() -> None:
+    retired, current = _mlb("--board-policy", "2"), _mlb("--board-policy", "3")
+    assert retired.policy is PolicyName.BOARD_V3 and retired.config == current.config
+    assert retired.header() == current.header() and retired.header().startswith(
+        "versions: policy omni-board-policy/3 |"
+    )
+    assert retired.line().endswith(" | migrations board_policy_2_is_3(2->3)")
+    assert current.line().endswith(" | migrations none")
+
+
+def test_a_header_written_under_the_retired_policy_2_still_reads_back_as_its_name_and_names_its_successor() -> None:
+    header = "versions: policy omni-board-policy/2 | config omni-config/1 c64466b01010 | rules omni-rules/2026.1"
+    policy = PolicyName(header.split(" | ")[0].removeprefix("versions: policy "))
+    assert policy is PolicyName.BOARD_V2 and SUPERSEDED[policy] is PolicyName.BOARD_V3
+    assert not set(SUPERSEDED) & set(BOARD_POLICIES)  # read back, but no run decides under it
 
 
 def test_the_mlb_board_s_settings_render_the_board_policy_s_own() -> None:

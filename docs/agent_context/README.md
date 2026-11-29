@@ -16,7 +16,7 @@ Primary product scope:
 Files in this pack (the original pack is frozen in `kernel/`; these are the living copies):
 
 - `STATUS.md` — what runs today, what's open, and what's next. Read it first after `AGENTS.md`.
-- `BOARD_POLICY.md` — which card the shared board shows, and when (policy v2).
+- `BOARD_POLICY.md` — which card the shared board shows, and when (`omni-board-policy/3`).
 - `CLOCK_AND_SCHEDULING.md` — the clock and the scheduler (the "tower").
 - `HARDWARE.md` — panels, Pi and adapter for the family boards.
 - `ROADMAP.md` — comprehensive product and implementation roadmap.

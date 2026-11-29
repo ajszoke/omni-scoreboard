@@ -486,6 +486,71 @@ def test_a_period_first_read_midway_takes_its_timeouts_as_short_and_the_next_per
     assert _lengths(game.slate(at_clock=clock(11), timeouts=(3, 4))) == [LONG]
 
 
+def test_a_period_read_from_its_full_clock_after_a_break_takes_its_timeouts_by_order() -> None:
+    game = _game(at_clock=clock(0, 20))
+    game.slate()
+    game.slate(at_clock=None, phase=BasketballPhase.END_OF_PERIOD)
+    game.slate(at_clock=clock(12), period=2)
+    first = game.slate(at_clock=clock(9, 2), timeouts=(6, 7))
+    game.slate(at_clock=clock(6, 30))
+    second = game.slate(at_clock=clock(6, 15), timeouts=(6, 6))
+    game.slate(at_clock=clock(2))
+    third = game.slate(at_clock=clock(1, 58), timeouts=(5, 6))
+    assert _lengths(first, second, third) == [LONG, LONG, SHORT]
+
+
+def test_a_gap_over_a_periods_start_takes_its_timeouts_as_short() -> None:
+    """The feed silent from early in the second quarter to the third's 5:00, with two of the home side's third-quarter
+    timeouts in the gap: the next is the quarter's third, and short."""
+    game = Game((1, A, "S.Sharpe"), at_clock=clock(12))
+    game.slate()
+    game.slate(at_clock=clock(11, 40))
+    game.slate(at_clock=clock(12), period=2)
+    game.slate(at_clock=clock(11, 30))
+    resumed = game.slate(at_clock=clock(5), period=3, timeouts=(7, 5), wait=385.0)
+    assert resumed.captions == () and resumed.timeouts == ()  # two at once: none of them told
+    game.slate(at_clock=clock(4, 40))
+    game.slate(at_clock=clock(4, 30))
+    third = game.slate(timeouts=(7, 4))
+    assert told(third) == [TimeoutTaken(side=H, left=4)] and _lengths(third) == [SHORT]
+
+
+def test_a_period_whose_start_went_unread_takes_its_timeouts_as_short_and_the_next_by_order() -> None:
+    game = Game((1, A, "S.Sharpe"), period=2, at_clock=clock(12))
+    game.slate(timeouts=(6, 6))
+    game.slate(at_clock=clock(11, 30))
+    game.slate(at_clock=clock(5), period=3, wait=900.0)  # halftime unread, and the third quarter's start
+    assert _lengths(game.slate(at_clock=clock(4, 30), timeouts=(5, 6))) == [SHORT]
+    game.slate(at_clock=None, phase=BasketballPhase.END_OF_PERIOD)
+    game.slate(at_clock=clock(12), period=4)
+    assert _lengths(game.slate(at_clock=clock(9, 10), timeouts=(5, 5))) == [LONG]
+
+
+def test_a_count_down_by_two_in_play_leaves_the_periods_order_unknown() -> None:
+    game = _game(at_clock=clock(0, 20))
+    game.slate()
+    game.slate(at_clock=None, phase=BasketballPhase.END_OF_PERIOD)
+    game.slate(at_clock=clock(12), period=2)
+    game.slate(at_clock=clock(9))
+    assert game.slate(timeouts=(7, 5)).captions == ()
+    game.slate(at_clock=clock(8))
+    assert _lengths(game.slate(at_clock=clock(7, 30), timeouts=(6, 5))) == [SHORT]
+
+
+def test_a_catch_up_read_leaves_its_periods_order_unknown() -> None:
+    game = _game(at_clock=clock(0, 20))
+    game.slate()
+    game.slate(at_clock=None, phase=BasketballPhase.END_OF_PERIOD)
+    game.slate(at_clock=clock(12), period=2)
+    game.slate(at_clock=clock(11))
+    caught_up = game.slate(at_clock=clock(8), catch_up=True, wait=200.0)
+    assert caught_up.captions == () and caught_up.timeouts == ()
+    assert _lengths(game.slate(at_clock=clock(7, 30), timeouts=(6, 7))) == [SHORT]
+    game.slate(at_clock=None, phase=BasketballPhase.END_OF_PERIOD)
+    game.slate(at_clock=clock(12), period=3)
+    assert _lengths(game.slate(at_clock=clock(8, 33), timeouts=(5, 7))) == [LONG]  # the next period, by order
+
+
 def test_the_first_period_read_midway_takes_its_order_from_the_timeouts_used() -> None:
     game = _game(at_clock=clock(5, 48))
     game.slate(timeouts=(6, 7))  # one already taken this quarter
@@ -531,18 +596,57 @@ def test_a_count_first_read_in_the_fourth_quarter_comes_down_to_its_cap_and_only
     game = _game(period=3, at_clock=clock(1))
     game.slate(timeouts=(6, 5))
     entered = game.slate(at_clock=clock(11, 40), period=4, timeouts=(4, 3))
-    assert told(entered) == [TimeoutTaken(side=H, left=3)] and _lengths(entered) == [LONG]
+    # The quarter's start went unread, so its order is unknown and the timeout is taken as short.
+    assert told(entered) == [TimeoutTaken(side=H, left=3)] and _lengths(entered) == [SHORT]
 
 
-def test_the_late_cap_lowers_a_count_to_two_by_one_or_two_for_both_teams_and_isnt_counted() -> None:
+@pytest.mark.parametrize(
+    "second, at_the_mark",
+    [(H, (3, 3)), (A, (2, 4))],
+    ids=["both-by-one", "one-by-two"],
+)
+def test_once_the_quarters_two_timeouts_are_seen_the_late_cap_lowers_a_count_to_two_and_tells_nothing(
+    second: HomeAway, at_the_mark: tuple[int, int]
+) -> None:
     game = _game(period=3, at_clock=clock(0, 5))
-    _into_the_fourth(game, (4, 3))
+    _into_the_fourth(game, (4, 4))
+    first = game.slate(at_clock=clock(7, 50), timeouts=(3, 4))
+    game.slate(at_clock=clock(7))
+    other = game.slate(at_clock=clock(6, 35), timeouts=at_the_mark)
+    assert _lengths(first, other) == [LONG, LONG] and [onset.side for onset in _onsets(other)] == [second]
     assert game.slate(at_clock=clock(3, 5)).captions == ()  # before the mark, nothing is due
     capped = game.slate(at_clock=clock(2, 57), timeouts=(2, 2))
     assert capped.captions == () and capped.timeouts == ()
     game.slate(at_clock=clock(2, 40))
     real = game.slate(at_clock=clock(1, 51), timeouts=(1, 2))
-    assert told(real) == [TimeoutTaken(side=A, left=1)] and _lengths(real) == [LONG]  # the quarter's first
+    assert told(real) == [TimeoutTaken(side=A, left=1)] and _lengths(real) == [SHORT]  # the quarter's third
+
+
+def test_a_drop_to_the_late_cap_before_the_quarters_two_timeouts_tells_nothing_and_leaves_its_order_unknown() -> None:
+    game = _game(period=3, at_clock=clock(0, 5))
+    _into_the_fourth(game, (3, 3))
+    first = game.slate(at_clock=clock(6, 40), timeouts=(2, 3))
+    assert _lengths(first) == [LONG]
+    game.slate(at_clock=clock(3, 10))
+    game.slate(at_clock=clock(2, 55))  # past the mark
+    game.slate(at_clock=clock(2, 50))
+    # The cap's share, or the quarter's second mandatory timeout charged to the home side: no telling which.
+    dropped = game.slate(timeouts=(2, 2))
+    assert dropped.captions == () and dropped.timeouts == ()
+    game.slate(at_clock=clock(1, 40))
+    later = game.slate(at_clock=clock(1, 30), timeouts=(1, 2))
+    assert told(later) == [TimeoutTaken(side=A, left=1)] and _lengths(later) == [SHORT]  # perhaps the third
+
+
+def test_the_late_cap_read_in_a_fourth_quarter_joined_midway_tells_nothing() -> None:
+    """The probe's game as it was read: the fourth quarter first read at 6:40, the home side down 3 to 2 at 2:50."""
+    game = _game(period=4, at_clock=clock(6, 40))
+    game.slate(timeouts=(3, 3))
+    for at in (clock(3, 10), clock(2, 55), clock(2, 50)):
+        game.slate(at_clock=at)
+    dropped = game.slate(timeouts=(3, 2))
+    assert dropped.captions == () and dropped.timeouts == ()
+    assert game.slate().captions == ()
 
 
 def test_only_a_fall_below_the_late_cap_is_a_timeout_whenever_the_feed_posts_it() -> None:
@@ -550,7 +654,8 @@ def test_only_a_fall_below_the_late_cap_is_a_timeout_whenever_the_feed_posts_it(
     _into_the_fourth(game, (4, 4))
     game.lines(at_clock=clock(2, 59))  # any read at 3:00 or under brings the cap due
     update = game.slate(timeouts=(1, 3))
-    assert told(update) == [TimeoutTaken(side=A, left=1)]
+    # No timeout of the quarter was seen yet, so the cap's share leaves its order unknown.
+    assert told(update) == [TimeoutTaken(side=A, left=1)] and _lengths(update) == [SHORT]
     assert game.slate(timeouts=(1, 2)).captions == ()  # the rest of the cap, posted a step later
 
 

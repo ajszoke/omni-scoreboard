@@ -1,4 +1,4 @@
-"""A promotion airs its exact event, under `omni-board-policy/2`, through `BoardSession` in the synthetic time loop of
+"""A promotion airs its exact event, under `omni-board-policy/3`, through `BoardSession` in the synthetic time loop of
 `tests.board_policy`: an offer the published view withdrew never airs, nor is cited; an offer whose card no longer
 shows its event is never promoted; a moment whose story aired is never promoted again, whenever its offer arrives;
 and a start counts only at the offered card's confirmed first frame."""

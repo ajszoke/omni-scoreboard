@@ -1,4 +1,4 @@
-"""The mixed Sunday under `omni-board-policy/2`, with the user's favorites playing: `mlb:ATL`, `mlb:COL` and `nfl:CAR`.
+"""The mixed Sunday under `omni-board-policy/3`, with the user's favorites playing: `mlb:ATL`, `mlb:COL` and `nfl:CAR`.
 
 It's the mixed day of `tests.test_replay_mixed` (every game and every fault of it: the midnight game both dates list,
 Saturday's partial slate, NFL's outage from 11:55 to 11:59, the corrected final and the wall clock's step back at

@@ -188,11 +188,15 @@ def test_policy_settings_choose_a_shared_board_policy_within_safe_weights_and_tu
     from omni.policy.settings import PolicySettings
 
     settings = PolicySettings(league_weights={League.NFL: 1.5})
-    assert settings.policy is PolicyName.BOARD_V2 and settings.promotions
+    assert settings.policy is PolicyName.BOARD_V3 and settings.promotions
     assert settings.weight(League.NFL) == 1.5 and settings.weight(League.MLB) == 1.0
     assert PolicySettings(policy=PolicyName.BOARD_V1).policy is PolicyName.BOARD_V1
     with pytest.raises(ValueError, match="isn't a shared-board policy"):
         PolicySettings(policy=PolicyName.NFL_SOLO_V1)
+    with pytest.raises(
+        ValueError, match=r"omni-board-policy/2 is retired: no run decides under it \(choose omni-board"
+    ):
+        PolicySettings(policy=PolicyName.BOARD_V2)
     with pytest.raises(ValueError, match="outside 0.5-2.0"):
         PolicySettings(league_weights={League.MLB: 3.0})
     with pytest.raises(ValueError, match="outside 8-30s"):

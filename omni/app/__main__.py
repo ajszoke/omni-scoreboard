@@ -22,11 +22,13 @@ the day's games alone, so NBA's cards have no captions, stat panels or foul coun
 the default, or ``pips`` (four quarter pips).
 
 The board policy's settings (`omni.policy.settings.PolicySettings`): ``--board-policy`` picks the policy
-(``1``, `omni-board-policy/1`, unless you say ``2``: policy 2 is opt-in until its live path has passed a staffed
-dogfood); ``--mute LEAGUE`` or ``--mute LEAGUE:TEAM`` keeps a league or a
-team off the board (repeatable; a team is checked as a favorite is); ``--league-weight LEAGUE=W`` weighs a league's
-share, from 0.5 to 2 (repeatable); ``--no-promotions`` keeps big moments elsewhere from cutting in; and ``--slot`` is
-the turn, from 8 to 30 seconds. A setting out of bounds stops the app with a usage error that names it.
+(``1``, `omni-board-policy/1`, unless you say ``3``: policy 3 is opt-in until its live path has passed a staffed
+dogfood). ``2`` is retired but still accepted, so a launch line written for it runs: it's read as ``3``, and the app
+says so as it starts and records the migration in the versions line, so no run passes for one under policy 2.
+``--mute LEAGUE`` or ``--mute LEAGUE:TEAM`` keeps a league or a team off the board (repeatable; a team is checked as a
+favorite is); ``--league-weight LEAGUE=W`` weighs a league's share, from 0.5 to 2 (repeatable); ``--no-promotions``
+keeps big moments elsewhere from cutting in; and ``--slot`` is the turn, from 8 to 30 seconds. A setting out of bounds
+stops the app with a usage error that names it.
 
 Each card stays up for its turn (``--slot``, held within the card's own minimum and maximum)
 unless a bigger moment takes over, and frames draw ``--fps`` times a second, so scrolling lines
@@ -90,7 +92,8 @@ from omni.core.time import DurationSeconds
 from omni.domain.rules import RULES
 from omni.panels.geometry import geometry_for
 from omni.policy.settings import Mutes, PolicySettings
-from omni.preferences.favorites import AppliedMigration, Favorites, parse_favorites
+from omni.preferences.favorites import Favorites, parse_favorites
+from omni.preferences.migrations import AppliedMigration, ConfigMigration
 from omni.renderers.image import LogoStore
 from omni.renderers.period_style import PeriodStyle
 from omni.renderers.text_lane import DEFAULT_MARQUEE, ScrollSpeed
@@ -114,7 +117,9 @@ __all__ = ["main"]
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _BOARD_LEAGUES = (League.MLB, League.NFL, League.NBA)  # the leagues the shared board can run
-_POLICIES = {"1": PolicyName.BOARD_V1, "2": PolicyName.BOARD_V2}
+_POLICIES = {"1": PolicyName.BOARD_V1, "3": PolicyName.BOARD_V3}
+# Each retired policy's flag, the flag it's read as, and the migration that says so: launch lines written for it run.
+_RETIRED_POLICIES = {"2": ("3", ConfigMigration.BOARD_POLICY_2_IS_3)}
 # Each league that reads a keyed source, and the key's name in the environment or .env.
 _KEYS = {League.NFL: "NFLMETA_API_KEY", League.NBA: "BALLDONTLIE_API_KEY"}
 
@@ -168,10 +173,10 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--board-policy",
-        choices=sorted(_POLICIES),
+        choices=sorted({*_POLICIES, *_RETIRED_POLICIES}),
         default="1",
-        help="the board policy that shares the airtime: 1, or 2 (leverage, ranked favorites, promotions; opt-in)"
-        " (default 1)",
+        help="the board policy that shares the airtime: 1, or 3 (leverage, ranked favorites, promotions; opt-in)"
+        " (default 1); 2 is retired and read as 3",
     )
     parser.add_argument(
         "--mute",
@@ -245,7 +250,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         args.favorites = parse_favorites(args.favorite, note=migrated)
         args.leagues = _parse_leagues(args.leagues)
         args.settings = PolicySettings(
-            policy=_POLICIES[args.board_policy],
+            policy=_POLICIES[_policy_flag(args.board_policy, note=migrated)],
             mutes=_parse_mutes(args.mute),
             league_weights=MappingProxyType(_parse_weights(args.league_weight)),
             slot=timedelta(seconds=args.slot),
@@ -255,6 +260,17 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         parser.error(str(exc))
     args.migrations = tuple(migrations)
     return args
+
+
+def _policy_flag(flag: str, *, note: Callable[[AppliedMigration], None]) -> str:
+    """The ``--board-policy`` flag a run decides with: ``flag``, or the policy a retired one is read as, which ``note``
+    is handed as a migration."""
+    retired = _RETIRED_POLICIES.get(flag)
+    if retired is None:
+        return flag
+    successor, migration = retired
+    note(AppliedMigration(migration, original=flag, migrated=successor))
+    return successor
 
 
 def _league(name: str, entry: str, flag: str) -> League:
