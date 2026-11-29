@@ -663,23 +663,28 @@ class AppLoop:
 
 
 class _ShownLines(LaneFrame):
-    """A frame's view of the board's lane clock that remembers the lines drawn through it, so a line new in the
-    frame starts when the display took the frame rather than when it was drawn.
+    """A frame's view of the board's lane clock that remembers the lines and parts drawn through it, so one new in
+    the frame starts when the display took the frame rather than when it was drawn.
 
-    It draws through an ordinary view as of the frame's moment. Once the frame is shown, the same lines are
-    asked again through a view as of that moment, and that view's starts are the ones kept.
+    It draws through an ordinary view as of the frame's moment. Once the frame is shown, the same lines and parts
+    are asked again through a view as of that moment, and that view's starts are the ones kept.
     """
 
     def __init__(self, lanes: LaneClock, presentation: Hashable, at: MonotonicTime) -> None:
-        super().__init__(lanes, presentation, at, {})
+        super().__init__(lanes, presentation, at, {}, {})
         self._lanes = lanes
         self._of = presentation
         self._drawn = lanes.frame(presentation, at)
         self._asked: list[tuple[TextLane, str, bool]] = []
+        self._parts_asked: list[Hashable] = []
 
     def elapsed(self, lane: TextLane, text: str, *, overflows: bool) -> float | None:
         self._asked.append((lane, text, overflows))
         return self._drawn.elapsed(lane, text, overflows=overflows)
+
+    def went_up(self, part: Hashable) -> float:
+        self._parts_asked.append(part)
+        return self._drawn.went_up(part)
 
     def commit(self) -> None:
         """The display took this frame the moment it was drawn: its lines' starts stand as drawn."""
@@ -690,6 +695,8 @@ class _ShownLines(LaneFrame):
         view = self._lanes.frame(self._of, at)
         for lane, text, overflows in self._asked:
             view.elapsed(lane, text, overflows=overflows)
+        for part in self._parts_asked:
+            view.went_up(part)
         view.commit()
 
 

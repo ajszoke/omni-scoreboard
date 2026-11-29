@@ -1,7 +1,8 @@
-"""The NBA live card's bottom panel: a play alone holds its turn, two or more run 6 s each with no count drawn on any
-board, a timeout or a ruling holds a whole turn, the stat rotation in its order (the stat panels alone through a
-timeout, the line score alone without the players' lines), every change on the card's own half boundaries, and a
-caption that no confirmed frame carried by its latest start is dropped, never shown late."""
+"""The NBA live card's bottom panel: a play alone holds its turn (with its players' lines for its second half), two
+or more run 6 s each with no count drawn on any board, a timeout or a ruling holds a whole turn, the stat rotation in
+its order (the stat panels alone through a timeout, the line score alone without the players' lines), every change
+on the card's own half boundaries, and a caption that no confirmed frame carried by its latest start is dropped,
+never shown late."""
 
 from __future__ import annotations
 
@@ -188,6 +189,24 @@ def test_one_play_holds_a_whole_turn() -> None:
     card.panel.offer(_queued(_basket(1), T0))
     card.up()
     assert card.run(0, 24) == [(0, "A.Shooter1"), (12, "line score")]
+
+
+def _shooter(n: int) -> PlayerLine:
+    return player(f"A.Shooter{n}", 2, 3, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+
+
+def test_a_play_holding_a_whole_turn_carries_its_players_lines_and_one_in_a_run_none() -> None:
+    card = _Card()
+    card.panel.offer(_queued(_basket(1), T0, players=(_shooter(1),)))
+    card.up()
+    alone = card.frame(T0)
+    assert isinstance(alone, CaptionPanel) and alone.players == (_shooter(1),)
+    run = _Card()
+    for n in (1, 2):
+        run.panel.offer(_queued(_basket(n), T0, order=n, players=(_shooter(n),)))
+    run.up()
+    first = run.frame(T0)
+    assert isinstance(first, CaptionPanel) and first.caption == _basket(1) and first.players == ()
 
 
 def test_a_run_of_plays_shows_6_s_each_and_no_caption_on_any_profile_draws_a_count() -> None:

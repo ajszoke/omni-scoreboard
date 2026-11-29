@@ -26,7 +26,7 @@ from omni.domain.basketball import (
     ScoringRun,
     TeamBox,
 )
-from omni.events.basketball import TimeoutTaken
+from omni.events.basketball import FieldGoalMade, PersonalFoul, ShotValue, TimeoutTaken
 from tests.basketball_fixtures import MIN_FINAL, MIN_Q3, POR_FINAL, POR_Q3
 
 A, H = HomeAway.AWAY, HomeAway.HOME
@@ -130,3 +130,24 @@ def test_a_postponed_game_may_not_have_a_new_tip_yet() -> None:
 
 def test_the_line_score_is_the_default_panel() -> None:
     assert BasketballGameCardPayload(state=_state(BasketballPhase.LIVE)).bottom == LineScorePanel()
+
+
+_SHARPE, _AVDIJA = POR_Q3[4], POR_Q3[1]
+_ASSISTED = FieldGoalMade(side=A, shooter="S.Sharpe", value=ShotValue.THREE, assister="D.Avdija")
+
+
+def test_a_captions_players_are_the_ones_it_features_in_its_order_or_none() -> None:
+    assert CaptionPanel(caption=_ASSISTED, players=(_SHARPE, _AVDIJA)).players == (_SHARPE, _AVDIJA)
+    assert CaptionPanel(caption=_ASSISTED).players == ()
+    for players in ((_AVDIJA, _SHARPE), (_SHARPE,)):
+        with pytest.raises(ValueError):
+            CaptionPanel(caption=_ASSISTED, players=players)
+    with pytest.raises(ValueError):
+        CaptionPanel(caption=TimeoutTaken(side=A, left=4), players=(_SHARPE,))  # a timeout features no one
+
+
+def test_a_caption_panel_takes_only_lines_it_features() -> None:
+    foul = PersonalFoul(side=A, player="S.Sharpe", count=3)
+    assert CaptionPanel.of(foul, [_SHARPE]).players == (_SHARPE,)
+    assert CaptionPanel.of(foul, [_AVDIJA]) == CaptionPanel(caption=foul)  # someone else's: it keeps its words
+    assert CaptionPanel.of(foul, ()) == CaptionPanel(caption=foul)

@@ -16,7 +16,8 @@ Each card's `LayoutSupport` names the compromises its renderer makes on each boa
 A live card's 12 s turn has two 6 s halves, and each team's lane turns twice as fast: 3 s naming the team (its code
 over its record), then 3 s of its counts (its fouls this period and its timeouts left). Which half and which phase are
 up depends on how long the card has been on the board, so neither is ever part of a payload: the renderer reads both
-from the render context.
+from the render context. A caption held a whole turn has two halves of its own, the card's two from the one it went
+up in: a play's turns to its players' stat lines, which its payload carries, for the second.
 """
 
 from __future__ import annotations
@@ -67,9 +68,30 @@ class LineScorePanel:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CaptionPanel:
-    """One caption: a play, a timeout or a ruling."""
+    """One caption: a play, a timeout or a ruling.
+
+    ``players`` are the lines of the players a play features (the scorer then the assister, the shooter, the
+    fouler), as the read that told it had them, when its caption holds a whole turn: its second half shows them in
+    place of its words. None for a caption that keeps its words all turn: one in a run, a timeout or a ruling.
+    """
 
     caption: BasketballCaption
+    players: tuple[PlayerLine, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.players and not self._featured(self.caption, self.players):
+            raise ValueError("a caption's players are the ones it features, in its order")
+
+    @classmethod
+    def of(cls, caption: BasketballCaption, players: Sequence[PlayerLine]) -> CaptionPanel:
+        """The panel for ``caption``, with ``players``' lines when they're the ones it features; without them
+        otherwise, so the caption keeps its words."""
+        lines = tuple(players)
+        return cls(caption=caption, players=lines if cls._featured(caption, lines) else ())
+
+    @staticmethod
+    def _featured(caption: BasketballCaption, players: tuple[PlayerLine, ...]) -> bool:
+        return bool(players) and tuple(line.name for line in players) == caption.featured
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -213,6 +235,8 @@ GAME_LAYOUT = LayoutSupport(
         _STACK_RECORD,
         "stack_64x64: the box score keeps FG% and rebounds, and a player's line its points and field goals",
         "stack_64x64: a ruling's words split across the turn's halves",
+        "stack_64x64: a play's second half shows its player's points and field goals under the headline, or, for "
+        "two players, each one's name and points, the headline left out",
         "stack_64x64: a run is one line (MIN 7-0 OBS, OBS RUN cut short) and takes the bottom panel from the line"
         " score and the stat panels, though never a caption",
         "stack_64x64: the counts stack the timeouts left over the fouls, without the ×, the fouls in 4x6 under the score",

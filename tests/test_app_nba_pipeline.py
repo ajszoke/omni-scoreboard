@@ -317,6 +317,7 @@ def test_a_basket_from_the_lines_clears_the_delay_and_holds_the_panel_for_a_turn
     ]
     assert isinstance(caption, CaptionPanel)
     assert caption.caption == FieldGoalMade(side=A, shooter="A.Shooter", value=ShotValue.TWO)
+    assert caption.players == (_line("A.Shooter", 1),)  # as the read that told it had them, for its second half
 
 
 def test_on_the_slate_alone_the_panel_has_no_captions_and_shows_the_line_score() -> None:

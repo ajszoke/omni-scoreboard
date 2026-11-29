@@ -8,7 +8,7 @@ from typing import Any
 
 from omni.app.contest_store import ContestStore, ProviderStatus
 from omni.app.display import RecordingDisplaySink
-from omni.app.loop import AppLoop, _treatment
+from omni.app.loop import AppLoop, _ShownLines, _treatment
 from omni.app.pipeline import LiveBaseballPipeline
 from omni.app.supervisor import ProviderSupervisor
 from omni.core.clock import ClockReading, MonotonicTime
@@ -29,6 +29,7 @@ from omni.renderers.canvas import Canvas, RecordingCanvas
 from omni.renderers.context import RenderContext
 from omni.renderers.image import LogoStore
 from omni.renderers.registry import RendererRegistry, default_registry
+from omni.renderers.text_lane import LaneClock
 from omni.tower.board import FrameKind, SourceHealth
 from omni.tower.lane import ChangeKind, EndReason
 
@@ -334,3 +335,17 @@ def _colors(frame: Canvas) -> int:
     """The sum of every channel drawn into a recorded frame: dimmer frames sum lower."""
     assert isinstance(frame, RecordingCanvas)
     return sum(op.color.r + op.color.g + op.color.b for op in frame.ops if op.color is not None)
+
+
+def test_a_part_new_in_a_frame_goes_up_when_the_display_takes_the_frame_not_when_it_was_drawn() -> None:
+    lanes = LaneClock()
+    first = _ShownLines(lanes, "card", MonotonicTime(0.0))
+    first.shown(MonotonicTime(0.0))  # the card goes up
+    drawn = _ShownLines(lanes, "card", MonotonicTime(10.0))
+    assert drawn.went_up("caption") == 10.0  # new as drawn
+    drawn.shown(MonotonicTime(10.5))  # the display took it half a second later
+    assert lanes.frame("card", MonotonicTime(20.0)).went_up("caption") == 10.5
+    kept = _ShownLines(lanes, "card", MonotonicTime(21.0))
+    assert kept.went_up("caption") == 10.5
+    kept.commit()  # taken as drawn
+    assert lanes.frame("card", MonotonicTime(22.0)).went_up("caption") == 10.5

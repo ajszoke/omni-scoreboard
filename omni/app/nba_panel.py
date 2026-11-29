@@ -7,7 +7,7 @@ halves and the team rows keep alternating underneath. What it shows, in order:
 - **The play queue.** A caption released through the delay waits its turn. One alone holds a whole 12 s turn. While
   two or more wait, they run, each for 6 s, and the run lasts until nothing eligible waits; plays that arrive during
   it join it. A timeout's caption and a ruling (a won challenge, a call taken back, a technical) hold a whole turn
-  even in a run.
+  even in a run. A play that holds a whole turn carries its players' lines, for its second half.
 - **The rotation**, once no play waits: the line score, the two teams' box scores, then one player a team from each
   team's plus-minus order (the next rank each time, from the best down to `PanelPolicy.player_ranks`), a whole turn
   each, in that order, picking up where it left off whenever the card comes back. While a timeout lasts the line score
@@ -95,7 +95,8 @@ class PanelPolicy:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class QueuedCaption:
     """A caption released through the delay, staged for the panel: its place among the game's captions, its bounds,
-    and the arrival a slate read beside it must have reached (the players' lines that told it), when it has one."""
+    the arrival a slate read beside it must have reached (the players' lines that told it), when it has one, and the
+    lines of the players it features, as the read that told it had them."""
 
     order: int
     caption: BasketballCaption
@@ -103,6 +104,7 @@ class QueuedCaption:
     latest_start: MonotonicTime
     hard_end: MonotonicTime
     after: MonotonicTime | None = None
+    players: tuple[PlayerLine, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -296,10 +298,11 @@ class BottomPanelQueue:
         return _ORDER
 
     def _draw(self, slot: _Slot, view: PanelView) -> BottomPanel:
-        """The slot as the payload carries it: a caption or a stat panel."""
+        """The slot as the payload carries it: a caption (with its players' lines when it holds a whole turn) or a
+        stat panel."""
         caption = slot.caption
         if caption is not None:
-            return CaptionPanel(caption=caption.caption)
+            return CaptionPanel.of(caption.caption, caption.players if slot.halves == 2 else ())
         if slot.stat is StatPanel.LINE_SCORE or view.lines is None:
             return LineScorePanel()
         away, home = view.lines.away, view.lines.home

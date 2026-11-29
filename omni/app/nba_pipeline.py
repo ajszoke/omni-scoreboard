@@ -18,7 +18,7 @@ each once and in arrival order, through the game's own `BasketballFeedDeriver`, 
   each team's fouls in the period on the card (`omni.app.nba_fouls`), counted from the deriver's personal fouls as each
   lines read is taken in, and released with that read.
   - **The captions** come from the deriver, each held through the delay from the arrival of the read that told it, then
-    staged on the panel with its bounds. They start only when a frame carrying them is confirmed shown (`presented`),
+    staged on the panel with its bounds and its players' lines as that read had them. They start only when a frame carrying them is confirmed shown (`presented`),
     and are dropped, never shown late, past their latest start; the pass says so. What the deriver holds back (a basket
     waiting for its assist, a trip waiting to end) isn't staged until it tells it.
   - **Without the players' lines** (Free, or a key whose tier refuses them) the card runs on the slate alone: no
@@ -519,6 +519,7 @@ class LiveBasketballPipeline:
                     latest_start=held.release + start_within,
                     hard_end=held.release + hard_end,
                     after=held.value.lines,
+                    players=held.value.told.players,
                 )
             )
         for released in live.timeouts.release(at):

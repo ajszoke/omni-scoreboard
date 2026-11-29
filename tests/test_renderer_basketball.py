@@ -10,6 +10,7 @@ import dataclasses
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
@@ -24,7 +25,17 @@ from omni.core.ids import LeagueScopedId, SourceRef
 from omni.domain.baseball import WinLossRecord
 from omni.domain.basketball import BasketballPhase, BySide, CallChange, PlayerCallChange, ScoringRun
 from omni.domain.contest import GolfTournament
-from omni.events.basketball import CallReversed, FieldGoalMade, PersonalFoul, ShotValue, TechnicalFoul, TimeoutTaken
+from omni.domain.football import PlayTone
+from omni.events.basketball import (
+    BasketballCaption,
+    CallReversed,
+    ChallengeWon,
+    FieldGoalMade,
+    PersonalFoul,
+    ShotValue,
+    TechnicalFoul,
+    TimeoutTaken,
+)
 from omni.panels.geometry import geometry_for
 from omni.renderers.basketball_pregame import BasketballPregameRenderer
 from omni.renderers.canvas import Canvas, DrawOp, RecordingCanvas
@@ -37,7 +48,16 @@ from omni.renderers.live_basketball import _GREEN as GREEN
 from omni.renderers.live_basketball import _RED as RED
 from omni.renderers.live_basketball import _SECONDARY as SECONDARY
 from omni.renderers.live_basketball import _WHITE as WHITE
-from omni.renderers.live_basketball import LanePhase, LiveBasketballRenderer, TurnHalf, lane_phase, turn_half
+from omni.renderers.live_basketball import _STATS_TEAL as TEAL
+from omni.renderers.live_basketball import _TONE_COLOR as TONE
+from omni.renderers.live_basketball import (
+    LanePhase,
+    LiveBasketballRenderer,
+    TurnHalf,
+    caption_half,
+    lane_phase,
+    turn_half,
+)
 from omni.renderers.period_style import PeriodStyle
 from omni.renderers.pillow_canvas import PillowCanvas
 from omni.renderers.text import text_width
@@ -461,6 +481,116 @@ def test_on_the_quad_two_blank_rows_part_a_runs_lines_from_the_period_above_and_
     assert score.y + _ink_top(score.font, "MIN 10-0") - period_bottom - 1 == 2
     assert 40 - (words.y + _ink_bottom(words.font, "OBS RUN")) - 1 == 2
     assert score.x >= 84 and score.x + text_width("MIN 10-0", score.font) <= 128  # it fits the column
+
+
+# --- a caption's own halves -----------------------------------------------------------------------------------
+
+_SCORER = player("A.Edwards", 12, 9, 16, 4, 9, 6, 6, 0, 4, 3, 1, 0, 2, 1)  # 28 PTS 4/9 3PT 9/16 FG
+_ASSISTER = player("N.Reid", 5, 4, 8, 0, 0, 1, 2, 1, 3, 3, 0, 1, 1, 1)  # 9 PTS 4/8 FG
+_FOULER = player("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 1, 4)  # 6 PTS 3/5 FG
+_ASSISTED = CaptionPanel(
+    caption=FieldGoalMade(side=HomeAway.HOME, shooter="A.Edwards", value=ShotValue.TWO, assister="N.Reid"),
+    players=(_SCORER, _ASSISTER),
+)
+_FOUL = CaptionPanel(caption=PersonalFoul(side=HomeAway.AWAY, player="D.Clingan", count=4), players=(_FOULER,))
+
+
+def _turn(
+    panels: Sequence[tuple[float, BasketballCaption | CaptionPanel]], profile: PanelProfile, at: float
+) -> list[Any]:
+    """A card up from 0 whose bottom panel changes at each given second, drawn at ``at``: what it draws under the
+    divider. A frame a second shows each panel up to then."""
+    width, height = geometry_for(profile).size
+    clock = LaneClock()
+
+    def bottom(second: float) -> CaptionPanel:
+        panel = [each for start, each in panels if start <= second][-1]
+        return panel if isinstance(panel, CaptionPanel) else CaptionPanel(caption=panel)
+
+    def draw(second: float, canvas: RecordingCanvas) -> None:
+        lanes = clock.frame(_PRESENTATION, _START + timedelta(seconds=second))
+        context = RenderContext(profile=profile, now=T, timezone=ZONE, marquee=Marquee(clock=lanes))
+        LiveBasketballRenderer().render(game_card(_live(bottom=bottom(second))), context, canvas)
+        lanes.commit()
+
+    second = 0.0
+    while second < at:
+        draw(second, RecordingCanvas(width, height))
+        second += 1.0
+    canvas = RecordingCanvas(width, height)
+    draw(at, canvas)
+    return [op for op in canvas.texts() if op.y > {QUAD: 40, STACK: 50}[profile]]
+
+
+def test_a_caption_has_halves_of_its_own_counted_from_the_cards_half_it_went_up_in() -> None:
+    panels: list[tuple[float, BasketballCaption | CaptionPanel]] = [
+        (0.0, TimeoutTaken(side=HomeAway.AWAY, left=3)),
+        (6.0, _FOUL),  # up at the card's second half: its words hold its first 6 s
+    ]
+    for at, words in ((7.0, True), (11.5, True), (12.0, False), (17.0, False)):
+        texts = [op.text for op in _turn(panels, QUAD, at)]
+        assert ("D.Clingan (4th foul)" in texts) is words and ("D.Clingan" in texts) is not words
+    late = [(0.0, _FOUL)]
+    assert "D.Clingan (4th foul)" in [op.text for op in _turn(late, QUAD, 5.0)]
+    assert "D.Clingan" in [op.text for op in _turn(late, QUAD, 6.0)]
+
+
+def test_without_a_lane_clock_a_captions_halves_are_the_cards() -> None:
+    turn = datetime(2026, 11, 17, 2, 39, 36, tzinfo=timezone.utc)
+    for seconds, half in ((5.9, TurnHalf.FIRST), (6.0, TurnHalf.SECOND)):
+        context = RenderContext(profile=QUAD, now=turn + timedelta(seconds=seconds))
+        assert caption_half(context, _FOUL) is half
+
+
+def test_a_ruling_splits_its_words_across_its_own_halves_on_the_stack() -> None:
+    challenge = ChallengeWon(side=HomeAway.AWAY, change=PlayerCallChange(change=CallChange.FOUL_OFF, player="T.Camara"))
+    panels: list[tuple[float, BasketballCaption | CaptionPanel]] = [(0.0, TimeoutTaken(side=HomeAway.AWAY, left=3))]
+    panels.append((6.0, challenge))
+    assert [op.text for op in _turn(panels, STACK, 7.0)] == ["POR: CHALLENGE", "CALL REVERSED"]
+    assert [op.text for op in _turn(panels, STACK, 13.0)] == ["FOUL OFF", "T.Camara"]
+
+
+def test_on_the_quad_a_plays_second_half_puts_its_players_lines_where_its_words_were() -> None:
+    one = _turn([(0.0, _FOUL)], QUAD, 7.0)
+    headline = next(op for op in one if op.text == "POR: PERSONAL FOUL")
+    assert headline.color == TONE[PlayTone.ALERT]
+    name, plus_minus, stats = (op for op in one if op.y == 55)
+    assert (name.text, name.x, plus_minus.text, stats.text) == ("D.Clingan", 0, "-6", "6 PTS 3/5 FG")
+    assert stats.color == TEAL
+    two = _turn([(0.0, _ASSISTED)], QUAD, 7.0)
+    assert not any("FG GOOD" in op.text for op in two)  # the scorer's line takes the headline's row
+    labels = [(op.text, op.color) for op in two if op.x == 3]
+    assert labels == [("MIN", TONE[PlayTone.SCORE]), ("AST", SECONDARY)]
+    assert [op.text for op in two if op.x == 18] == ["A.Edwards", "N.Reid"]
+
+
+def test_on_the_stack_a_plays_second_half_shows_its_player_under_the_headline_or_both_by_name_and_points() -> None:
+    one = _turn([(0.0, _FOUL)], STACK, 7.0)
+    assert [op.text for op in one] == ["POR: FOUL", "6 PTS 3/5 FG"]
+    two = _turn([(0.0, _ASSISTED)], STACK, 7.0)
+    assert [(op.text, op.color) for op in two] == [
+        ("A.Edwards ", WHITE),
+        ("28 PTS", TEAL),
+        ("N.Reid ", WHITE),
+        ("9 PTS", TEAL),
+    ]
+
+
+def test_a_name_too_long_for_the_stacks_line_scrolls_left_of_its_points() -> None:
+    long = player("N.Alexander-Walker", 12, 6, 11, 2, 5, 2, 2, 0, 3, 4, 1, 0, 1, 2)
+    panel = CaptionPanel(
+        caption=FieldGoalMade(side=HomeAway.HOME, shooter=long.name, value=ShotValue.TWO, assister="N.Reid"),
+        players=(long, _ASSISTER),
+    )
+    first, points, *_ = _turn([(0.0, panel)], STACK, 7.0)
+    assert first.x == 0 and long.name.startswith(first.text) and first.text != long.name
+    assert points.text == "16 PTS" and points.x == 64 - 6 * 4  # held at the right edge
+
+
+def test_a_play_without_its_players_keeps_its_words_all_turn() -> None:
+    plain = [(0.0, FieldGoalMade(side=HomeAway.HOME, shooter="A.Edwards", value=ShotValue.TWO))]
+    for profile in (QUAD, STACK):
+        assert "A.Edwards" in [op.text for op in _turn(plain, profile, 7.0)]
 
 
 # --- stack ---------------------------------------------------------------------------------------------------

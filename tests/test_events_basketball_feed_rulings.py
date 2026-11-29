@@ -166,7 +166,9 @@ def test_a_lone_free_throw_with_no_foul_behind_it_is_a_technical_charged_to_the_
     assert told(unchanged) == [] and unchanged.held[0].reason is HeldReason.FOUL_CHECK
     assert told(game.slate()) == []
     game.bump(12, dreb=1)
-    assert told(game.lines()) == [_technical("S.Sharpe", 1, 1)]
+    settled = game.lines()
+    assert told(settled) == [_technical("S.Sharpe", 1, 1)]
+    assert settled.captions[0].players == ()  # a ruling keeps its words
 
 
 def test_a_technical_in_a_trip_between_a_foul_shooters_free_throws() -> None:
@@ -442,6 +444,7 @@ def test_a_timeout_is_told_with_its_class_by_order_in_the_quarter_its_onset_and_
         clock=GameClock(clock(5, 50)),
     )
     assert told(first) == [TimeoutTaken(side=A, left=6)] and _onsets(first) == [onset]
+    assert first.captions[0].players == ()
     resumed = game.slate(at_clock=clock(5, 41))
     assert _onsets(resumed) == [TimeoutEnd(side=A, onset=stopped.at, ended_at=resumed.at)]
     second = game.slate(at_clock=clock(2, 59), timeouts=(6, 6))

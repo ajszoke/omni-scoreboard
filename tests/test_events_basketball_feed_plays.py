@@ -1,5 +1,5 @@
-"""The NBA feed deriver's plays: baskets and their assists, free throws one at a time or as a trip, and the order of
-two plays in one read.
+"""The NBA feed deriver's plays: baskets and their assists, free throws one at a time or as a trip, the order of two
+plays in one read, and the players' lines each carries.
 
 Each trip to the line here follows a foul by the other side, so its free throws have a foul behind them.
 """
@@ -7,9 +7,9 @@ Each trip to the line here follows a foul by the other side, so its free throws 
 from __future__ import annotations
 
 from omni.core.clock import MonotonicTime
-from omni.domain.basketball import BasketballPhase, GameClock
-from omni.events.basketball import FieldGoalMade, FreeThrow, FreeThrows, ShotValue
-from omni.events.basketball_feed import FeedCaption, HeldCaption, HeldReason
+from omni.domain.basketball import BasketballPhase, GameClock, PlayerLine
+from omni.events.basketball import FieldGoalMade, FreeThrow, FreeThrows, PersonalFoul, ShotValue
+from omni.events.basketball_feed import FeedCaption, FeedUpdate, HeldCaption, HeldReason
 from tests.basketball_feed_game import A, H, Game, clock, told, told_as
 
 TWO, THREE = ShotValue.TWO, ShotValue.THREE
@@ -55,7 +55,11 @@ def test_a_basket_names_its_assister_when_the_team_has_exactly_one_basket_and_on
     update = game.lines(at_clock=clock(5, 41))
     assert told(update) == [FieldGoalMade(side=A, shooter="S.Sharpe", value=THREE, assister="D.Avdija")]
     assert update.captions[0] == FeedCaption(
-        caption=told(update)[0], seen_at=MonotonicTime(game.at), period=1, clock=GameClock(clock(5, 41))
+        caption=told(update)[0],
+        seen_at=MonotonicTime(game.at),
+        period=1,
+        clock=GameClock(clock(5, 41)),
+        players=(game.players[1].line(), game.players[2].line()),
     )
     assert update.at == MonotonicTime(game.at)
 
@@ -436,3 +440,74 @@ def test_a_trip_still_open_when_the_game_goes_final_is_told_at_the_next_lines_re
     assert told(game.lines(at_clock=None), FreeThrows) == [
         FreeThrows(side=A, shooter="S.Sharpe", made=2, attempted=2, game_made=2, game_attempted=2)
     ]
+
+
+# --- the players' lines a caption carries -------------------------------------------------------------------
+
+
+def _carried(update: FeedUpdate) -> list[tuple[str, ...]]:
+    """Each caption's carried lines, by name."""
+    return [tuple(line.name for line in told.players) for told in update.captions]
+
+
+def _line(game: Game, key: int) -> PlayerLine:
+    return game.players[key].line()
+
+
+def test_a_basket_carries_its_scorers_and_assisters_lines_from_the_read_that_told_it() -> None:
+    game = _game()
+    game.bump(11, fg=1)
+    game.lines()
+    game.bump(11, dreb=1)  # the scorer's line moves on in the read that brings the late assist
+    game.bump(12, ast=1)
+    late = game.lines()
+    assert told(late) == [FieldGoalMade(side=H, shooter="A.Edwards", value=TWO, assister="N.Reid")]
+    assert late.captions[0].players == (_line(game, 11), _line(game, 12))
+    assert late.captions[0].players[0].defensive_rebounds == 1
+    game.bump(1, fg=1)
+    game.lines()
+    alone = game.lines()  # no assist came: told alone, with the scorer's line
+    assert _carried(alone) == [("S.Sharpe",)] and alone.captions[0].players == (_line(game, 1),)
+
+
+def test_several_baskets_at_once_each_carry_their_scorers_line_alone() -> None:
+    game = _game()
+    game.bump(1, fg=1)
+    game.bump(3, fg=1, three=1)
+    game.bump(2, ast=1)
+    assert _carried(game.lines()) == [("S.Sharpe",), ("J.Grant",)]
+
+
+def test_a_foul_carries_the_foulers_line_with_the_foul_counted() -> None:
+    game = _game()
+    game.bump(11, pf=1)
+    update = game.lines()
+    assert told(update) == [PersonalFoul(side=H, player="A.Edwards", count=1)]
+    assert update.captions[0].players == (_line(game, 11),) and update.captions[0].players[0].fouls == 1
+
+
+def test_a_free_throw_and_a_trip_carry_the_shooters_line() -> None:
+    game = _game()
+    _fouled(game)
+    game.bump(1, fta=1, ftm=1)
+    landed = game.lines()
+    assert landed.captions[0].players == (_line(game, 1),) and landed.captions[0].players[0].points == 1
+    game.bump(1, fta=2, ftm=1)
+    game.lines()
+    game.bump(11, fg=1)
+    game.bump(12, ast=1)
+    ended = game.lines()
+    assert _carried(ended) == [("S.Sharpe",), ("A.Edwards", "N.Reid")]
+    assert ended.captions[0].players == (_line(game, 1),)
+
+
+def test_a_trip_a_slate_ends_carries_the_shooters_line_from_the_last_lines_read() -> None:
+    game = _game(at_clock=clock(1, 26))
+    _fouled(game)
+    game.bump(1, fta=2, ftm=2)
+    game.lines()
+    shooter = _line(game, 1)
+    game.bump(1, dreb=1)  # not read yet: a slate tells the trip, from the lines read before it
+    ended = game.slate(at_clock=clock(1, 5))  # 21 s on
+    assert told(ended) == [FreeThrows(side=A, shooter="S.Sharpe", made=2, attempted=2, game_made=2, game_attempted=2)]
+    assert ended.captions[0].players == (shooter,)
