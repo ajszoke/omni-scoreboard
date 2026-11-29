@@ -37,12 +37,12 @@ outright spends nothing: the card stays cued, and its dwell starts at the first 
 
 **The first frame's landing** (`committed`) is when the display confirmed it, which for a display across a link
 can be well after it was sent. The cue is judged again at that instant: a card whose first frame landed after its
-latest start (the last moment it could start and still have its minimum before it expires), or, under policy 2,
+latest start (the last moment it could start and still have its minimum before it expires), or, under policy 3,
 after the grant it was cued under stopped holding (a guest whose host's lease no longer fits it), is an
 *accidental display*: its pixels were up, but it's booked as nothing, comes down at once (`LANDED_LATE`,
 `GRANT_LAPSED`), and the board chooses again. A display that never confirms what it shows (an older receiver,
-credited only on its own say-so) can't give policy 2 its confirmed airtime: the board says so once
-(`BoardNote.UNCONFIRMED_DISPLAY`), a policy-2 cue it put up is void (`UNCONFIRMED`), and from then on the board
+credited only on its own say-so) can't give policy 3 its confirmed airtime: the board says so once
+(`BoardNote.UNCONFIRMED_DISPLAY`), a policy-3 cue it put up is void (`UNCONFIRMED`), and from then on the board
 rotates by policy 1's bands, booking in the queue on the display's unconfirmed word, as policy 1 does on such a
 display; the director is told nothing, so it pays no debt, starts no cooldown and claims no first start.
 
@@ -53,7 +53,7 @@ to; the director's turn ends with it. After a host's gap (a sleep, a stall), the
 published before the gap: until a refresh after it publishes (`publish`'s ``after``), it shows the held frame. After
 the display lost its panel, what the board knew still stands, but the time from its display's last word to the next
 frame it confirms is unknown display time, kept apart from the airtime (`unknown_display`), and a new display may
-confirm what it shows, so policy 2 decides again.
+confirm what it shows, so policy 3 decides again.
 
 When no card should be up, the board says so with an explicit frame: *idle* (nothing to show), *held*
 (games are on, but nothing has cleared the TV delay yet) or *offline* (the source has gone quiet past
@@ -68,7 +68,7 @@ The session runs on the frame thread, but for `publish`, which the decision thre
 done; the queue is thread-safe, and the input it publishes is replaced whole.
 
 **Which policy decides.** Without settings the board selects as above (`omni-board-policy/1`). Given the user's
-`PolicySettings`, a muted game's cards never air, and the turn is the settings' slot. Under `omni-board-policy/2`
+`PolicySettings`, a muted game's cards never air, and the turn is the settings' slot. Under `omni-board-policy/3`
 the policy director (`omni.tower.director`) decides from the published `PolicyView` instead of the queue's
 bands: base turns by debt, promotions through the broker, a favorite's break lent to guests, ordinary cards by
 the ladder. The card contract above stays the board's: dwell from the commit, a minimum never cut by ordinary
@@ -188,7 +188,7 @@ class CommitOutcome(StrEnumMixin, str, Enum):
 
     UP = "put the card up"  # its first frame: the card's dwell starts here
     CONTINUED = "continued the card"  # a later frame of the card up, its dwell already running
-    # Its cue is no longer on air, or the board voided it: an unconfirmed display's word on a policy-2 cue, a
+    # Its cue is no longer on air, or the board voided it: an unconfirmed display's word on a policy-3 cue, a
     # landing after its latest start or its grant, a start the policy refused, or a card that changed or left
     # while it was drawn.
     VOID = "counted for nothing"
@@ -203,8 +203,8 @@ class BoardNote(StrEnumMixin, str, Enum):
     """Something the board decided that isn't a card or a frame going up or down, for the trace."""
 
     NO_BASE_CARD = "no base card for the recovery turn"  # takeovers ran their cap, but only transients can air
-    UNCONFIRMED_DISPLAY = (  # its frames are credited on its say-so: policy 2 can count none of it
-        "the display doesn't confirm what it shows: policy 2 counts none of it, and the board rotates by policy 1"
+    UNCONFIRMED_DISPLAY = (  # its frames are credited on its say-so: policy 3 can count none of it
+        "the display doesn't confirm what it shows: policy 3 counts none of it, and the board rotates by policy 1"
     )
 
 
@@ -282,7 +282,7 @@ class BoardSession:
         self._changes: list[LaneChange[BoardPayload]] = []
         self._notes: list[BoardNote] = []
         self._undrawn: dict[str, tuple[ScoreboardCard[Any], MonotonicTime]] = {}  # set aside: the card, and until
-        self._unconfirmed = False  # the display has been credited on its own say-so: policy 2 stands aside
+        self._unconfirmed = False  # the display has been credited on its own say-so: policy 3 stands aside
         self._awaiting = 0  # the newest host interruption: no input published before it airs
         self._unknown = timedelta(0)  # display time unknown since an output loss, until the next confirmed frame
         self._unknown_from: MonotonicTime | None = None  # the last moment the lost display was known to show its frame
@@ -624,7 +624,7 @@ class BoardSession:
             )
         return BoardFrame(FrameKind.IDLE, "nothing eligible")
 
-    # --- policy v2: the director decides, the board keeps the card contract ----------------------------------
+    # --- policy 3: the director decides, the board keeps the card contract -----------------------------------
 
     def _cue_policy(self, director: PolicyDirector, board: BoardInput, at: ClockReading) -> BoardCue:
         health = board.health

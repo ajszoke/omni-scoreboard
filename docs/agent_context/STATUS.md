@@ -4,20 +4,21 @@ _Living status doc: what runs today, what's open, and what's next. Keep it short
 changes, and move finished detail out instead of piling it up here. The history is in git (`git log`, the PRs) and
 in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.md`, machine-local)._
 
-## Now (2026-11-28)
+## Now (2026-11-29)
 
 **Where things stand:**
-- **`main`** @ `1e8e27c`: PRs #1–#141 are merged.
-- **Gates:** 4,843 tests; `omni/` and `cloud.market_service` at 100% line and branch (`fail_under = 100`); mypy strict and black clean.
-- **External review:** rounds 1–8 are done. Round 8 (2026-11-18) kept policy v2 and shared NFL opt-in until its closeout (#119) passed, and then the 11-22 NFL Sunday dogfood ran on them.
+- **`main`** @ `5a78289`: PRs #1–#149 are merged.
+- **Gates:** 4,898 tests; `omni/` and `cloud.market_service` at 100% line and branch (`fail_under = 100`); mypy strict and black clean.
+- **External review:** rounds 1–9 are done. Round 9 (2026-11-28) designed the family service (ratified in #145) and set a safety batch, now merged (#147–#149). Its second follow-up, on the RESET button, paper-free setup and the Danger Zone, is out.
 
 ### What runs
 
 - **The shared board** (`python -m omni.app`) runs MLB, NFL and NBA on one queue. Each league has its own delay-safe pipeline, and all share one poll plan, a quota ledger per provider account, and the tower's rotation.
   - **Defaults in code:** `--leagues mlb`, `--board-policy 1`, and Free plans.
-  - **The user's launch:** policy 3 (its `--board-policy 2` is read as 3, and says so), odds on, NFLMeta Builder, BALLDONTLIE ALL-STAR, favorites `nfl:CAR` and `nba:CHA`, `medium` scroll, and 40% brightness. The exact command is in the `run-on-board` skill.
+  - **The user's launch:** policy 3, odds on, NFLMeta Builder, BALLDONTLIE ALL-STAR, favorites `nfl:CAR` and `nba:CHA`, `medium` scroll, and 40% brightness. The exact command is in the `run-on-board` skill.
   - **How frames reach the panel:** they render on the dev machine (WSL) and go over SSH to the Pi's display process (`tools/board_frame_sink.py` with `omni/app/receiver.py`). The receiver acknowledges each frame, and a card is booked on its confirmed first frame.
-  - **One sink at a time** (#138): a starting sink takes the panel's lock and stops the one that held it, and the Pi's sshd drops a vanished client within about a minute (`tools/pi/sshd-omni-keepalive.conf`). A relaunch needs no cleanup.
+    - **Before a swap** the receiver checks the frame again: one whose session ended, or that the watchdog overtook, while it was drawn never goes up. Frames from a session it blanked are ignored. NFL captions and the NBA panel move on only for confirmed frames that put their card up or continued it (#148).
+  - **One sink at a time** (#138): a starting sink takes the panel's lock and stops the one that held it, and the Pi's sshd drops a vanished client within about a minute (`tools/pi/sshd-omni-keepalive.conf`). A relaunch needs no cleanup. The lock is one file, `/run/lock/omni-board-sink.lock`, and a sink that can't open it won't start (#148). Two *apps* can still trade the panel: the displaced app respawns its sink, so one app per board is BACKLOG M5-009 (#146).
 - **NFL's fallback** is the single-game runner, `python -m omni.app.football`.
 - **Retention:** the expiry sweep runs in the shared app at start, hourly and at exit (#135). Run the board from the main checkout so the sweep covers its `build/`.
 
@@ -41,6 +42,8 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
     - **Captions** lead with the team's code. A play held a whole turn shows its players' stat lines in its second half. Turnovers and steals caption as filler.
     - **Stat lines** use a half space between a number and its label, and show the plus-minus wherever it fits.
     - **Pregame standings** cut one-word divisions with a period (`Atl.`, `Cen.`, `Pac.`; #141).
+  - **Records** count each final as the board has shown it, through the delay: a season read leaves out the games the board holds, and a corrected winner moves the records once, when it's released (#149).
+  - **Timeouts:** a timeout is taken as a long TV break only when its quarter's order is known. A quarter first read past its full clock, read in a catch-up, or with a count down by two, isn't; nor is Q4 near its 3:00 cap until two of its timeouts were seen (#147).
   - **Feed:** the provider gives records and ranks (#122). The feed deriver turns reads into baskets, free throws, fouls, technicals, timeouts by length and challenges (#127).
   - **Shared board:** NBA's breaks for the director and NBA's odds (#128): Bovada's pregame line and Polymarket's meter.
   - **Captions:** no `i/N` queue count (#130). A long player name scrolls (#126).
@@ -70,7 +73,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 - **Family boards: decided 2026-11-28** (review round 9, ratified).
   - A central AWS collector holds the keys and releases each board's state after that board's delay. Boards keep the director, rotation and rendering.
   - The lanes are NFL and NBA first, within a $20 a month AWS envelope.
-  - The design is `docs/design/family-service-2026-11.md`. Setup is QR-first with no button, assigned at handoff, with authorized browsers (passkeys), settled 2026-11-29.
+  - The design is `docs/design/family-service-2026-11.md`. Setup is QR-first, assigned at handoff, with authorized browsers (2026-11-29). Then the owner pivoted the same day: a hard RESET button, no paper setup card, and a passkey only for the Danger Zone (Wi-Fi and networking, hardware admin, identity). The button's behavior and the paper-free Wi-Fi handoff are with review round 9's second follow-up.
 - **On the device:**
   - `MatrixDisplaySink`/`MatrixCanvas` set pixels one at a time from Python; render into `PillowCanvas` and push one `SetImage`.
   - The app doesn't run on the Pi yet. Prototype parts were ordered on 2026-11-28: a Zero 2 W and two Triple Bonnets (`HARDWARE.md`).
@@ -78,6 +81,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 - **Board:**
   - one health for the whole board (its healthiest league's), so dimming isn't per league yet;
   - leverage models in shadow, to replace the proxies;
+  - one app per board (BACKLOG M5-009): the newest app takes the board, and the one it replaces exits;
   - the stateless decide-every-tick board, which the user parked on 2026-11-25.
 - **NFL:**
   - a pregame card;
@@ -91,7 +95,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
   - Bovada's NBA coupon sometimes answers `{}`.
   - After a restart, records and standings wait for the day's season read, 13 pages, which takes about 2–3 minutes at night.
   - A team's foul count is approximate: the players' lines can't tell an offensive foul or a technical from another foul.
-  - **Which player a line names:** players with a 0 plus-minus and no stats are often picked for the player-line panel. The user deferred a better selector to the flagship (2026-11-28), so it's for review round 9.
+  - **Which player a line names:** players with a 0 plus-minus and no stats are often picked for the player-line panel. Review round 9 designed a selector (a contribution score first, then the plus-minus), in Next.
 - **MLB's stat lines** (`5.2IP 7K`, `2-4 2HR 3RBI`) don't use NBA's half spaces yet. That's the user's call. NFL has no player stat lines.
 - **Cloud:** `ConsistentRead` on board tokens before a private fleet, and CI deploys.
 - **From the upstream review** (2026-11-25, worth porting, none urgent):
@@ -104,24 +108,19 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 
 ## Next (review round 9's sequence, 2026-11-28)
 
-1. **Safety and policy identity:**
-   - the receiver must never show an expired frame;
-   - held finals across a wake, in NFL and NBA;
-   - NBA standings released with the viewer delay;
-   - policy `/3` for the 60–90% floor;
-   - the scorecard's scope section.
-2. **The app on the Pi:**
+Its first step, safety and policy identity, is done (#147–#149).
+
+1. **The app on the Pi:**
    - target a Zero 2 W with the Adafruit Triple LED Matrix Bonnet, once the ordered parts arrive;
    - push one `SetImage` a frame;
    - run as a `systemd` service;
    - add a panel-type option;
    - measure p50/p95/p99 frame and data costs.
-3. **The family service and device basics** (BACKLOG M5-007 and M5-001 to M5-004, M5-008), in the design reference's phases.
-4. **The enclosure** (M5-005), once the panels arrive to measure. A quad of Waveshare P4 64x32 panels is 512×256 mm, so it prints in sections.
-5. **NBA and NFL presentation:**
+2. **The family service and device basics** (BACKLOG M5-007 and M5-001 to M5-004, M5-008), in the design reference's phases.
+3. **The enclosure** (M5-005), once the panels arrive to measure. A quad of Waveshare P4 64x32 panels is 512×256 mm, so it prints in sections.
+4. **NBA and NFL presentation:**
    - the player-line selector (contribution first, then plus-minus);
    - cue the foul count as an estimate;
-   - the timeout-inference fixes;
    - an NFL pregame card from an authorized record source.
 
 ## Milestones
@@ -137,6 +136,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 | 2026-11-19 | NBA: timeouts research, cards v6, the provider; NFL strip yardage | #120–#123 |
 | 2026-11-25 | NFL Sunday dogfood fixes; NBA events and NBA on the shared board; clash, logos, no `i/N`, render caching, meter floor, MLB statuses, NFLMeta redaction | #124–#135 |
 | 2026-11-28 | Forward-only marquees; one sink at a time; Pacers and Grizzlies tiles; the NBA batch (fouls and timeouts in the lanes, the period in words, observed runs, captions with stat lines); division labels | #136–#141 |
+| 2026-11-29 | Design records; the ratified family-service policy and design; one app per board (backlog); round 9's safety batch: policy /3, NBA timeout inference, the frame path's rechecks, NBA records from released finals, finals across a gap | #142–#150 |
 
 ## Environment
 

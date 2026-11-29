@@ -667,6 +667,24 @@ def test_the_policy_reads_a_timeout_s_break_once_its_read_clears_the_delay_and_a
     assert facts is None or facts.breaks == ()
 
 
+def test_a_catch_up_leaves_its_quarter_s_order_unknown_so_the_next_timeout_is_a_team_timeout() -> None:
+    board = _Board()
+    board.current_for = 5 * S
+    _under_way(board)
+    board.refresh(10 * S)  # stale: what comes next is a catch-up
+    board.current_for = timedelta(minutes=10)
+    board.slate(_state(clock=5700, timeouts=(7, 6)))  # LAL's timeout, read in the catch-up: the gap may hide others
+    board.run(2)
+    board.slate(_state(clock=5600, timeouts=(7, 6)))  # play on
+    board.run(2)
+    board.slate(_state(clock=5600, timeouts=(6, 6)))  # UTA's timeout: by the counts, the quarter's second
+    board.refresh(31 * S)
+    facts = board.refresh(S).policy.facts(_game().id)
+    assert facts is not None
+    (timeout,) = facts.breaks
+    assert timeout.kind is BreakKind.NBA_TEAM_TIMEOUT  # not the TV timeout's 165 s: the quarter's order is unknown
+
+
 def test_the_pregame_card_carries_the_favorite_s_line_when_the_sportsbook_has_one() -> None:
     board = _Board()
     board.feeds.odds = FavoriteLine(favorite=H, moneyline=-260, spread=-6.5)
