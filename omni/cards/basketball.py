@@ -244,9 +244,9 @@ GAME_LAYOUT = LayoutSupport(
         "stack_64x64: a ruling's words split across the turn's halves",
         "stack_64x64: a play's second half shows one player's stats under the headline, without the name; two "
         "players take both lines, each one's name and the one stat that tells its part, the headline left out",
-        "stack_64x64: a run is one line (MIN 7-0 OBS, OBS RUN cut short) and takes the bottom panel from the line"
-        " score and the stat panels, though never a caption",
-        "stack_64x64: the counts stack the timeouts left over the fouls, without the ×, the fouls in 4x6 under the score",
+        "stack_64x64: a run takes the bottom panel from the line score and the stat panels, though never a caption",
+        "stack_64x64: the counts stack the timeouts left over the fouls, without the ×, the fouls in 4x6 under the score"
+        " with two blank columns before their label; from 100 the timeouts left in 4x6 sit against theirs",
         "single_64x32: no bottom panel, so no line score, captions, rulings, stat panels or run",
         "single_64x32: a timeout shows T/O over the team's code in place of the clock and the period",
         "single_64x32: the period is a size down, its number in 5x7 and its suffix in 4x6",

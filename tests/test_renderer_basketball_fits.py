@@ -193,12 +193,13 @@ def test_no_lane_element_touches_the_score(profile: PanelProfile, three: bool, f
     assert {name: ink.clear_of(score) for name, ink in elements.items()} == _CLEAR[(profile, three, fouls)]
 
 
-def test_the_quads_counts_are_6x10_at_any_score_and_their_signs_a_size_down() -> None:
+def test_the_quads_counts_are_6x10_at_any_score_their_times_sign_a_size_down_and_their_plus_the_boards_own() -> None:
     for three in (False, True):
         counts = [op for op in _draw(QUAD, three, up=4.0) if op.op == "text" and not op.text.isdigit()]
         assert {op.text: op.font for op in counts if op.font != "9x18B"} == {"FLS": "6x10", "TOL": "6x10", "×": "5x7"}
-        ten = [op for op in _draw(QUAD, three, up=4.0, fouls=10) if op.op == "text" and op.text == "+"]
-        assert [op.font for op in ten] == ["4x6"]
+        ten = _draw(QUAD, three, up=4.0, fouls=10)
+        assert not [op for op in ten if op.op == "text" and op.text == "+"]
+        assert len([op for op in ten if op.op == "set_pixel"]) == 5  # an even cross, three by three
 
 
 def test_the_boxed_fouls_sit_a_blank_row_under_the_stacks_score_and_against_the_singles_past_nine() -> None:

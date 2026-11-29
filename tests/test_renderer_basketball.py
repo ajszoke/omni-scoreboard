@@ -175,12 +175,14 @@ def _texts(
 
 
 def _joined(ops: list[DrawOp]) -> list[tuple[str, DrawOp]]:
-    """Text ops, each run drawn edge to edge after the last in its color joined to it, with the line's first op."""
+    """Text ops, each run drawn edge to edge after the last in its color joined to it, with the line's first op; a
+    run a column further on (the stack's fouls after their count) joined with a space."""
     lines: list[tuple[str, DrawOp, int]] = []  # the text so far, its first op, and where the next run would start
     for op in ops:
-        if lines and lines[-1][2] == op.x and lines[-1][1].color == op.color and abs(lines[-1][1].y - op.y) <= 2:
-            text, first, _ = lines[-1]
-            lines[-1] = (text + op.text, first, op.x + text_width(op.text, op.font))
+        joins = lines and lines[-1][1].color == op.color and abs(lines[-1][1].y - op.y) <= 2
+        if joins and op.x - lines[-1][2] in (0, 1):
+            text, first, end = lines[-1]
+            lines[-1] = (text + " " * (op.x - end) + op.text, first, op.x + text_width(op.text, op.font))
         else:
             lines.append((op.text, op, op.x + text_width(op.text, op.font)))
     return [(text, first) for text, first, _ in lines]
@@ -209,8 +211,11 @@ def _final(**changes: Any) -> BasketballGameCardPayload:
     return live(*_FINAL, 4, None, **{"home_win": None, "records": _RECORDS, "phase": BasketballPhase.FINAL, **changes})
 
 
-_COUNTS = {QUAD: {"2×FLS", "3×FLS", "4×TOL", "5×TOL"}, STACK: {"2FLS", "3FLS", "4TOL", "5TOL"}}
-_COUNTS[SINGLE] = _COUNTS[STACK]
+_COUNTS = {
+    QUAD: {"2×FLS", "3×FLS", "4×TOL", "5×TOL"},
+    STACK: {"2 FLS", "3 FLS", "4TOL", "5TOL"},  # the fouls a column further from their label, as the 5x7 TOL is
+    SINGLE: {"2FLS", "3FLS", "4TOL", "5TOL"},
+}
 
 
 @pytest.mark.parametrize("profile", PROFILES)
@@ -246,7 +251,7 @@ def test_halftime_and_a_final_name_the_teams_all_turn(profile: PanelProfile) -> 
         assert {"POR", "MIN"} <= set(_texts(payload, profile, up=7.0))
 
 
-_DASHES = {QUAD: ("-×TOL", "-×FLS"), STACK: ("-TOL", "-FLS"), SINGLE: ("-TOL", "-FLS")}
+_DASHES = {QUAD: ("-×TOL", "-×FLS"), STACK: ("-TOL", "- FLS"), SINGLE: ("-TOL", "-FLS")}
 
 
 @pytest.mark.parametrize("profile", PROFILES)
@@ -256,12 +261,29 @@ def test_a_count_not_known_reads_a_dash(profile: PanelProfile) -> None:
     assert all(text in texts for text in _DASHES[profile])  # the away side's timeouts and fouls alike
 
 
+_NINES = {QUAD: ("9×FLS", "6x10", 10), STACK: ("9 FLS", "4x6", 9), SINGLE: ("9FLS", "4x6", 8)}  # 9, its face, the label
+
+
 @pytest.mark.parametrize("profile", PROFILES)
-def test_a_count_past_nine_reads_9_plus(profile: PanelProfile) -> None:
+def test_a_count_past_nine_reads_9_plus_the_plus_an_even_cross_raised_to_the_9s_top(profile: PanelProfile) -> None:
+    nine, font, label_at = _NINES[profile]
     for fouls in (10, 14):
-        texts = _texts(_live(fouls=BySide(fouls, 9)), profile, up=4.0)
-        assert texts.count("9+FLS") == 1 and str(fouls) not in "".join(texts)  # the plus in place of the ×
-        assert any(text.startswith("9") and text.endswith("FLS") and "+" not in text for text in texts)  # 9 is 9
+        canvas = _ops(_live(fouls=BySide(fouls, 9)), profile, up=4.0)
+        texts = _joined(canvas.texts())
+        assert str(fouls) not in "".join(text for text, _ in texts) and nine in [text for text, _ in texts]
+        count = next(op for text, op in texts if text == "9")  # the away side's ten or more
+        label = next(op for text, op in texts if text == "FLS" and op.y == count.y)
+        assert label.x - count.x == label_at  # the 9, the plus, and the fouls' own gap on the stack
+        plus = {(op.x - count.x, op.y - count.y) for op in canvas.ops if op.op == "set_pixel" and op.y < _ROW[profile]}
+        top = _ink_top(font, "9")
+        width = text_width("9", font)
+        assert plus == {
+            (width + 1, top),
+            (width, top + 1),
+            (width + 1, top + 1),
+            (width + 2, top + 1),
+            (width + 1, top + 2),
+        }
 
 
 _LANE_X = {QUAD: 23, STACK: 24, SINGLE: 5}
@@ -466,23 +488,37 @@ def _module(payload: BasketballGameCardPayload, style: PeriodStyle = PeriodStyle
     return {text: op for text, op in _joined(_ops(payload, QUAD, style=style).texts()) if op.x >= 84 and op.y < 40}
 
 
-def test_a_run_on_the_quad_raises_the_clock_and_the_period_over_its_score_and_obs_run() -> None:
+def test_a_run_on_the_quad_raises_the_clock_and_the_period_over_its_score_and_how_long_it_has_run() -> None:
     run = ScoringRun(team=HomeAway.HOME, scored=7, allowed=0, span_seconds=88)
     drawn = {text: (op.y, op.color) for text, op in _module(_live(run=run)).items()}
-    assert drawn == {"6:07": (1, GOLD), "3rd": (13, GOLD), "MIN 7-0": (26, WHITE), "OBS RUN": (33, SECONDARY)}
-    assert {text: op.y for text, op in _module(_live()).items()} == {"6:07": 8, "3rd": 20}
+    assert drawn == {"6:07": (4, GOLD), "3rd": (16, GOLD), "MIN 7-0": (26, WHITE), "LAST 1:28": (33, SECONDARY)}
+    assert {text: op.y for text, op in _module(_live()).items()} == {"6:07": 9, "3rd": 21}
     pips = {text: op.y for text, op in _module(_live(run=run), PeriodStyle.PIPS).items()}
-    assert pips == {"6:07": 1, "MIN 7-0": 26, "OBS RUN": 33}
+    assert pips == {"6:07": 1, "MIN 7-0": 26, "LAST 1:28": 33}
+
+
+def test_the_quads_period_is_a_size_down_from_the_clock_centered_under_it_with_its_suffix_as_it_was() -> None:
+    column = _ops(_live(), QUAD).texts()
+    clock, number, suffix = (op for op in column if op.x >= 84 and op.y < 40)
+    assert (clock.font, number.font, suffix.font) == ("8x13B", "6x10", "5x7")
+    clock_ink = (clock.y + _ink_top(clock.font, "6:07"), clock.y + _ink_bottom(clock.font, "6:07"))
+    number_ink = (number.y + _ink_top(number.font, "3"), number.y + _ink_bottom(number.font, "3"))
+    assert number_ink[0] - clock_ink[1] - 1 == 2  # two blank rows between them
+    assert abs(clock_ink[0] - (39 - number_ink[1])) <= 1  # the two centered above the divider
+    assert suffix.y + _ink_top(suffix.font, "rd") == number_ink[0]  # the suffix's top on the number's
+    overtime = live(*_Q3, 5, 1360, home_win=None)
+    assert [op.font for op in _ops(overtime, QUAD).texts() if op.text == "OT" and op.y < 40] == ["6x10"]
 
 
 def test_on_the_quad_two_blank_rows_part_a_runs_lines_from_the_period_above_and_the_divider_below() -> None:
-    run = ScoringRun(team=HomeAway.HOME, scored=10, allowed=0, span_seconds=88)  # the widest a run reads, MIN 10-0
+    run = ScoringRun(team=HomeAway.HOME, scored=10, allowed=0, span_seconds=599)  # the widest a run reads
     column = _module(_live(run=run))
-    number, score, words = column["3rd"], column["MIN 10-0"], column["OBS RUN"]
+    number, score, words = column["3rd"], column["MIN 10-0"], column["LAST 9:59"]
     period_bottom = number.y + _ink_bottom(number.font, "3")
     assert score.y + _ink_top(score.font, "MIN 10-0") - period_bottom - 1 == 2
-    assert 40 - (words.y + _ink_bottom(words.font, "OBS RUN")) - 1 == 2
-    assert score.x >= 84 and score.x + text_width("MIN 10-0", score.font) <= 128  # it fits the column
+    assert 40 - (words.y + _ink_bottom(words.font, "LAST 9:59")) - 1 == 2
+    for text, op in (("MIN 10-0", score), ("LAST 9:59", words)):
+        assert op.x >= 84 and op.x + text_width(text, op.font) <= 128  # it fits the column
 
 
 # --- a caption's own halves -----------------------------------------------------------------------------------
@@ -669,10 +705,10 @@ def test_the_stacks_player_lines_show_one_team_a_half_and_nothing_for_a_team_wit
     assert _bottom(_live(bottom=panel), up=7.0) == []
 
 
-def test_a_run_takes_the_stacks_panel_from_the_line_score_on_one_line_but_never_from_a_caption() -> None:
+def test_a_run_takes_the_stacks_panel_from_the_line_score_but_never_from_a_caption() -> None:
     run = ScoringRun(team=HomeAway.HOME, scored=9, allowed=0, span_seconds=95)
     drawn = [(op.text, op.y, op.color) for op in _ops(_live(run=run), STACK).texts() if op.y > 50]
-    assert drawn == [("MIN 9-0", 55, WHITE), ("OBS", 55, SECONDARY)]  # one line, centered between the panel's two
+    assert drawn == [("MIN 9-0", 52, WHITE), ("LAST 1:35", 58, SECONDARY)]
     timeout = CaptionPanel(caption=TimeoutTaken(side=HomeAway.AWAY, left=3))
     assert _bottom(_live(run=run, bottom=timeout)) == ["POR: TIMEOUT", "3 LEFT"]
 
