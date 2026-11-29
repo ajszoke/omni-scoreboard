@@ -16,9 +16,12 @@ non-interactively from WSL.
 
 **On the Pi:** `tools/board_frame_sink.py` is the display process. It runs as root under the Pi's system Python
 (3.9, which has the `rgbmatrix` bindings).
-- It loads the wire protocol from `omni/app/receiver.py` beside it.
+- It loads the wire protocol from `omni/app/receiver.py` beside it, and its lock from `omni/app/sink_lock.py`.
 - The Pi's `~/omni` holds a copy of the sink and of the repo's `omni/` package.
-- It acknowledges each frame it shows, and it blanks the panel if the app goes quiet for 8 s or the stream ends.
+- It acknowledges each frame it shows, and it blanks the panel if the app goes quiet for 8 s, the stream ends, or
+  it gets SIGTERM.
+- It is the panel's only display process. A starting sink takes `/run/lock/omni-board-sink.lock` and stops the
+  sink that held it (SIGTERM, then SIGKILL after about 3 s), logging `replaced pid N` on stderr.
 
 The pre-revival code (`~/omni-scoreboard`, `run.sh`, a `screen` session) no longer runs.
 
@@ -28,7 +31,7 @@ pgrep -af "^/opt/omni-scoreboard/.venv/bin/python -m omni.app --profile"   # the
 ssh omni-board 'pgrep -af board_frame_sink.py | grep -v pgrep || echo "(no sink)"'
 ```
 
-**Re-sync the Pi's copy after changing the receiver or the sink:**
+**Re-sync the Pi's copy after changing the sink or a module it loads (`receiver.py`, `sink_lock.py`):**
 ```bash
 rsync -a --delete omni/ omni-board:omni/omni/ && scp tools/board_frame_sink.py omni-board:omni/
 ```
