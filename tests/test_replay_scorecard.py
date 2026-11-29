@@ -349,5 +349,8 @@ def test_the_scorecard_reads_as_markdown_with_none_for_what_didn_t_happen() -> N
     keeper = ScoreKeeper()
     keeper.observe(0.0, decisions=(), drawn=None, frame="idle", view=_view())
     page = keeper.card(_run()).markdown(title="Nothing on")
-    assert page.startswith("# Nothing on\n\nConfirmed base airtime: 0.0 s.")
+    assert page.startswith(
+        "# Nothing on\n\nConfirmed base airtime: 0.0 s.\n\n## Test scope\n\n- **What it exercises:**"
+    )
+    assert "- **What it doesn't:** physical panel swap timing, live provider behavior" in page and "and the Pi." in page
     assert "- Promotions made: none." in page and "Spoilers: 0." in page

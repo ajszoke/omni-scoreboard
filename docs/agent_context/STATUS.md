@@ -55,7 +55,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 - **Meters** are lifted to WCAG 4.5:1 against black (#133). Charlotte shows a teal hornet on purple, with a teal meter.
 - **Marquees** only scroll forward: they hold at the head, travel, hold at the tail, then jump back (#137).
 - **Tiles:** the Pacers' P on navy and white tiles, and the Grizzlies a pixel lower (#139).
-- **Render cost** (#131): each string's raster and each matchup's treatment is cached, and the canvas pastes in C. A quad frame on the Pi 3A+ fell from 104 ms to 11.7 ms, so a Pi Zero 2 W fits every profile.
+- **Render cost** (#131): each string's raster and each matchup's treatment is cached, and the canvas pastes in C. A quad frame on the Pi 3A+ fell from 104 ms to 11.7 ms. A Pi Zero 2 W is projected from that to fit every profile (about 16 ms a quad frame, scaled by clock), until a native canary measures it.
 
 ### Data rights and retention
 

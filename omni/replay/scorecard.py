@@ -28,6 +28,9 @@ own game's turn is part of the turn.
 **Requests and rows** are each account's spend, as the quota ledger counted it. **Leverage** is what each base turn's
 ``G`` rested on; **unknowns** are base turns on unknown leverage and games whose records were never known.
 **Spoilers** are cards drawn with a score or a final before their release: zero, always.
+
+**Its test scope** opens the page, so no figure is read as more than it is: a fixture replay through the board's
+decisions, and not the physical panel, live providers or the Pi.
 """
 
 from __future__ import annotations
@@ -386,9 +389,22 @@ def _frozen(counts: Mapping[Any, Any]) -> Mapping[Any, Any]:
     return MappingProxyType(dict(sorted(counts.items())))
 
 
+# What a scorecard's figures rest on, and what they don't.
+_TEST_SCOPE = (
+    "## Test scope",
+    "",
+    "- **What it exercises:** a fixture replay through the board's decisions. Recorded feeds run through the leagues'"
+    " pipelines and delays, the policy director's turns, promotions and leases, and a recording display's commits,"
+    " on the replay's own clock.",
+    "- **What it doesn't:** physical panel swap timing, live provider behavior (latency, outages and rate limits as"
+    " they really come), and the Pi.",
+    "",
+)
+
+
 def _markdown(card: Scorecard, title: str) -> str:
     base = card.base or 1.0
-    lines = [f"# {title}", "", f"Confirmed base airtime: {card.base:.1f} s.", ""]
+    lines = [f"# {title}", "", f"Confirmed base airtime: {card.base:.1f} s.", "", *_TEST_SCOPE]
     lines += ["## Leagues", "", "| League | Target | Actual |", "|---|---:|---:|"]
     lines += [
         f"| {each.league.value} | {each.target:.1f} s ({each.target / base:.2%}) | {each.actual:.1f} s"

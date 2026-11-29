@@ -15,7 +15,7 @@ moment a card asks about.
   `RunPolicy.window` of game clock from the baseline counts.
 - **It's on** once it has `RunPolicy.min_points` from at least `RunPolicy.min_deltas` deltas. It's off once its newest
   delta is `RunPolicy.hold` old on the released clock, at once when it ends, and while the game is late and close
-  (`RunPolicy.late_and_close`), where the close-game alert has more use.
+  (`RunPolicy.late_and_close`), by design: that stretch is meant for the close-game alert, which isn't built yet.
 - **It ends** (`RunReset`) on either score falling, the other side scoring, both sides scoring between two samples (in
   an order the feed can't tell), a new period or a break, a sample that isn't coherent, a clock that rose, a change
   seen across more than `RunPolicy.gap` between samples, samples further apart than the earlier counts as current
@@ -90,7 +90,8 @@ class RunPolicy:
             raise ValueError("a run's spans are positive, and its late margin isn't negative")
 
     def late_and_close(self, state: BasketballGameState) -> bool:
-        """Whether a game in play is late and close: where the close-game alert has more use than a run."""
+        """Whether a game in play is late and close, where a run is hidden by design: the stretch is meant for the
+        close-game alert, which isn't built yet."""
         clock = state.clock
         return (
             state.phase is BasketballPhase.LIVE

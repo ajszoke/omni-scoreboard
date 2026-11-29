@@ -73,7 +73,7 @@ on-device or downloaded automatically. Each needs a model registry entry.
 |---|---|---|---|
 | MLB | an original WP table from Retrosheet transitions: fit 2023–24, hold out 2025; rule modes for the automatic runner and postseason extras | a WP/LI lookup table, about 0.45 MiB | `PROXY` |
 | NFL | the pinned nflfastR non-spread WP (MIT) | a fitted `\|ΔWP\|` estimator on nflverse history (CC BY 4.0; **no FTN columns**, which are share-alike). **Never trained on NFLMeta** (its terms bar it) | `PROXY`; no action interrupts from it |
-| NBA | an original WP table fitted on the BALLDONTLIE sampled-state archive (its terms allow it) | a 24 s game-clock horizon, no possession (Free has none) | `PROXY`. No displayed WP; close-game snapshots only (§6) |
+| NBA | an original WP table fitted on the BALLDONTLIE sampled-state archive (its terms allow it) | a 24 s game-clock horizon, no possession (Free has none) | `PROXY`. No displayed WP; close-game snapshots only (§6; designed, not built) |
 | NHL | later: a goal and manpower model | a 30 s horizon | n/a |
 
 **Attribution:**
@@ -394,7 +394,7 @@ recovery survives an outage, and a short or failed one stays owed.
 | Pregame | 8 s, from 90 min before the start. Due every 300/120/60/30 s across the ramps at 90–30/30–10/10–2/2–0 min. With live games, at most one per four base turns, in a break or open rotation |
 | Initial final | one 8 s turn, in confirmed end order. An unseen decisive predecessor goes first. While a favorite acts, unrelated finals wait for a break unless promoted |
 | Final repeats | at most two 8 s repeats, at ≥5 and ≥15 min after its first physical start, each only if its whole turn ends by 30 min after confirmation; one path with or without a live base |
-| NBA Free highlights | a close-game snapshot (≤3 pts in the last 2 min), a new tie or lead change there, or a confirmed OT. Breaks and open rotation only, at most one per 90 s and two a game, and within the cooldown |
+| NBA Free highlights | **Designed, not built:** NBA's policy view offers nothing yet. A close-game snapshot (≤3 pts in the last 2 min), a new tie or lead change there, or a confirmed OT. Breaks and open rotation only, at most one per 90 s and two a game, and within the cooldown |
 | Reminders | an MLB no-hit or perfect bid after six completed innings: when new, then every 60 open seconds, three at most. An NFL late one-score red-zone drive: one. Never into favorite action |
 | Delay or suspension | a fresh explicit status opens rotation; a favorite's at most once per 120 open seconds |
 | No live base | pregame, results and statuses at neutral weight; else the clock and the next favorite start. A confirmed empty slate is offday, not offline |
