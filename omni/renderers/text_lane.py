@@ -24,7 +24,9 @@ the cycle runs off the render clock itself.
 
 The clock also keeps when its presentation went up, the moment its first frame was taken, so a card that changes
 what it shows as it stays up (a live basketball card's two 6 s halves) can ask a frame how long that has been
-(`LaneFrame.up_for`), on the same terms as its lines.
+(`LaneFrame.up_for`), on the same terms as its lines. It keeps when each part of the presentation went up as well,
+for a part that changes on its own clock (a caption that goes up partway into its card's time and has halves of
+its own): how far into the presentation it went up, and has stayed up in every frame since (`LaneFrame.went_up`).
 
 Every marquee moves the same way, whatever its length, and only ever forward. It holds at the head,
 speeds up along one fixed ramp to a cruising speed, cruises, slows along the same ramp mirrored, and
@@ -228,12 +230,13 @@ class LaneClock:
     def __init__(self) -> None:
         self._presentation: Hashable | None = None
         self._lines: dict[_LaneKey, _Line] = {}
+        self._parts: dict[Hashable, MonotonicTime] = {}  # when each part the last frame asked after went up
         self._since: MonotonicTime | None = None  # when the presentation's first frame was taken
 
     def frame(self, presentation: Hashable, at: MonotonicTime) -> LaneFrame:
         """The view a frame of ``presentation``, drawn at ``at``, reads its lines' starts through."""
-        lines = self._lines if presentation == self._presentation else {}
-        return LaneFrame(self, presentation, at, lines)
+        same = presentation == self._presentation
+        return LaneFrame(self, presentation, at, self._lines if same else {}, self._parts if same else {})
 
     def _up_since(self, presentation: Hashable, at: MonotonicTime) -> MonotonicTime:
         """When ``presentation`` went up: the moment it was first taken, or ``at`` for one not yet taken."""
@@ -241,8 +244,14 @@ class LaneClock:
             return self._since
         return at
 
-    def _commit(self, presentation: Hashable, lines: dict[_LaneKey, _Line], since: MonotonicTime) -> None:
-        self._presentation, self._lines, self._since = presentation, lines, since
+    def _commit(
+        self,
+        presentation: Hashable,
+        lines: dict[_LaneKey, _Line],
+        since: MonotonicTime,
+        parts: dict[Hashable, MonotonicTime],
+    ) -> None:
+        self._presentation, self._lines, self._since, self._parts = presentation, lines, since, parts
 
 
 class LaneFrame:
@@ -252,11 +261,20 @@ class LaneFrame:
     display took the frame.
     """
 
-    def __init__(self, clock: LaneClock, presentation: Hashable, at: MonotonicTime, lines: dict[_LaneKey, _Line]):
+    def __init__(
+        self,
+        clock: LaneClock,
+        presentation: Hashable,
+        at: MonotonicTime,
+        lines: dict[_LaneKey, _Line],
+        parts: dict[Hashable, MonotonicTime],
+    ):
         self._clock = clock
         self._presentation = presentation
         self._at = at
         self._lines = dict(lines)  # this frame's own: the clock keeps its lines until the commit
+        self._before = parts  # the parts the last frame taken asked after
+        self._parts: dict[Hashable, MonotonicTime] = {}  # the ones this frame asks after, kept at its commit
         self._since = clock._up_since(presentation, at)
 
     def elapsed(self, lane: TextLane, text: str, *, overflows: bool) -> float | None:
@@ -275,9 +293,17 @@ class LaneFrame:
         took that one."""
         return self._at.since(self._since).total_seconds()
 
+    def went_up(self, part: Hashable) -> float:
+        """Seconds into the presentation that ``part`` of it went up: in the earliest frame of the run of frames
+        taken that each asked after it, up to this one; this frame's moment for a part the last frame taken didn't
+        ask after. A part is the same part wherever it's equal."""
+        since = self._parts.get(part, self._before.get(part, self._at))
+        self._parts[part] = since
+        return since.since(self._since).total_seconds()
+
     def commit(self) -> None:
         """The display took this frame: the starts it chose stand."""
-        self._clock._commit(self._presentation, self._lines, self._since)
+        self._clock._commit(self._presentation, self._lines, self._since, self._parts)
 
 
 @dataclass(frozen=True, slots=True)

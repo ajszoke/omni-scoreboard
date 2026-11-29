@@ -1,9 +1,11 @@
 """NBA cards for the basketball tests: the locked design's specimens restated as typed cards, and their builders.
 
 Every value is synthetic; the specimens whose states were transcribed from a recorded slate are restated here as
-plain fixtures. Each specimen names the moments it's drawn at, in seconds since its card went up: one moment for
-a card that holds all turn, two for a live turn's halves (the first 6 s, then the second). A play queue's later
-captions name the earlier ones that went up before them on the same turn.
+plain fixtures, each team's fouls this period added to agree with its bonus. Each specimen names the moments it's
+drawn at, in seconds since its card went up: one moment for a card that holds all turn, two for a live turn's halves
+(1 s into the first, the lanes naming the teams; 10 s, into the second and the lanes' counts). A play queue's later
+captions name the earlier ones that went up before them on the same turn. A specimen is drawn with the period in
+words unless it names the pips.
 """
 
 from __future__ import annotations
@@ -57,8 +59,10 @@ from omni.events.basketball import (
     ShotValue,
     TechnicalFoul,
     TimeoutTaken,
+    Turnover,
 )
 from omni.providers.nba_teams import NbaTeamRegistry
+from omni.renderers.period_style import PeriodStyle
 
 SOURCE = SourceRef("balldontlie")
 ZONE = ZoneInfo("America/Denver")
@@ -182,8 +186,10 @@ def live(
     timeout: HomeAway | None = None,
     phase: BasketballPhase = LIVE,
     break_ends_at: datetime | None = None,
+    fouls: tuple[int | None, int | None] = (None, None),
 ) -> BasketballGameCardPayload:
-    """A game card's payload from the study's terms: the market's reading for the home side, the clock in tenths."""
+    """A game card's payload from the study's terms: the market's reading for the home side, the clock in tenths, and
+    each team's fouls this period (None when unknown)."""
     state = BasketballGameState(
         phase=phase,
         period=period,
@@ -200,11 +206,12 @@ def live(
         bottom=bottom,
         run=run,
         break_ends_at=break_ends_at,
+        fouls=BySide(*fouls),
     )
 
 
-def caption(event: BasketballCaption) -> CaptionPanel:
-    return CaptionPanel(caption=event)
+def caption(event: BasketballCaption, *players: PlayerLine) -> CaptionPanel:
+    return CaptionPanel(caption=event, players=players)
 
 
 # --- the specimens ------------------------------------------------------------------------------------------
@@ -281,16 +288,17 @@ class Specimen:
 
     ``moments`` are seconds since the card went up, one per frame: a lone frame is named ``key``, a pair
     ``key-a`` then ``key-b``. ``earlier`` are cards that went up before this one on the same turn, each with
-    the second it went up; this card went up at ``up_at``.
+    the second it went up; this card went up at ``up_at``. ``period_style`` is the board's.
     """
 
     key: str
     card: ScoreboardCard[Any]
     now: datetime
     profiles: frozenset[PanelProfile] = frozenset(ALL_PROFILES)
-    moments: tuple[float, ...] = (1.0, 7.0)
+    moments: tuple[float, ...] = (1.0, 10.0)
     earlier: tuple[tuple[ScoreboardCard[Any], float], ...] = ()
     up_at: float = 0.0
+    period_style: PeriodStyle = PeriodStyle.ORDINAL
 
     def frames(self) -> tuple[tuple[str, float], ...]:
         """Each frame's name and moment."""
@@ -301,6 +309,34 @@ class Specimen:
 
 _NO_SINGLE = frozenset({QUAD, STACK})
 _ONE = (1.0,)
+_COUNTS = (4.0,)  # the lanes' first turn to their counts
+
+# A play held a whole turn turns to its players' lines for its second half, each as the read that told the play had
+# it: a basket's scorer over its assister, or the headline over the one player's line.
+_EDWARDS = _P("A.Edwards", 12, 9, 16, 4, 9, 6, 6, 0, 4, 3, 1, 0, 2, 1)
+_REID = _P("N.Reid", 5, 4, 8, 2, 4, 1, 2, 1, 3, 6, 0, 1, 1, 1)
+_REID_STEAL = _P("N.Reid", 5, 4, 8, 2, 4, 1, 2, 1, 3, 3, 2, 1, 1, 1)  # his second steal counted
+_CLINGAN = _P("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 1, 4)  # his fourth foul counted
+_CLINGAN_TO = _P("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 3, 3)  # his third turnover counted
+_EDWARDS_AT_THE_LINE = _P("A.Edwards", 15, 8, 15, 4, 9, 6, 7, 0, 4, 3, 1, 0, 2, 1)  # his first free throw in
+_EDWARDS_AND_ONE = _P("A.Edwards", 15, 9, 16, 4, 9, 7, 7, 0, 4, 3, 1, 0, 2, 1)  # the basket and its free throw
+_STATS_HOME = side(70, 5, True, (26, 33, 11))
+
+
+def _with_players(key: str, event: BasketballCaption, *players: PlayerLine) -> Specimen:
+    """A play held a whole turn, its words in the first half and its players' lines in the second."""
+    payload = live(
+        side(58, 4, False, (26, 25, 7)),
+        _STATS_HOME,
+        3,
+        3610,
+        home_win=86.0,
+        records=(_POR, _MIN),
+        bottom=caption(event, *players),
+        fouls=(5, 3),
+    )
+    return Specimen(key, game_card(payload), _utc("2026-11-17T02:42:30Z"), profiles=_NO_SINGLE)
+
 
 # POR at MIN at Q3 7:18: POR's count drops 5 to 4 with the clock stopped, the quarter's first timeout. Its first
 # turn is the caption; the stat panels take the rest of the break.
@@ -310,7 +346,7 @@ _TO_NOW = _utc("2026-11-17T02:35:30Z")
 
 
 def _timeout(bottom: BottomPanel) -> ScoreboardCard[BasketballGameCardPayload]:
-    payload = live(_TO_AWAY, _TO_HOME, 3, 4380, home_win=83.0, records=_POR_MIN, bottom=bottom, timeout=A)
+    payload = live(_TO_AWAY, _TO_HOME, 3, 4380, home_win=83.0, records=_POR_MIN, bottom=bottom, timeout=A, fouls=(2, 3))
     return game_card(payload)
 
 
@@ -333,7 +369,8 @@ def _queue_card(i: int) -> ScoreboardCard[BasketballGameCardPayload]:
     first = i == 1
     away, home, clock = _QUEUE_READS[0 if first else 1]
     bottom = caption(_QUEUE_PLAYS[i - 1])
-    return game_card(live(away, home, 3, clock, home_win=88.0 if first else 89.0, records=_POR_MIN, bottom=bottom))
+    win = 88.0 if first else 89.0
+    return game_card(live(away, home, 3, clock, home_win=win, records=_POR_MIN, bottom=bottom, fouls=(3, 2)))
 
 
 def _queue(i: int) -> Specimen:
@@ -375,6 +412,102 @@ def _with_best(
     payload: BasketballGameCardPayload, away: Sequence[PlayerLine], home: Sequence[PlayerLine]
 ) -> BasketballGameCardPayload:
     return BasketballGameCardPayload(state=payload.state, records=payload.records, best=BestPlayers.of(away, home))
+
+
+# The lanes' counts: a team whose fouls have the other side in the bonus, two-digit counts against 1xx scores (the
+# widest a count reads), and counts not known (no players' lines).
+_COUNTS_BONUS = live(
+    side(88, 3, False, (24, 22, 25, 17)),
+    side(92, 2, True, (22, 26, 24, 20)),
+    4,
+    3720,
+    home_win=64.0,
+    records=_POR_MIN,
+    fouls=(6, 4),
+)
+_COUNTS_TEN_PLUS = live(
+    side(108, 0, True, (28, 24, 26, 30)),
+    side(111, 1, True, (25, 27, 24, 35)),
+    4,
+    314,
+    home_win=83.0,
+    records=(_DEN_LATE, _LAL_LATE),
+    fouls=(10, 11),
+)
+_COUNTS_UNKNOWN = live(
+    side(40, 6, False, (26, 14)), side(44, 5, False, (26, 18)), 2, 3000, home_win=60.0, records=_POR_MIN
+)
+_LINE_SCORE = live(
+    side(58, 4, False, (26, 25, 7)),
+    side(68, 5, False, (26, 33, 9)),
+    3,
+    3670,
+    home_win=84.0,
+    records=_POR_MIN,
+    fouls=(2, 3),
+)
+_END_Q1 = live(
+    side(20, 6, True, (20,)),
+    side(17, 6, False, (17,)),
+    1,
+    None,
+    home_win=41.0,
+    records=(_ORL, _BOS),
+    phase=BasketballPhase.END_OF_PERIOD,
+    fouls=(3, 5),
+)
+
+# Both scores past 100, DEN at LAL late in a season: the lanes, a caption's two halves, a run, a period's end, the
+# overtime and the final, so every board is seen with 1xx scores. DEN's ten fouls put LAL in the bonus.
+_DEN_3 = side(108, 2, False, (28, 24, 30, 26))
+_LAL_3 = side(112, 1, True, (25, 27, 31, 29))
+_REAVES = _P("A.Reaves", 9, 8, 15, 3, 7, 5, 6, 0, 4, 5, 1, 0, 2, 2)  # 24 PTS 8/15 FG
+_JAMES = _P("L.James", 11, 10, 18, 2, 5, 6, 8, 1, 7, 11, 2, 1, 3, 1)  # 28 PTS 11 AST
+
+
+def _three_digit(bottom: BottomPanel = LineScorePanel(), **changes: Any) -> BasketballGameCardPayload:
+    fields: dict[str, Any] = {"home_win": 71.0, "records": (_DEN_LATE, _LAL_LATE), "bottom": bottom, "fouls": (10, 4)}
+    fields.update(changes)
+    return live(_DEN_3, _LAL_3, 4, 2520, **fields)
+
+
+_THREE_DIGIT_END = live(
+    side(112, 2, False, (28, 24, 30, 30)),
+    side(112, 1, True, (25, 27, 31, 29)),
+    4,
+    None,
+    home_win=50.0,
+    records=(_DEN_LATE, _LAL_LATE),
+    phase=BasketballPhase.END_OF_PERIOD,
+    fouls=(10, 4),
+)
+_THREE_DIGIT_OT = live(
+    side(121, 1, False, (28, 24, 30, 30, 9)),
+    side(119, 0, True, (25, 27, 31, 29, 7)),
+    5,
+    620,
+    home_win=58.0,
+    records=(_DEN_LATE, _LAL_LATE),
+    fouls=(4, 2),
+)
+_THREE_DIGIT_FINAL = live(
+    side(118, None, False, (28, 24, 30, 36)),
+    side(114, None, False, (25, 27, 31, 31)),
+    4,
+    None,
+    home_win=None,
+    records=(WinLossRecord(wins=42, losses=30), WinLossRecord(wins=44, losses=28)),
+    phase=BasketballPhase.FINAL,
+)
+_DEN_FINAL = (
+    _P("J.Murray", 6, 12, 21, 4, 9, 6, 6, 0, 3, 7, 1, 0, 2, 2),
+    _P("N.Jokic", 9, 13, 20, 1, 3, 4, 5, 4, 12, 14, 2, 1, 4, 3),
+)
+_LAL_FINAL = (_JAMES, _REAVES)
+
+
+def _three(key: str, payload: BasketballGameCardPayload, **changes: Any) -> Specimen:
+    return Specimen(key, game_card(payload, away="DEN", home="LAL"), _utc("2026-03-20T04:20:00Z"), **changes)
 
 
 _ORL_BOS_RANKS = BySide[StandingRanks | None](
@@ -427,20 +560,7 @@ SPECIMENS: tuple[Specimen, ...] = (
         _utc("2026-11-16T23:37:00Z"),
         moments=_ONE,
     ),
-    Specimen(
-        "live-line-score",
-        game_card(
-            live(
-                side(58, 4, False, (26, 25, 7)),
-                side(68, 5, False, (26, 33, 9)),
-                3,
-                3670,
-                home_win=84.0,
-                records=_POR_MIN,
-            )
-        ),
-        T,
-    ),
+    Specimen("live-line-score", game_card(_LINE_SCORE), T),
     # The detail scrolls on the stack, so its second half is drawn where the line is back at its head: 31 s in,
     # the second half of the card's third turn.
     Specimen(
@@ -454,6 +574,7 @@ SPECIMENS: tuple[Specimen, ...] = (
                 home_win=79.0,
                 records=_POR_MIN,
                 bottom=caption(FieldGoalMade(side=A, shooter="S.Sharpe", value=ShotValue.THREE, assister="D.Avdija")),
+                fouls=(1, 1),
             )
         ),
         _utc("2026-11-17T02:30:29Z"),
@@ -491,6 +612,7 @@ SPECIMENS: tuple[Specimen, ...] = (
                 bottom=caption(
                     ChallengeWon(side=A, change=PlayerCallChange(change=CallChange.FOUL_TO_BLOCK, player="T.Camara"))
                 ),
+                fouls=(3, 3),
             )
         ),
         _utc("2026-11-17T02:44:30Z"),
@@ -507,6 +629,7 @@ SPECIMENS: tuple[Specimen, ...] = (
                 home_win=61.0,
                 records=_POR_MIN,
                 bottom=caption(CallReversed(change=PlayerCallChange(change=CallChange.FOUL_OFF, player="J.Randle"))),
+                fouls=(2, 2),
             )
         ),
         _utc("2026-11-17T02:05:40Z"),
@@ -527,6 +650,7 @@ SPECIMENS: tuple[Specimen, ...] = (
                 bottom=caption(
                     FreeThrow(side=H, shooter="A.Edwards", place=1, made=True, game_made=6, game_attempted=7)
                 ),
+                fouls=(5, 3),
             )
         ),
         _utc("2026-11-17T02:41:10Z"),
@@ -544,6 +668,7 @@ SPECIMENS: tuple[Specimen, ...] = (
                 bottom=caption(
                     FreeThrow(side=H, shooter="A.Edwards", place=2, made=False, game_made=6, game_attempted=8)
                 ),
+                fouls=(5, 3),
             )
         ),
         _utc("2026-11-17T02:41:31Z"),
@@ -562,9 +687,29 @@ SPECIMENS: tuple[Specimen, ...] = (
                 home_win=86.0,
                 records=_POR_MIN,
                 bottom=caption(TechnicalFoul(side=A, shooter="A.Edwards", made=True, game_made=7, game_attempted=8)),
+                fouls=(5, 3),
             )
         ),
         _utc("2026-11-17T02:42:02Z"),
+    ),
+    _with_players(
+        "live-assisted-stats",
+        FieldGoalMade(side=H, shooter="A.Edwards", value=ShotValue.TWO, assister="N.Reid"),
+        _EDWARDS,
+        _REID,
+    ),
+    _with_players("live-foul-stats", PersonalFoul(side=A, player="D.Clingan", count=4), _CLINGAN),
+    _with_players(
+        "live-free-throw-stats",
+        FreeThrow(side=H, shooter="A.Edwards", place=1, made=True, game_made=6, game_attempted=7),
+        _EDWARDS_AT_THE_LINE,
+    ),
+    _with_players("live-steal-stats", Turnover(side=H, player="D.Clingan", stealer="N.Reid"), _REID_STEAL, _CLINGAN_TO),
+    _with_players("live-turnover-stats", Turnover(side=A, player="D.Clingan"), _CLINGAN_TO),
+    _with_players(
+        "live-and-one-stats",
+        FreeThrows(side=H, shooter="A.Edwards", made=1, attempted=1, game_made=7, game_attempted=7),
+        _EDWARDS_AND_ONE,
     ),
     Specimen(
         "live-run",
@@ -577,6 +722,7 @@ SPECIMENS: tuple[Specimen, ...] = (
                 home_win=58.0,
                 records=_POR_MIN,
                 run=ScoringRun(team=H, scored=7, allowed=0, span_seconds=88),
+                fouls=(2, 3),
             )
         ),
         _utc("2026-11-17T02:01:04Z"),
@@ -585,7 +731,15 @@ SPECIMENS: tuple[Specimen, ...] = (
     Specimen(
         "live-bonus",
         game_card(
-            live(side(49, 5, False, (26, 23)), side(52, 4, True, (26, 26)), 2, 1400, home_win=63.0, records=_POR_MIN)
+            live(
+                side(49, 5, False, (26, 23)),
+                side(52, 4, True, (26, 26)),
+                2,
+                1400,
+                home_win=63.0,
+                records=_POR_MIN,
+                fouls=(5, 3),
+            )
         ),
         _utc("2026-11-17T02:08:09Z"),
     ),
@@ -599,6 +753,7 @@ SPECIMENS: tuple[Specimen, ...] = (
                 482,
                 home_win=56.0,
                 records=_POR_MIN,
+                fouls=(6, 5),
             )
         ),
         _utc("2026-11-17T03:40:00Z"),
@@ -613,6 +768,7 @@ SPECIMENS: tuple[Specimen, ...] = (
                 2520,
                 home_win=48.0,
                 records=(_DEN_LATE, _LAL_LATE),
+                fouls=(5, 2),
             ),
             away="DEN",
             home="LAL",
@@ -629,29 +785,14 @@ SPECIMENS: tuple[Specimen, ...] = (
                 620,
                 home_win=39.0,
                 records=(_DEN_LATE, _LAL_LATE),
+                fouls=(6, 5),
             ),
             away="DEN",
             home="LAL",
         ),
         _utc("2026-03-20T04:12:00Z"),
     ),
-    Specimen(
-        "end-q1",
-        game_card(
-            live(
-                side(20, 6, True, (20,)),
-                side(17, 6, False, (17,)),
-                1,
-                None,
-                home_win=41.0,
-                records=(_ORL, _BOS),
-                phase=BasketballPhase.END_OF_PERIOD,
-            ),
-            away="ORL",
-            home="BOS",
-        ),
-        _utc("2026-11-17T00:36:46Z"),
-    ),
+    Specimen("end-q1", game_card(_END_Q1, away="ORL", home="BOS"), _utc("2026-11-17T00:36:46Z")),
     Specimen(
         "overtime",
         game_card(
@@ -662,6 +803,7 @@ SPECIMENS: tuple[Specimen, ...] = (
                 1360,
                 home_win=71.0,
                 records=_POR_MIN,
+                fouls=(4, 2),
             )
         ),
         _utc("2026-11-17T03:52:00Z"),
@@ -676,6 +818,7 @@ SPECIMENS: tuple[Specimen, ...] = (
                 650,
                 home_win=66.0,
                 records=(_DET, _GSW),
+                fouls=(4, 5),
             ),
             away="DET",
             home="GSW",
@@ -725,5 +868,49 @@ SPECIMENS: tuple[Specimen, ...] = (
         _utc("2026-11-17T04:40:00Z"),
         profiles=frozenset({QUAD, SINGLE}),
         moments=_ONE,
+    ),
+    _three("three-digit-live", _three_digit()),
+    _three(
+        "three-digit-caption",
+        _three_digit(
+            caption(
+                FieldGoalMade(side=H, shooter="A.Reaves", value=ShotValue.THREE, assister="L.James"), _REAVES, _JAMES
+            )
+        ),
+    ),
+    _three(
+        "three-digit-run",
+        _three_digit(run=ScoringRun(team=H, scored=10, allowed=0, span_seconds=161)),
+        profiles=_NO_SINGLE,
+    ),
+    _three("three-digit-end-4th", _THREE_DIGIT_END),
+    _three("three-digit-overtime", _THREE_DIGIT_OT),
+    _three(
+        "three-digit-final",
+        _with_best(_THREE_DIGIT_FINAL, _DEN_FINAL, _LAL_FINAL),
+        profiles=frozenset({STACK}),
+    ),
+    _three(
+        "three-digit-final",
+        _with_best(_THREE_DIGIT_FINAL, _DEN_FINAL, _LAL_FINAL),
+        profiles=frozenset({QUAD, SINGLE}),
+        moments=_ONE,
+    ),
+    Specimen("counts-bonus", game_card(_COUNTS_BONUS), _utc("2026-11-17T03:31:00Z"), moments=_COUNTS),
+    Specimen(
+        "counts-ten-plus",
+        game_card(_COUNTS_TEN_PLUS, away="DEN", home="LAL"),
+        _utc("2026-03-20T04:20:00Z"),
+        moments=_COUNTS,
+    ),
+    Specimen("counts-unknown", game_card(_COUNTS_UNKNOWN), _utc("2026-11-17T02:04:00Z"), moments=_COUNTS),
+    # The period as four quarter pips, the board's other style, with a break's words as they were.
+    Specimen("pips-live", game_card(_LINE_SCORE), T, moments=_ONE, period_style=PeriodStyle.PIPS),
+    Specimen(
+        "pips-end-q1",
+        game_card(_END_Q1, away="ORL", home="BOS"),
+        _utc("2026-11-17T00:36:46Z"),
+        moments=_ONE,
+        period_style=PeriodStyle.PIPS,
     ),
 )

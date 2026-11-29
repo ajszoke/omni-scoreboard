@@ -16,7 +16,7 @@ from omni.events.basketball import (
     TechnicalFoul,
     TimeoutTaken,
 )
-from omni.events.basketball_feed import FeedUpdate, HeldCaption, HeldReason, TimeoutEnd, TimeoutOnset
+from omni.events.basketball_feed import FeedUpdate, FoulCall, HeldCaption, HeldReason, TimeoutEnd, TimeoutOnset
 from tests.basketball_feed_game import A, H, Game, clock, told
 
 LONG, SHORT = TimeoutLength.LONG, TimeoutLength.SHORT
@@ -85,7 +85,41 @@ def test_other_counts_corrected_down_are_no_caption() -> None:
     game.bump(11, pf=3, dreb=2, ast=2, blk=1, stl=1)
     game.lines()
     game.bump(11, pf=-2, dreb=-1, ast=-1, blk=-1, stl=-1)
-    assert game.lines().captions == ()
+    update = game.lines()
+    assert update.captions == () and update.fouls == ()  # nor a foul taken off a team's count
+
+
+def test_each_foul_and_each_call_taken_back_is_counted_for_its_side_in_its_reads_period() -> None:
+    game = _game(period=2)
+    game.bump(11, pf=2)
+    game.bump(1, pf=1, tov=1)  # an offensive foul counts as any other: the data can't tell it apart
+    assert game.lines().fouls == (FoulCall(side=A, period=2), FoulCall(side=H, period=2), FoulCall(side=H, period=2))
+    game.bump(11, pf=-1)
+    assert game.lines(period=3, at_clock=clock(11)).fouls == (FoulCall(side=H, period=3, taken_back=True),)
+    game.join(14, H, "J.Randle", pf=1)
+    assert game.lines().fouls == (FoulCall(side=H, period=3),)
+    assert game.slate().fouls == ()  # a slate read shows no fouls
+
+
+def test_a_call_taken_back_in_a_won_challenges_caption_is_counted_once() -> None:
+    game = _game()
+    game.bump(11, pf=1)
+    game.lines()
+    _dropped(game)
+    game.slate(timeouts=(7, 7))
+    game.bump(11, pf=-1, blk=1)
+    update = game.lines()
+    assert told(update) == [
+        ChallengeWon(side=H, change=PlayerCallChange(change=CallChange.FOUL_TO_BLOCK, player="A.Edwards"))
+    ]
+    assert update.fouls == (FoulCall(side=H, period=1, taken_back=True),)
+    game.bump(11, pf=1)
+    game.lines()
+    _dropped(game)
+    game.bump(11, pf=-1)
+    assert game.lines().fouls == (FoulCall(side=H, period=1, taken_back=True),)  # told as a reversal first
+    restored = game.slate(timeouts=(7, 7))
+    assert [type(caption) for caption in told(restored)] == [ChallengeWon] and restored.fouls == ()  # not again
 
 
 # --- a foul and its free throws -----------------------------------------------------------------------------
@@ -132,7 +166,9 @@ def test_a_lone_free_throw_with_no_foul_behind_it_is_a_technical_charged_to_the_
     assert told(unchanged) == [] and unchanged.held[0].reason is HeldReason.FOUL_CHECK
     assert told(game.slate()) == []
     game.bump(12, dreb=1)
-    assert told(game.lines()) == [_technical("S.Sharpe", 1, 1)]
+    settled = game.lines()
+    assert told(settled) == [_technical("S.Sharpe", 1, 1)]
+    assert settled.captions[0].players == ()  # a ruling keeps its words
 
 
 def test_a_technical_in_a_trip_between_a_foul_shooters_free_throws() -> None:
@@ -363,8 +399,8 @@ def test_a_grouped_trip_with_a_technical_tells_it_beside_the_foul_shooters_group
     game.bump(12, dreb=1)
     settled = game.lines()
     assert [held.caption for held in settled.held] == [sharpe, _technical("D.Avdija", 1, 1)]
-    game.bump(13, tov=1)
-    assert told(game.lines()) == [sharpe, _technical("D.Avdija", 1, 1)]
+    game.bump(13, tov=1)  # a turnover ends the trip
+    assert told(game.lines(), FreeThrows, TechnicalFoul) == [sharpe, _technical("D.Avdija", 1, 1)]
 
 
 def test_a_technical_told_before_its_trip_was_grouped_isnt_told_again() -> None:
@@ -408,6 +444,7 @@ def test_a_timeout_is_told_with_its_class_by_order_in_the_quarter_its_onset_and_
         clock=GameClock(clock(5, 50)),
     )
     assert told(first) == [TimeoutTaken(side=A, left=6)] and _onsets(first) == [onset]
+    assert first.captions[0].players == ()
     resumed = game.slate(at_clock=clock(5, 41))
     assert _onsets(resumed) == [TimeoutEnd(side=A, onset=stopped.at, ended_at=resumed.at)]
     second = game.slate(at_clock=clock(2, 59), timeouts=(6, 6))

@@ -1,7 +1,7 @@
 """The NBA cards: a golden per card per profile, both halves where a live turn splits, from the locked design.
 
 Each frame is drawn the way a board draws it: through a lane clock that a card's earlier frames went up on, so the
-turn's half and every scrolling line read how long the card (and each line) has been up.
+turn's half, the lanes' phase and every scrolling line read how long the card (and each line) has been up.
 """
 
 from __future__ import annotations
@@ -10,33 +10,61 @@ import dataclasses
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
 from PIL import Image
 
 from omni.cards.base import CardKind, ScoreboardCard
-from omni.cards.basketball import BasketballGameCardPayload, BestPlayers, CaptionPanel, PlayerLinesPanel
+from omni.cards.basketball import BasketballGameCardPayload, BestPlayers, CaptionPanel, PlayerLinesPanel, TeamBoxPanel
 from omni.core.clock import MonotonicTime
 from omni.core.colors import RGBColor
 from omni.core.enum import GameStatus, HomeAway, League, PanelProfile
 from omni.core.ids import LeagueScopedId, SourceRef
 from omni.domain.baseball import WinLossRecord
-from omni.domain.basketball import BasketballPhase, BySide, CallChange, PlayerCallChange, ScoringRun
+from omni.domain.basketball import BasketballPhase, BySide, CallChange, PlayerCallChange, PlayerLine, ScoringRun
 from omni.domain.contest import GolfTournament
-from omni.events.basketball import CallReversed, FieldGoalMade, PersonalFoul, ShotValue, TechnicalFoul, TimeoutTaken
+from omni.domain.football import PlayTone
+from omni.events.basketball import (
+    BasketballCaption,
+    CallReversed,
+    ChallengeWon,
+    FieldGoalMade,
+    FreeThrow,
+    PersonalFoul,
+    ShotValue,
+    TechnicalFoul,
+    TimeoutTaken,
+    Turnover,
+)
 from omni.panels.geometry import geometry_for
 from omni.renderers.basketball_pregame import BasketballPregameRenderer
-from omni.renderers.canvas import Canvas, RecordingCanvas
+from omni.renderers.canvas import Canvas, DrawOp, RecordingCanvas
 from omni.renderers.context import RenderContext
+from omni.renderers.font import rasterize
 from omni.renderers.image import LogoStore
+from omni.renderers.live_basketball import _BLACK as BLACK
+from omni.renderers.live_basketball import _GOLD as GOLD
 from omni.renderers.live_basketball import _GREEN as GREEN
+from omni.renderers.live_basketball import _RED as RED
 from omni.renderers.live_basketball import _SECONDARY as SECONDARY
 from omni.renderers.live_basketball import _WHITE as WHITE
-from omni.renderers.live_basketball import LiveBasketballRenderer, TurnHalf, turn_half
+from omni.renderers.live_basketball import _STATS_TEAL as TEAL
+from omni.renderers.live_basketball import _TONE_COLOR as TONE
+from omni.renderers.live_basketball import (
+    LanePhase,
+    LiveBasketballRenderer,
+    TurnHalf,
+    caption_half,
+    lane_phase,
+    turn_half,
+)
+from omni.renderers.period_style import PeriodStyle
 from omni.renderers.pillow_canvas import PillowCanvas
+from omni.renderers.text import text_width
 from omni.renderers.text_lane import LaneClock, LaneFrame, Marquee
-from tests.basketball_fixtures import SPECIMENS, T, ZONE, Specimen, game_card, live, player, side
+from tests.basketball_fixtures import MIN_Q3, POR_Q3, SPECIMENS, T, ZONE, Specimen, game_card, live, player, side
 
 GOLDEN_DIR = Path(__file__).parent / "golden"
 LOGOS = LogoStore()
@@ -54,7 +82,10 @@ def _render(card: ScoreboardCard[Any], context: RenderContext, canvas: Canvas) -
 
 
 def _context(spec: Specimen, profile: PanelProfile, lanes: LaneFrame) -> RenderContext:
-    return RenderContext(profile=profile, now=spec.now, logos=LOGOS, timezone=ZONE, marquee=Marquee(clock=lanes))
+    marquee = Marquee(clock=lanes)
+    return RenderContext(
+        profile=profile, now=spec.now, logos=LOGOS, timezone=ZONE, marquee=marquee, period_style=spec.period_style
+    )
 
 
 def draw_frames(spec: Specimen, profile: PanelProfile) -> list[tuple[str, Image.Image]]:
@@ -117,26 +148,64 @@ def _lanes(up: float) -> LaneFrame:
     return clock.frame(_PRESENTATION, _START + timedelta(seconds=up))
 
 
-def _ops(payload: BasketballGameCardPayload, profile: PanelProfile, *, up: float = 1.0) -> RecordingCanvas:
+def _ops(
+    payload: BasketballGameCardPayload,
+    profile: PanelProfile,
+    *,
+    up: float = 1.0,
+    style: PeriodStyle = PeriodStyle.ORDINAL,
+) -> RecordingCanvas:
     width, height = geometry_for(profile).size
     canvas = RecordingCanvas(width, height)
-    context = RenderContext(profile=profile, now=T, timezone=ZONE, marquee=Marquee(clock=_lanes(up)))
+    marquee = Marquee(clock=_lanes(up))
+    context = RenderContext(profile=profile, now=T, timezone=ZONE, marquee=marquee, period_style=style)
     LiveBasketballRenderer().render(game_card(payload), context, canvas)
     return canvas
 
 
-def _texts(payload: BasketballGameCardPayload, profile: PanelProfile, *, up: float = 1.0) -> list[str]:
-    return [op.text for op in _ops(payload, profile, up=up).texts()]
+def _texts(
+    payload: BasketballGameCardPayload,
+    profile: PanelProfile,
+    *,
+    up: float = 1.0,
+    style: PeriodStyle = PeriodStyle.ORDINAL,
+) -> list[str]:
+    """Each piece of text drawn, a line set in more than one face (``4×FLS``, ``3rd``) joined into one."""
+    return [text for text, _ in _joined(_ops(payload, profile, up=up, style=style).texts())]
+
+
+def _joined(ops: list[DrawOp]) -> list[tuple[str, DrawOp]]:
+    """Text ops, each run drawn edge to edge after the last in its color joined to it, with the line's first op; a
+    run a column further on (the stack's fouls after their count) joined with a space."""
+    lines: list[tuple[str, DrawOp, int]] = []  # the text so far, its first op, and where the next run would start
+    for op in ops:
+        joins = lines and lines[-1][1].color == op.color and abs(lines[-1][1].y - op.y) <= 2
+        if joins and op.x - lines[-1][2] in (0, 1):
+            text, first, end = lines[-1]
+            lines[-1] = (text + " " * (op.x - end) + op.text, first, op.x + text_width(op.text, op.font))
+        else:
+            lines.append((op.text, op, op.x + text_width(op.text, op.font)))
+    return [(text, first) for text, first, _ in lines]
 
 
 _RECORDS = (WinLossRecord(wins=6, losses=8), WinLossRecord(wins=9, losses=5))
+
+
+def _thin(text: str) -> str:
+    """A stat line as the board sets it, each ``·`` the thin space between a number and its label."""
+    return text.replace("·", "\N{THIN SPACE}")
+
+
 _Q3 = (side(58, 4, False, (26, 25, 7)), side(68, 5, True, (26, 33, 9)))
 _HALF = (side(51, 5, False, (26, 25)), side(59, 4, True, (26, 33)))
 _FINAL = (side(98, 2, True, (26, 25, 22, 25)), side(106, 1, True, (26, 33, 28, 19)))
 
 
-def _live(**changes: Any) -> BasketballGameCardPayload:
-    return live(*_Q3, 3, 3670, **{"home_win": 84.0, "records": _RECORDS, **changes})
+def _live(
+    *, clock: int | None = 3670, fouls: BySide[int | None] | None = None, **changes: Any
+) -> BasketballGameCardPayload:
+    payload = live(*_Q3, 3, clock, **{"home_win": 84.0, "records": _RECORDS, **changes})
+    return dataclasses.replace(payload, fouls=fouls) if fouls is not None else payload
 
 
 def _halftime(**changes: Any) -> BasketballGameCardPayload:
@@ -149,22 +218,38 @@ def _final(**changes: Any) -> BasketballGameCardPayload:
     return live(*_FINAL, 4, None, **{"home_win": None, "records": _RECORDS, "phase": BasketballPhase.FINAL, **changes})
 
 
+_COUNTS = {
+    QUAD: {"2×FLS", "3×FLS", "4×TOL", "5×TOL"},
+    STACK: {"2 FLS", "3 FLS", "4TOL", "5TOL"},  # the fouls a column further from their label, as the 5x7 TOL is
+    SINGLE: {"2FLS", "3FLS", "4TOL", "5TOL"},
+}
+
+
 @pytest.mark.parametrize("profile", PROFILES)
-def test_a_turns_first_half_names_the_teams_and_its_second_shows_what_they_have_left(profile: PanelProfile) -> None:
-    timeouts = {"4×TO", "5×TO", "4TO", "5TO"}
-    for up in (0.0, 5.9, 12.0, 17.5):
-        texts = set(_texts(_live(), profile, up=up))
-        assert {"POR", "MIN", "6-8", "9-5"} <= texts and not timeouts & texts
-    for up in (6.0, 11.9, 18.0):
-        texts = set(_texts(_live(), profile, up=up))
-        assert {"6-8", "9-5"}.isdisjoint(texts) and len(timeouts & texts) == 2
+def test_the_lanes_name_the_teams_for_3_s_then_show_their_counts_for_3_s_twice_a_turn(profile: PanelProfile) -> None:
+    payload = _live(fouls=BySide(2, 3))
+    for up in (0.0, 2.9, 6.0, 8.9, 12.0, 14.5):
+        texts = set(_texts(payload, profile, up=up))
+        assert {"POR", "MIN", "6-8", "9-5"} <= texts and not _COUNTS[profile] & texts
+    for up in (3.0, 5.9, 9.0, 11.9, 15.0):
+        texts = set(_texts(payload, profile, up=up))
+        assert {"6-8", "9-5"}.isdisjoint(texts) and _COUNTS[profile] <= texts
 
 
-def test_without_a_lane_clock_the_halves_run_off_the_render_clock() -> None:
+def test_without_a_lane_clock_the_halves_and_the_phases_run_off_the_render_clock() -> None:
     turn = datetime(2026, 11, 17, 2, 39, 36, tzinfo=timezone.utc)
     assert turn.timestamp() % 12 == 0  # a turn's start, as the render clock counts them
-    assert turn_half(RenderContext(profile=QUAD, now=turn + timedelta(seconds=5.9))) is TurnHalf.FIRST
-    assert turn_half(RenderContext(profile=QUAD, now=turn + timedelta(seconds=6))) is TurnHalf.SECOND
+
+    def at(seconds: float) -> RenderContext:
+        return RenderContext(profile=QUAD, now=turn + timedelta(seconds=seconds))
+
+    assert turn_half(at(5.9)) is TurnHalf.FIRST and turn_half(at(6)) is TurnHalf.SECOND
+    assert [lane_phase(at(seconds)) for seconds in (2.9, 3, 5.9, 6)] == [
+        LanePhase.NAMES,
+        LanePhase.COUNTS,
+        LanePhase.COUNTS,
+        LanePhase.NAMES,
+    ]
 
 
 @pytest.mark.parametrize("profile", PROFILES)
@@ -173,10 +258,68 @@ def test_halftime_and_a_final_name_the_teams_all_turn(profile: PanelProfile) -> 
         assert {"POR", "MIN"} <= set(_texts(payload, profile, up=7.0))
 
 
+_DASHES = {QUAD: ("-×TOL", "-×FLS"), STACK: ("-TOL", "- FLS"), SINGLE: ("-TOL", "-FLS")}
+
+
 @pytest.mark.parametrize("profile", PROFILES)
-def test_a_side_whose_timeouts_the_feed_hasnt_given_reads_a_dash(profile: PanelProfile) -> None:
-    unknown = live(side(58, None, False, (26, 25, 7)), _Q3[1], 3, 3670, home_win=None)
-    assert any(text in ("-×TO", "-TO") for text in _texts(unknown, profile, up=7.0))
+def test_a_count_not_known_reads_a_dash(profile: PanelProfile) -> None:
+    unknown = live(side(58, None, False, (26, 25, 7)), _Q3[1], 3, 3670, home_win=None, fouls=(None, 3))
+    texts = _texts(unknown, profile, up=4.0)
+    assert all(text in texts for text in _DASHES[profile])  # the away side's timeouts and fouls alike
+
+
+# The nine's line, its face, where the label starts, and the plus's rows under the 9's top: a row on the stack.
+_NINES = {QUAD: ("9×FLS", "6x10", 10, 0), STACK: ("9 FLS", "4x6", 9, 1), SINGLE: ("9FLS", "4x6", 8, 0)}
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_count_past_nine_reads_9_plus_the_plus_an_even_cross_raised_to_the_9s_top(profile: PanelProfile) -> None:
+    nine, font, label_at, lower = _NINES[profile]
+    for fouls in (10, 14):
+        canvas = _ops(_live(fouls=BySide(fouls, 9)), profile, up=4.0)
+        texts = _joined(canvas.texts())
+        assert str(fouls) not in "".join(text for text, _ in texts) and nine in [text for text, _ in texts]
+        count = next(op for text, op in texts if text == "9")  # the away side's ten or more
+        label = next(op for text, op in texts if text == "FLS" and op.y == count.y)
+        assert label.x - count.x == label_at  # the 9, the plus, and the fouls' own gap on the stack
+        plus = {(op.x - count.x, op.y - count.y) for op in canvas.ops if op.op == "set_pixel" and op.y < _ROW[profile]}
+        top = _ink_top(font, "9") + lower
+        width = text_width("9", font)
+        assert plus == {
+            (width + 1, top),
+            (width, top + 1),
+            (width + 1, top + 1),
+            (width + 2, top + 1),
+            (width + 1, top + 2),
+        }
+
+
+_LANE_X = {QUAD: 23, STACK: 24, SINGLE: 5}
+_ROW = {QUAD: 20, STACK: 20, SINGLE: 16}
+
+
+def _fouls_drawn(payload: BasketballGameCardPayload, profile: PanelProfile) -> dict[HomeAway, tuple[RGBColor, bool]]:
+    """Each side's fouls as drawn in the counts phase: the color of its words, and whether a red box is behind them."""
+    canvas = _ops(payload, profile, up=4.0)
+    boxes = [op for op in canvas.rects() if op.color == RED and op.x == _LANE_X[profile]]
+    drawn = {}
+    for text, first in _joined(canvas.texts()):
+        if text.endswith("FLS"):
+            which = HomeAway.AWAY if first.y < _ROW[profile] else HomeAway.HOME
+            boxed = any(box.y <= first.y + 3 <= box.y + box.h for box in boxes)
+            assert first.color is not None
+            drawn[which] = (first.color, boxed)
+    return drawn
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_teams_fouls_are_boxed_while_they_have_the_other_side_in_the_bonus(profile: PanelProfile) -> None:
+    home_in_bonus = _live(fouls=BySide(5, 3))  # the home side's bonus flag is on: the away side's fouls put it there
+    assert _fouls_drawn(home_in_bonus, profile) == {HomeAway.AWAY: (BLACK, True), HomeAway.HOME: (WHITE, False)}
+    neither = live(side(58, 4, False, (26, 25, 7)), side(68, 5, False, (26, 33, 9)), 3, 3670, home_win=None)
+    assert _fouls_drawn(neither, profile) == {HomeAway.AWAY: (WHITE, False), HomeAway.HOME: (WHITE, False)}
+    ended = _live(phase=BasketballPhase.END_OF_PERIOD, clock=None, fouls=BySide(5, 3))
+    assert _fouls_drawn(ended, profile) == {HomeAway.AWAY: (WHITE, False), HomeAway.HOME: (WHITE, False)}
 
 
 @pytest.mark.parametrize("profile", PROFILES)
@@ -215,10 +358,91 @@ def test_halftime_counts_down_to_its_end_when_its_known(profile: PanelProfile) -
 
 
 @pytest.mark.parametrize("profile", PROFILES)
-def test_the_end_of_an_overtime_names_it(profile: PanelProfile) -> None:
+@pytest.mark.parametrize("style", list(PeriodStyle))
+def test_the_end_of_an_overtime_names_it(profile: PanelProfile, style: PeriodStyle) -> None:
     tied = (side(105, 2, False, (26, 25, 22, 25, 7)), side(105, 1, True, (26, 33, 28, 11, 7)))
     payload = live(*tied, 5, None, home_win=50.0, phase=BasketballPhase.END_OF_PERIOD)
-    assert "OT" in " ".join(_texts(payload, profile))
+    assert "OT" in " ".join(_texts(payload, profile, style=style))
+
+
+def _in_period(period: int) -> BasketballGameCardPayload:
+    """A live card in ``period``, with every earlier period scored."""
+    periods = (20,) * period
+    return live(side(20 * period, 3, False, periods), side(20 * period, 3, False, periods), period, 3000, home_win=None)
+
+
+_WORDS = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "OT", 6: "2OT", 7: "3OT"}
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_the_period_reads_in_words_by_default_its_suffix_raised_to_the_numbers_top(profile: PanelProfile) -> None:
+    for period, words in _WORDS.items():
+        assert words in _texts(_in_period(period), profile)
+    ops = _ops(_in_period(3), profile).texts()
+    number, suffix = next((a, b) for a, b in zip(ops, ops[1:]) if (a.text, b.text) == ("3", "rd"))
+    assert suffix.x == number.x + text_width("3", number.font)  # right beside it
+    assert number.y + _ink_top(number.font, "3") == suffix.y + _ink_top(suffix.font, "rd")  # the tops level
+    assert _ink_bottom(suffix.font, "rd") + suffix.y < _ink_bottom(number.font, "3") + number.y  # so it's raised
+    assert number.color == suffix.color == GOLD
+
+
+def _ink_rows(font: str, text: str) -> list[int]:
+    return [i for i, row in enumerate(rasterize(font, text)) if any(row)]
+
+
+def _ink_top(font: str, text: str) -> int:
+    return _ink_rows(font, text)[0]
+
+
+def _ink_bottom(font: str, text: str) -> int:
+    return _ink_rows(font, text)[-1]
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_with_the_pips_chosen_a_quarter_is_a_pip_and_an_overtime_its_label(profile: PanelProfile) -> None:
+    for period in range(1, 5):
+        canvas = _ops(_in_period(period), profile, style=PeriodStyle.PIPS)
+        assert not set(_WORDS.values()) & set(_texts(_in_period(period), profile, style=PeriodStyle.PIPS))
+        filled = {op.color for op in canvas.ops if op.op == "set_pixel"}
+        assert GOLD in filled  # a begun quarter's pip
+    for period in (5, 6):
+        texts = _texts(_in_period(period), profile, style=PeriodStyle.PIPS)
+        assert _WORDS[period] in texts and not any(
+            op.op == "set_pixel" for op in _ops(_in_period(period), profile, style=PeriodStyle.PIPS).ops
+        )
+
+
+_END_WORDS = {
+    (QUAD, PeriodStyle.ORDINAL): ["END", "3rd"],
+    (QUAD, PeriodStyle.PIPS): ["END", "Q3"],
+    (STACK, PeriodStyle.ORDINAL): ["END 3rd"],
+    (STACK, PeriodStyle.PIPS): ["END Q3"],
+    (SINGLE, PeriodStyle.ORDINAL): ["END", "3rd"],
+    (SINGLE, PeriodStyle.PIPS): ["END", "Q3"],
+}
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+@pytest.mark.parametrize("style", list(PeriodStyle))
+def test_the_end_of_a_quarter_names_it_in_the_boards_style(profile: PanelProfile, style: PeriodStyle) -> None:
+    ended = _live(phase=BasketballPhase.END_OF_PERIOD, clock=None)
+    texts = _texts(ended, profile, style=style)
+    words = _END_WORDS[(profile, style)]
+    assert texts[texts.index(words[0]) : texts.index(words[0]) + len(words)] == words
+
+
+def test_the_quads_line_score_lights_the_period_under_way_or_just_ended_but_none_at_a_final() -> None:
+    def headers(payload: BasketballGameCardPayload) -> dict[str, RGBColor | None]:
+        return {op.text: op.color for op in _ops(payload, QUAD).texts() if op.y == 42}
+
+    assert headers(_live())["Q3"] == GOLD
+    assert headers(_live(phase=BasketballPhase.END_OF_PERIOD, clock=None))["Q3"] == GOLD
+    assert set(headers(_final()).values()) == {SECONDARY}
+
+
+def test_the_quads_box_score_labels_the_turnovers_to() -> None:
+    texts = _texts(_live(bottom=TeamBoxPanel.of(POR_Q3, MIN_Q3)), QUAD)
+    assert "TO" in texts and "TOV" not in texts
 
 
 def test_past_three_overtimes_the_quads_line_score_gives_up_its_earliest_periods() -> None:
@@ -236,7 +460,7 @@ def test_a_player_line_reads_an_even_plus_minus_in_gray_and_its_field_goals_alon
     panel = PlayerLinesPanel(rank=0, players=BySide(_EVEN, None))
     texts = _ops(_live(bottom=panel), profile).texts()
     assert any(op.text.strip() == "0" and op.color == SECONDARY for op in texts)
-    assert any("8 PTS 4/5 FG" in op.text for op in texts)
+    assert any(_thin("8·PTS 4/5·FG") in op.text for op in texts)
 
 
 _LONG = player("N.Alexander-Walker", 12, 6, 11, 2, 5, 2, 2, 0, 3, 4, 1, 0, 1, 2)  # 18 letters, a two-digit +/-
@@ -267,6 +491,259 @@ def test_a_non_team_contest_is_refused(profile: PanelProfile) -> None:
         LiveBasketballRenderer().render(card, RenderContext(profile=profile, now=T), RecordingCanvas(128, 64))
 
 
+def _module(payload: BasketballGameCardPayload, style: PeriodStyle = PeriodStyle.ORDINAL) -> dict[str, DrawOp]:
+    """The quad's state column above the divider: each line drawn, by its text, with its first op."""
+    return {text: op for text, op in _joined(_ops(payload, QUAD, style=style).texts()) if op.x >= 84 and op.y < 40}
+
+
+def test_a_run_on_the_quad_raises_the_clock_and_the_period_over_its_score_and_how_long_it_has_run() -> None:
+    run = ScoringRun(team=HomeAway.HOME, scored=7, allowed=0, span_seconds=88)
+    drawn = {text: (op.y, op.color) for text, op in _module(_live(run=run)).items()}
+    assert drawn == {"6:07": (4, GOLD), "3rd": (16, GOLD), "MIN 7-0": (26, WHITE), "LAST 1:28": (33, SECONDARY)}
+    assert {text: op.y for text, op in _module(_live()).items()} == {"6:07": 8, "3rd": 22}
+    pips = {text: op.y for text, op in _module(_live(run=run), PeriodStyle.PIPS).items()}
+    assert pips == {"6:07": 1, "MIN 7-0": 26, "LAST 1:28": 33}
+
+
+def _clock_and_period(payload: BasketballGameCardPayload) -> tuple[tuple[int, int], tuple[int, int], DrawOp, DrawOp]:
+    """The quad's clock and period, above the divider: the rows of each one's ink, and their first ops."""
+    column = [op for op in _ops(payload, QUAD).texts() if op.x >= 84 and op.y < 40]
+    clock, number = column[0], column[1]
+    clock_ink = (clock.y + _ink_top(clock.font, clock.text), clock.y + _ink_bottom(clock.font, clock.text))
+    number_ink = (number.y + _ink_top(number.font, number.text), number.y + _ink_bottom(number.font, number.text))
+    return clock_ink, number_ink, clock, number
+
+
+def test_the_quads_period_is_a_size_down_four_blank_rows_under_the_clock_with_its_suffix_as_it_was() -> None:
+    clock_ink, number_ink, clock, number = _clock_and_period(_live())
+    suffix = next(op for op in _ops(_live(), QUAD).texts() if op.text == "rd")
+    assert (clock.font, number.font, suffix.font) == ("8x13B", "6x10", "5x7")
+    assert clock_ink == (9, 18) and number_ink == (23, 29)  # four blank rows between them
+    assert suffix.y + _ink_top(suffix.font, "rd") == number_ink[0]  # the suffix's top on the number's
+    for period, label in ((5, "OT"), (6, "2OT")):
+        overtime = live(*_Q3, period, 1360, home_win=None)
+        clock_ink, number_ink, _, number = _clock_and_period(overtime)
+        assert (number.text, number.font, clock_ink, number_ink) == (label, "6x10", (9, 18), (23, 29))
+    run = ScoringRun(team=HomeAway.HOME, scored=7, allowed=0, span_seconds=88)
+    clock_ink, number_ink, _, _ = _clock_and_period(_live(run=run))
+    assert number_ink[0] - clock_ink[1] - 1 == 2  # over a run, the clock and the period keep together
+
+
+def test_at_the_half_no_period_is_lit_in_any_line_score() -> None:
+    quad = _ops(_halftime(), QUAD).texts()
+    assert [(op.text, op.color) for op in quad if op.y == 42] == [
+        ("Q1", SECONDARY),
+        ("Q2", SECONDARY),
+        ("Q3", SECONDARY),
+        ("Q4", SECONDARY),
+    ]
+    live_q2 = _ops(live(*_HALF, 2, 1200, home_win=None), QUAD).texts()
+    assert ("Q2", GOLD) in [(op.text, op.color) for op in live_q2 if op.y == 42]  # lit while the period is under way
+    stack = _ops(_halftime(), STACK).texts()
+    assert [(op.text, op.color) for op in stack if op.y > 50 and op.text.startswith("Q")] == [
+        ("Q1", SECONDARY),
+        ("Q2", SECONDARY),
+    ]
+
+
+def test_on_the_quad_two_blank_rows_part_a_runs_lines_from_the_period_above_and_the_divider_below() -> None:
+    run = ScoringRun(team=HomeAway.HOME, scored=10, allowed=0, span_seconds=599)  # the widest a run reads
+    column = _module(_live(run=run))
+    number, score, words = column["3rd"], column["MIN 10-0"], column["LAST 9:59"]
+    period_bottom = number.y + _ink_bottom(number.font, "3")
+    assert score.y + _ink_top(score.font, "MIN 10-0") - period_bottom - 1 == 2
+    assert 40 - (words.y + _ink_bottom(words.font, "LAST 9:59")) - 1 == 2
+    for text, op in (("MIN 10-0", score), ("LAST 9:59", words)):
+        assert op.x >= 84 and op.x + text_width(text, op.font) <= 128  # it fits the column
+
+
+# --- a caption's own halves -----------------------------------------------------------------------------------
+
+_SCORER = player("A.Edwards", 12, 9, 16, 4, 9, 6, 6, 0, 4, 3, 1, 0, 2, 1)  # 28 PTS 4/9 3PT 9/16 FG
+_ASSISTER = player("N.Reid", 5, 4, 8, 0, 0, 1, 2, 1, 3, 3, 0, 1, 1, 1)  # 9 PTS 4/8 FG
+_FOULER = player("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 1, 4)  # 6 PTS 3/5 FG
+_ASSISTED = CaptionPanel(
+    caption=FieldGoalMade(side=HomeAway.HOME, shooter="A.Edwards", value=ShotValue.TWO, assister="N.Reid"),
+    players=(_SCORER, _ASSISTER),
+)
+_FOUL = CaptionPanel(caption=PersonalFoul(side=HomeAway.AWAY, player="D.Clingan", count=4), players=(_FOULER,))
+
+
+def _turn(
+    panels: Sequence[tuple[float, BasketballCaption | CaptionPanel]], profile: PanelProfile, at: float
+) -> list[Any]:
+    """A card up from 0 whose bottom panel changes at each given second, drawn at ``at``: what it draws under the
+    divider. A frame a second shows each panel up to then."""
+    width, height = geometry_for(profile).size
+    clock = LaneClock()
+
+    def bottom(second: float) -> CaptionPanel:
+        panel = [each for start, each in panels if start <= second][-1]
+        return panel if isinstance(panel, CaptionPanel) else CaptionPanel(caption=panel)
+
+    def draw(second: float, canvas: RecordingCanvas) -> None:
+        lanes = clock.frame(_PRESENTATION, _START + timedelta(seconds=second))
+        context = RenderContext(profile=profile, now=T, timezone=ZONE, marquee=Marquee(clock=lanes))
+        LiveBasketballRenderer().render(game_card(_live(bottom=bottom(second))), context, canvas)
+        lanes.commit()
+
+    second = 0.0
+    while second < at:
+        draw(second, RecordingCanvas(width, height))
+        second += 1.0
+    canvas = RecordingCanvas(width, height)
+    draw(at, canvas)
+    return [op for op in canvas.texts() if op.y > {QUAD: 40, STACK: 50}[profile]]
+
+
+def test_a_caption_has_halves_of_its_own_counted_from_the_cards_half_it_went_up_in() -> None:
+    panels: list[tuple[float, BasketballCaption | CaptionPanel]] = [
+        (0.0, TimeoutTaken(side=HomeAway.AWAY, left=3)),
+        (6.0, _FOUL),  # up at the card's second half: its words hold its first 6 s
+    ]
+    for at, words in ((7.0, True), (11.5, True), (12.0, False), (17.0, False)):
+        texts = [op.text for op in _turn(panels, QUAD, at)]
+        assert ("D.Clingan (4th foul)" in texts) is words and ("D.Clingan" in texts) is not words
+    late = [(0.0, _FOUL)]
+    assert "D.Clingan (4th foul)" in [op.text for op in _turn(late, QUAD, 5.0)]
+    assert "D.Clingan" in [op.text for op in _turn(late, QUAD, 6.0)]
+
+
+def test_without_a_lane_clock_a_captions_halves_are_the_cards() -> None:
+    turn = datetime(2026, 11, 17, 2, 39, 36, tzinfo=timezone.utc)
+    for seconds, half in ((5.9, TurnHalf.FIRST), (6.0, TurnHalf.SECOND)):
+        context = RenderContext(profile=QUAD, now=turn + timedelta(seconds=seconds))
+        assert caption_half(context, _FOUL) is half
+
+
+def test_a_ruling_splits_its_words_across_its_own_halves_on_the_stack() -> None:
+    challenge = ChallengeWon(side=HomeAway.AWAY, change=PlayerCallChange(change=CallChange.FOUL_OFF, player="T.Camara"))
+    panels: list[tuple[float, BasketballCaption | CaptionPanel]] = [(0.0, TimeoutTaken(side=HomeAway.AWAY, left=3))]
+    panels.append((6.0, challenge))
+    assert [op.text for op in _turn(panels, STACK, 7.0)] == ["POR: CHALLENGE", "CALL REVERSED"]
+    assert [op.text for op in _turn(panels, STACK, 13.0)] == ["FOUL OFF", "T.Camara"]
+
+
+_LOSER = player("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 3, 3)  # 3 TO, 6 PTS
+_STEALER = player("N.Reid", 5, 4, 8, 0, 0, 1, 2, 1, 3, 3, 2, 1, 1, 1)  # 2 STL, 9 PTS
+_STEAL = CaptionPanel(
+    caption=Turnover(side=HomeAway.HOME, player="D.Clingan", stealer="N.Reid"), players=(_STEALER, _LOSER)
+)
+
+
+def _rows(panel: CaptionPanel, profile: PanelProfile) -> list[tuple[str, int, RGBColor | None]]:
+    """What a caption's second half draws under the divider: each text, where it starts, and its color."""
+    return [(op.text, op.x, op.color) for op in _turn([(0.0, panel)], profile, 7.0)]
+
+
+def test_on_the_quad_a_plays_second_half_puts_its_players_where_its_words_were_each_with_the_stats_of_its_part() -> (
+    None
+):
+    assert _rows(_FOUL, QUAD) == [
+        ("POR: PERSONAL FOUL", 0, TONE[PlayTone.ALERT]),
+        ("D.Clingan", 0, WHITE),
+        ("-6", 50, RED),  # the plus-minus after the name, in its sign's color
+        (_thin("4·PF 6·PTS"), 65, TEAL),
+    ]
+    assert _rows(_ASSISTED, QUAD) == [  # the scorer's line takes the headline's row
+        ("MIN", 3, TONE[PlayTone.SCORE]),
+        ("A.Edwards", 18, WHITE),
+        (_thin("28·PTS 9/16"), 68, TEAL),  # no room for +12: 122 columns from 18, the row's 110
+        ("AST", 3, SECONDARY),
+        ("N.Reid", 18, WHITE),
+        ("+5", 53, GREEN),
+        (_thin("9·PTS 3·AST"), 68, TEAL),
+    ]
+    assert _rows(_STEAL, QUAD) == [
+        ("MIN", 3, TONE[PlayTone.TURNOVER]),
+        ("N.Reid", 18, WHITE),
+        ("+5", 53, GREEN),
+        (_thin("2·STL 9·PTS"), 68, TEAL),
+        ("TO", 3, SECONDARY),
+        ("D.Clingan", 18, WHITE),
+        ("-6", 68, RED),
+        (_thin("3·TO 6·PTS"), 83, TEAL),
+    ]
+
+
+@pytest.mark.parametrize(
+    "event, line, stats",
+    [
+        (
+            FreeThrow(side=HomeAway.HOME, shooter="A.Edwards", place=1, made=True, game_made=6, game_attempted=6),
+            _SCORER,
+            "28·PTS 6/6·FT",
+        ),
+        (FieldGoalMade(side=HomeAway.HOME, shooter="A.Edwards", value=ShotValue.TWO), _SCORER, "28·PTS 9/16"),
+        (Turnover(side=HomeAway.AWAY, player="D.Clingan"), _LOSER, "3·TO 6·PTS"),
+    ],
+    ids=["free-throw", "basket", "turnover"],
+)
+def test_one_players_line_shows_the_stats_of_its_part_on_both_boards(
+    event: BasketballCaption, line: PlayerLine, stats: str
+) -> None:
+    panel = CaptionPanel(caption=event, players=(line,))
+    plus_minus = f"{line.plus_minus:+d}"
+    assert [text for text, _, _ in _rows(panel, QUAD)][1:] == [line.name, plus_minus, _thin(stats)]
+    assert [text for text, _, _ in _rows(panel, STACK)][1:] == [plus_minus, _thin(stats)]  # under the headline
+
+
+def test_a_players_line_without_room_for_the_plus_minus_goes_without_it() -> None:
+    shooter = player("A.Edwards", 15, 8, 15, 4, 9, 16, 17, 0, 4, 3, 1, 0, 2, 1)  # 36 PTS 16/17 FT
+    shot = FreeThrow(side=HomeAway.HOME, shooter="A.Edwards", place=1, made=True, game_made=16, game_attempted=17)
+    panel = CaptionPanel(caption=shot, players=(shooter,))
+    assert [text for text, _, _ in _rows(panel, STACK)][1:] == [_thin("36·PTS 16/17·FT")]  # with +15, 72 columns
+    assert [text for text, _, _ in _rows(panel, QUAD)][1:] == ["A.Edwards", _thin("36·PTS 16/17·FT")]  # 139
+
+
+def test_a_name_too_long_for_its_quad_row_scrolls_in_the_room_left_before_its_stats() -> None:
+    long = player("N.Alexander-Walker", 12, 6, 11, 2, 5, 2, 2, 0, 3, 14, 1, 0, 1, 2)  # 16 PTS 14 AST
+    basket = FieldGoalMade(side=HomeAway.HOME, shooter="A.Edwards", value=ShotValue.TWO, assister=long.name)
+    panel = CaptionPanel(caption=basket, players=(_SCORER, long))
+    name, stats = [op for op in _turn([(0.0, panel)], QUAD, 7.0) if op.y == 55 and op.x > 3]
+    assert long.name.startswith(name.text) and name.text != long.name and name.x == 18
+    assert stats.text == _thin("16·PTS 14·AST") and stats.x + text_width(stats.text, "5x7") == 128  # at its end
+
+
+def test_on_the_stack_a_plays_second_half_shows_its_player_under_the_headline_or_a_pair_by_name_and_part() -> None:
+    assert [(text, color) for text, _, color in _rows(_FOUL, STACK)] == [
+        ("POR: FOUL", TONE[PlayTone.ALERT]),
+        ("-6", RED),
+        (_thin("4·PF 6·PTS"), TEAL),
+    ]
+    assert [(text, color) for text, _, color in _rows(_ASSISTED, STACK)] == [
+        ("A.Edwards", WHITE),  # no room for +12: 78 columns, the line's 64
+        (_thin("28·PTS"), TEAL),
+        ("N.Reid", WHITE),
+        ("+5", GREEN),
+        (_thin("3·AST"), TEAL),
+    ]
+    assert [(text, color) for text, _, color in _rows(_STEAL, STACK)] == [
+        ("N.Reid", WHITE),
+        ("+5", GREEN),
+        (_thin("2·STL"), TEAL),
+        ("D.Clingan", WHITE),  # no room for -6: 66 columns
+        (_thin("3·TO"), TEAL),
+    ]
+
+
+def test_a_name_too_long_for_the_stacks_line_scrolls_left_of_its_points() -> None:
+    long = player("N.Alexander-Walker", 12, 6, 11, 2, 5, 2, 2, 0, 3, 4, 1, 0, 1, 2)
+    panel = CaptionPanel(
+        caption=FieldGoalMade(side=HomeAway.HOME, shooter=long.name, value=ShotValue.TWO, assister="N.Reid"),
+        players=(long, _ASSISTER),
+    )
+    first, points, *_ = _turn([(0.0, panel)], STACK, 7.0)
+    assert first.x == 0 and long.name.startswith(first.text) and first.text != long.name
+    assert points.text == _thin("16·PTS") and points.x == 64 - text_width(points.text, "4x6")  # at the right edge
+
+
+def test_a_play_without_its_players_keeps_its_words_all_turn() -> None:
+    plain = [(0.0, FieldGoalMade(side=HomeAway.HOME, shooter="A.Edwards", value=ShotValue.TWO))]
+    for profile in (QUAD, STACK):
+        assert "A.Edwards" in [op.text for op in _turn(plain, profile, 7.0)]
+
+
 # --- stack ---------------------------------------------------------------------------------------------------
 
 
@@ -277,53 +754,79 @@ def _bottom(payload: BasketballGameCardPayload, *, up: float = 1.0) -> list[str]
 
 def test_the_stacks_player_lines_show_one_team_a_half_and_nothing_for_a_team_with_no_one_there() -> None:
     panel = PlayerLinesPanel(rank=0, players=BySide(_EVEN, None))
-    assert "8 PTS 4/5 FG" in _bottom(_live(bottom=panel))
+    assert _thin("8·PTS 4/5·FG") in _bottom(_live(bottom=panel))
     assert _bottom(_live(bottom=panel), up=7.0) == []
 
 
 def test_a_run_takes_the_stacks_panel_from_the_line_score_but_never_from_a_caption() -> None:
-    run = ScoringRun(team=HomeAway.HOME, scored=9, allowed=2, span_seconds=95)
-    assert _bottom(_live(run=run)) == ["MIN 9-2", "LAST 1:35"]
+    run = ScoringRun(team=HomeAway.HOME, scored=9, allowed=0, span_seconds=95)
+    drawn = [(op.text, op.y, op.color) for op in _ops(_live(run=run), STACK).texts() if op.y > 50]
+    assert drawn == [("MIN 9-0", 52, WHITE), ("LAST 1:35", 58, SECONDARY)]
     timeout = CaptionPanel(caption=TimeoutTaken(side=HomeAway.AWAY, left=3))
-    assert _bottom(_live(run=run, bottom=timeout)) == ["TIMEOUT POR", "3 LEFT"]
+    assert _bottom(_live(run=run, bottom=timeout)) == ["POR: TIMEOUT", "3 LEFT"]
 
 
 def test_a_finals_best_player_line_takes_as_many_numbers_as_fit() -> None:
     quiet = player("J.Doe", 4, 4, 5, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1)  # a steal is too few to mention
     best = BestPlayers(players=BySide(None, quiet))
     named = dataclasses.replace(_final(), best=best)
-    assert _bottom(named)[-1] == "8 PTS 1 REB"
+    assert _bottom(named)[-1] == _thin("8·PTS 1·REB")
     assert _bottom(named, up=7.0) == []  # the loser has no line
     assert _bottom(_final()) == []  # no best players named
 
 
-# --- single --------------------------------------------------------------------------------------------------
+# --- every board's scores ------------------------------------------------------------------------------------
 
 
-def test_the_singles_scoring_play_turns_its_teams_score_green_and_nothing_else_does() -> None:
+def _scores(payload: BasketballGameCardPayload, profile: PanelProfile) -> dict[str, RGBColor | None]:
+    return {op.text: op.color for op in _ops(payload, profile).texts() if op.text in ("58", "68")}
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_scoring_play_turns_its_teams_score_green_and_nothing_else_does(profile: PanelProfile) -> None:
     basket = CaptionPanel(caption=FieldGoalMade(side=HomeAway.HOME, shooter="A.Edwards", value=ShotValue.TWO))
     foul = CaptionPanel(caption=PersonalFoul(side=HomeAway.AWAY, player="D.Clingan", count=4))
     reversal = CaptionPanel(
         caption=CallReversed(change=PlayerCallChange(change=CallChange.FOUL_OFF, player="J.Randle"))
     )
-
-    def scores(bottom: CaptionPanel) -> dict[str, RGBColor | None]:
-        return {op.text: op.color for op in _ops(_live(bottom=bottom), SINGLE).texts() if op.text in ("58", "68")}
-
-    assert scores(basket) == {"58": WHITE, "68": GREEN}
-    assert scores(foul) == scores(reversal) == {"58": WHITE, "68": WHITE}
+    assert _scores(_live(bottom=basket), profile) == {"58": WHITE, "68": GREEN}
+    assert _scores(_live(bottom=foul), profile) == _scores(_live(bottom=reversal), profile)
+    assert _scores(_live(bottom=foul), profile) == _scores(_live(), profile) == {"58": WHITE, "68": WHITE}
 
 
-def test_on_the_single_a_made_technical_greens_the_shooters_score_and_a_missed_one_nothing() -> None:
+@pytest.mark.parametrize("profile", [QUAD, STACK])
+def test_a_scoring_plays_score_stays_green_all_its_turn_through_its_players_half(profile: PanelProfile) -> None:
+    width, height = geometry_for(profile).size
+    clock = LaneClock()
+    for second in range(12):
+        lanes = clock.frame(_PRESENTATION, _START + timedelta(seconds=second))
+        context = RenderContext(profile=profile, now=T, timezone=ZONE, marquee=Marquee(clock=lanes))
+        canvas = RecordingCanvas(width, height)
+        LiveBasketballRenderer().render(game_card(_live(bottom=_ASSISTED)), context, canvas)
+        lanes.commit()
+        texts = canvas.texts()
+        assert {op.text: op.color for op in texts if op.text in ("58", "68")} == {"58": WHITE, "68": GREEN}
+        assert any(_thin("28·PTS") in op.text for op in texts) is (second >= 6)  # the scorer's line, in the second half
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_made_technical_greens_the_shooters_score_and_a_missed_one_nothing(profile: PanelProfile) -> None:
     def scores(made: bool) -> dict[str, RGBColor | None]:
         technical = TechnicalFoul(side=HomeAway.AWAY, shooter="A.Edwards", made=made, game_made=7, game_attempted=8)
-        bottom = CaptionPanel(caption=technical)  # charged to the away side, so the home side shot it
-        return {op.text: op.color for op in _ops(_live(bottom=bottom), SINGLE).texts() if op.text in ("58", "68")}
+        return _scores(_live(bottom=CaptionPanel(caption=technical)), profile)  # charged away: the home side shot it
 
     assert scores(True) == {"58": WHITE, "68": GREEN}
     assert scores(False) == {"58": WHITE, "68": WHITE}
 
 
-def test_the_single_shows_whose_timeout_play_is_stopped_for_in_place_of_the_clock() -> None:
+# --- single --------------------------------------------------------------------------------------------------
+
+
+def test_the_single_has_no_room_for_a_run() -> None:
+    run = ScoringRun(team=HomeAway.HOME, scored=7, allowed=0, span_seconds=88)
+    assert _ops(_live(run=run), SINGLE).ops == _ops(_live(), SINGLE).ops
+
+
+def test_the_single_shows_whose_timeout_play_is_stopped_for_in_place_of_the_clock_as_t_o() -> None:
     texts = _texts(live(*_Q3, 3, 4380, home_win=83.0, timeout=HomeAway.HOME), SINGLE)
-    assert {"TO", "MIN"} <= set(texts) and "7:18" not in texts
+    assert {"T/O", "MIN"} <= set(texts) and "7:18" not in texts and "TO" not in texts  # TO is the turnovers' label

@@ -1,5 +1,5 @@
-"""The NBA feed deriver's plays: baskets and their assists, free throws one at a time or as a trip, and the order of
-two plays in one read.
+"""The NBA feed deriver's plays: baskets and their assists, free throws one at a time or as a trip, turnovers and the
+steals behind them, the order of two plays in one read, and the players' lines each carries.
 
 Each trip to the line here follows a foul by the other side, so its free throws have a foul behind them.
 """
@@ -7,9 +7,9 @@ Each trip to the line here follows a foul by the other side, so its free throws 
 from __future__ import annotations
 
 from omni.core.clock import MonotonicTime
-from omni.domain.basketball import BasketballPhase, GameClock
-from omni.events.basketball import FieldGoalMade, FreeThrow, FreeThrows, ShotValue
-from omni.events.basketball_feed import FeedCaption, HeldCaption, HeldReason
+from omni.domain.basketball import BasketballPhase, GameClock, PlayerLine
+from omni.events.basketball import FieldGoalMade, FreeThrow, FreeThrows, PersonalFoul, ShotValue, Turnover
+from omni.events.basketball_feed import FeedCaption, FeedUpdate, HeldCaption, HeldReason
 from tests.basketball_feed_game import A, H, Game, clock, told, told_as
 
 TWO, THREE = ShotValue.TWO, ShotValue.THREE
@@ -55,7 +55,11 @@ def test_a_basket_names_its_assister_when_the_team_has_exactly_one_basket_and_on
     update = game.lines(at_clock=clock(5, 41))
     assert told(update) == [FieldGoalMade(side=A, shooter="S.Sharpe", value=THREE, assister="D.Avdija")]
     assert update.captions[0] == FeedCaption(
-        caption=told(update)[0], seen_at=MonotonicTime(game.at), period=1, clock=GameClock(clock(5, 41))
+        caption=told(update)[0],
+        seen_at=MonotonicTime(game.at),
+        period=1,
+        clock=GameClock(clock(5, 41)),
+        players=(game.players[1].line(), game.players[2].line()),
     )
     assert update.at == MonotonicTime(game.at)
 
@@ -435,4 +439,152 @@ def test_a_trip_still_open_when_the_game_goes_final_is_told_at_the_next_lines_re
     game.slate(phase=BasketballPhase.FINAL, score=(2, 0))
     assert told(game.lines(at_clock=None), FreeThrows) == [
         FreeThrows(side=A, shooter="S.Sharpe", made=2, attempted=2, game_made=2, game_attempted=2)
+    ]
+
+
+# --- the players' lines a caption carries -------------------------------------------------------------------
+
+
+def _carried(update: FeedUpdate) -> list[tuple[str, ...]]:
+    """Each caption's carried lines, by name."""
+    return [tuple(line.name for line in told.players) for told in update.captions]
+
+
+def _line(game: Game, key: int) -> PlayerLine:
+    return game.players[key].line()
+
+
+def test_a_basket_carries_its_scorers_and_assisters_lines_from_the_read_that_told_it() -> None:
+    game = _game()
+    game.bump(11, fg=1)
+    game.lines()
+    game.bump(11, dreb=1)  # the scorer's line moves on in the read that brings the late assist
+    game.bump(12, ast=1)
+    late = game.lines()
+    assert told(late) == [FieldGoalMade(side=H, shooter="A.Edwards", value=TWO, assister="N.Reid")]
+    assert late.captions[0].players == (_line(game, 11), _line(game, 12))
+    assert late.captions[0].players[0].defensive_rebounds == 1
+    game.bump(1, fg=1)
+    game.lines()
+    alone = game.lines()  # no assist came: told alone, with the scorer's line
+    assert _carried(alone) == [("S.Sharpe",)] and alone.captions[0].players == (_line(game, 1),)
+
+
+def test_several_baskets_at_once_each_carry_their_scorers_line_alone() -> None:
+    game = _game()
+    game.bump(1, fg=1)
+    game.bump(3, fg=1, three=1)
+    game.bump(2, ast=1)
+    assert _carried(game.lines()) == [("S.Sharpe",), ("J.Grant",)]
+
+
+def test_a_foul_carries_the_foulers_line_with_the_foul_counted() -> None:
+    game = _game()
+    game.bump(11, pf=1)
+    update = game.lines()
+    assert told(update) == [PersonalFoul(side=H, player="A.Edwards", count=1)]
+    assert update.captions[0].players == (_line(game, 11),) and update.captions[0].players[0].fouls == 1
+
+
+def test_a_free_throw_and_a_trip_carry_the_shooters_line() -> None:
+    game = _game()
+    _fouled(game)
+    game.bump(1, fta=1, ftm=1)
+    landed = game.lines()
+    assert landed.captions[0].players == (_line(game, 1),) and landed.captions[0].players[0].points == 1
+    game.bump(1, fta=2, ftm=1)
+    game.lines()
+    game.bump(11, fg=1)
+    game.bump(12, ast=1)
+    ended = game.lines()
+    assert _carried(ended) == [("S.Sharpe",), ("A.Edwards", "N.Reid")]
+    assert ended.captions[0].players == (_line(game, 1),)
+
+
+def test_a_trip_a_slate_ends_carries_the_shooters_line_from_the_last_lines_read() -> None:
+    game = _game(at_clock=clock(1, 26))
+    _fouled(game)
+    game.bump(1, fta=2, ftm=2)
+    game.lines()
+    shooter = _line(game, 1)
+    game.bump(1, dreb=1)  # not read yet: a slate tells the trip, from the lines read before it
+    ended = game.slate(at_clock=clock(1, 5))  # 21 s on
+    assert told(ended) == [FreeThrows(side=A, shooter="S.Sharpe", made=2, attempted=2, game_made=2, game_attempted=2)]
+    assert ended.captions[0].players == (shooter,)
+
+
+# --- turnovers ----------------------------------------------------------------------------------------------
+
+
+def test_a_turnover_no_steal_explains_is_the_side_that_lost_it_with_the_players_line() -> None:
+    game = _game()
+    game.bump(1, tov=1)
+    update = game.lines()
+    assert told(update) == [Turnover(side=A, player="S.Sharpe")]
+    assert update.captions[0].players == (_line(game, 1),) and update.captions[0].players[0].turnovers == 1
+
+
+def test_a_turnover_with_the_other_sides_one_steal_is_the_stealers_play_with_both_lines() -> None:
+    game = _game()
+    game.bump(1, tov=1)
+    game.bump(12, stl=1)
+    update = game.lines()
+    assert told(update) == [Turnover(side=H, player="S.Sharpe", stealer="N.Reid")]
+    assert update.captions[0].players == (_line(game, 12), _line(game, 1))
+
+
+def test_a_steal_pairs_only_when_the_read_leaves_no_doubt_and_otherwise_the_turnovers_go_alone() -> None:
+    game = _game()
+    game.bump(1, tov=1)
+    game.bump(3, tov=1)  # two turnovers: which one was stolen?
+    game.bump(12, stl=1)
+    assert told(game.lines()) == [Turnover(side=A, player="S.Sharpe"), Turnover(side=A, player="J.Grant")]
+    game.bump(1, tov=1)
+    game.bump(12, stl=1)
+    game.bump(13, stl=1)  # two stealers for one turnover
+    assert told(game.lines()) == [Turnover(side=A, player="S.Sharpe")]
+    game.bump(1, tov=1)
+    game.bump(12, stl=2)  # one player's two steals
+    assert told(game.lines()) == [Turnover(side=A, player="S.Sharpe")]
+    game.bump(12, stl=1)  # a steal with no turnover to pair
+    assert told(game.lines()) == []
+
+
+def test_an_offensive_foul_is_told_once_as_the_foul_and_a_later_turnover_of_the_same_line_alone() -> None:
+    game = _game()
+    game.bump(1, pf=1, tov=1)
+    assert told(game.lines()) == [PersonalFoul(side=A, player="S.Sharpe", count=1)]
+    game.bump(1, pf=1, tov=2)  # a foul and two turnovers: one of them was the foul
+    assert told(game.lines()) == [
+        PersonalFoul(side=A, player="S.Sharpe", count=2),
+        Turnover(side=A, player="S.Sharpe"),
+    ]
+
+
+def test_a_turnover_or_a_steal_moved_to_a_teammate_is_no_new_one_and_one_taken_back_no_caption() -> None:
+    game = _game()
+    game.bump(1, tov=1)
+    game.bump(12, stl=1)
+    game.lines()
+    game.bump(1, tov=-1)
+    game.bump(3, tov=1)
+    game.bump(12, stl=-1)
+    game.bump(13, stl=1)
+    assert game.lines().captions == ()
+    game.bump(13, stl=-1)
+    game.bump(12, stl=1)  # moved back, beside a new turnover: no steal to pair it with
+    game.bump(2, tov=1)
+    assert told(game.lines()) == [Turnover(side=A, player="D.Avdija")]
+    game.bump(2, tov=-1)
+    assert game.lines().captions == ()
+
+
+def test_a_turnover_takes_its_place_among_a_reads_plays_by_the_feeds_row_order() -> None:
+    game = _game()
+    game.bump(11, tov=1)
+    game.bump(1, fg=1)
+    game.bump(2, ast=1)
+    assert told(game.lines()) == [
+        FieldGoalMade(side=A, shooter="S.Sharpe", value=TWO, assister="D.Avdija"),
+        Turnover(side=H, player="A.Edwards"),
     ]

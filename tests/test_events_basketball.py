@@ -1,4 +1,4 @@
-"""Basketball's captions: what each event accepts, and its words on the board."""
+"""Basketball's captions: what each event accepts, its words on the board, and the players it features."""
 
 from __future__ import annotations
 
@@ -14,26 +14,46 @@ from omni.events.basketball import (
     CaptionLines,
     CaptionWords,
     ChallengeWon,
+    FeaturedPlayer,
     FieldGoalMade,
     FreeThrow,
     FreeThrows,
     PersonalFoul,
+    PlayerRole,
     ShotValue,
     TechnicalFoul,
     TimeoutTaken,
+    Turnover,
 )
 
 A, H = HomeAway.AWAY, HomeAway.HOME
 CODES = BySide("POR", "MIN")
 
 
-def test_a_made_basket_names_its_value_and_its_assister() -> None:
+def test_a_made_basket_names_its_team_its_value_and_its_assister() -> None:
     three = FieldGoalMade(side=A, shooter="S.Sharpe", value=ShotValue.THREE, assister="D.Avdija")
+    narrow = CaptionLines("POR: 3PT FG GOOD", "S.Sharpe (D.Avdija asst.)")
     assert three.words(CODES) == CaptionWords(
-        tone=PlayTone.SCORE, headline="3-POINT FG GOOD", detail="S.Sharpe (D.Avdija asst.)"
+        tone=PlayTone.SCORE,
+        headline="POR: 3-POINT FG GOOD",
+        detail="S.Sharpe (D.Avdija asst.)",
+        narrow=(narrow, narrow),
     )
     two = FieldGoalMade(side=H, shooter="A.Edwards", value=ShotValue.TWO)
-    assert two.words(CODES) == CaptionWords(tone=PlayTone.SCORE, headline="2-POINT FG GOOD", detail="A.Edwards")
+    narrow = CaptionLines("MIN: 2PT FG GOOD", "A.Edwards")
+    assert two.words(CODES) == CaptionWords(
+        tone=PlayTone.SCORE, headline="MIN: 2-POINT FG GOOD", detail="A.Edwards", narrow=(narrow, narrow)
+    )
+
+
+def test_a_made_basket_features_its_scorer_then_its_assister() -> None:
+    assert FieldGoalMade(side=A, shooter="S.Sharpe", value=ShotValue.THREE, assister="D.Avdija").featured == (
+        FeaturedPlayer("S.Sharpe", PlayerRole.SCORER),
+        FeaturedPlayer("D.Avdija", PlayerRole.ASSISTER),
+    )
+    assert FieldGoalMade(side=H, shooter="A.Edwards", value=ShotValue.TWO).featured == (
+        FeaturedPlayer("A.Edwards", PlayerRole.SCORER),
+    )
 
 
 @pytest.mark.parametrize("names", [("", None), ("A.Edwards", "")])
@@ -43,19 +63,25 @@ def test_a_made_basket_names_real_players(names: tuple[str, str | None]) -> None
 
 
 @pytest.mark.parametrize(
-    "made, attempted, headline, tone",
+    "made, attempted, headline, narrow, tone",
     [
-        (2, 2, "FREE THROWS GOOD", PlayTone.SCORE),
-        (1, 1, "FREE THROW GOOD", PlayTone.SCORE),
-        (1, 2, "1 OF 2 FREE THROWS", PlayTone.SCORE),
-        (2, 3, "2 OF 3 FREE THROWS", PlayTone.SCORE),
-        (0, 2, "FREE THROWS MISSED", PlayTone.STANDARD),
-        (0, 1, "FREE THROW MISSED", PlayTone.STANDARD),
+        (2, 2, "MIN: FREE THROWS GOOD", "MIN: 2 OF 2 FT", PlayTone.SCORE),
+        (1, 1, "MIN: FREE THROW GOOD", "MIN: FT GOOD", PlayTone.SCORE),
+        (1, 2, "MIN: 1 OF 2 FT", None, PlayTone.SCORE),
+        (2, 3, "MIN: 2 OF 3 FT", None, PlayTone.SCORE),
+        (0, 2, "MIN: 0 OF 2 FT", None, PlayTone.STANDARD),
+        (0, 1, "MIN: FT MISSED", None, PlayTone.STANDARD),
     ],
 )
-def test_free_throws_say_how_many_went_in(made: int, attempted: int, headline: str, tone: PlayTone) -> None:
+def test_free_throws_say_whose_they_were_and_how_many_went_in(
+    made: int, attempted: int, headline: str, narrow: str | None, tone: PlayTone
+) -> None:
     trip = FreeThrows(side=H, shooter="A.Edwards", made=made, attempted=attempted, game_made=6, game_attempted=9)
-    assert trip.words(CODES) == CaptionWords(tone=tone, headline=headline, detail="A.Edwards (6/9 FT)")
+    lines = CaptionLines(narrow, "A.Edwards (6/9 FT)") if narrow is not None else None
+    assert trip.words(CODES) == CaptionWords(
+        tone=tone, headline=headline, detail="A.Edwards (6/9 FT)", narrow=(lines, lines) if lines else None
+    )
+    assert trip.featured == (FeaturedPlayer("A.Edwards", PlayerRole.SHOOTER),)
 
 
 _TRIP: dict[str, Any] = {
@@ -87,24 +113,25 @@ def test_free_throws_refuse_what_doesnt_add_up(changes: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize(
-    "place, made, headline, result, tone",
+    "place, made, headline, tone",
     [
-        (1, True, "FREE THROW 1 GOOD", "GOOD 6/7 FT", PlayTone.SCORE),
-        (2, False, "FREE THROW 2 MISSED", "MISSED 6/7 FT", PlayTone.STANDARD),
-        (3, True, "FREE THROW 3 GOOD", "GOOD 6/7 FT", PlayTone.SCORE),
+        (1, True, "MIN: FT 1 GOOD", PlayTone.SCORE),
+        (2, False, "MIN: FT 2 MISSED", PlayTone.STANDARD),
+        (3, True, "MIN: FT 3 GOOD", PlayTone.SCORE),
     ],
 )
-def test_a_free_throw_says_its_place_and_result_but_never_the_trips_size(
-    place: int, made: bool, headline: str, result: str, tone: PlayTone
+def test_a_free_throw_says_whose_it_was_its_place_and_result_but_never_the_trips_size(
+    place: int, made: bool, headline: str, tone: PlayTone
 ) -> None:
     shot = FreeThrow(side=H, shooter="A.Edwards", place=place, made=made, game_made=6, game_attempted=7)
     assert shot.words(CODES) == CaptionWords(
         tone=tone,
         headline=headline,
         detail="A.Edwards (6/7 FT)",
-        narrow=(CaptionLines(f"FREE THROW {place}", "A.Edwards"), CaptionLines(f"FREE THROW {place}", result)),
+        narrow=(CaptionLines(headline, "A.Edwards"), CaptionLines(headline, "6/7 FT")),
     )
     assert "OF" not in headline
+    assert shot.featured == (FeaturedPlayer("A.Edwards", PlayerRole.SHOOTER),)
 
 
 _SHOT: dict[str, Any] = {
@@ -140,19 +167,20 @@ def test_a_technical_names_the_side_charged_and_the_shooter_but_no_one_charged(m
     technical = TechnicalFoul(side=A, shooter="A.Edwards", made=made, game_made=5, game_attempted=6)
     assert technical.words(CODES) == CaptionWords(
         tone=PlayTone.ALERT,
-        headline="TECHNICAL: POR",
+        headline="POR: TECHNICAL",
         detail=f"A.Edwards FT {result} (5/6)",
         narrow=(
-            CaptionLines("TECHNICAL: POR", "A.Edwards FT"),
-            CaptionLines("TECHNICAL: POR", f"{result} 5/6 FT"),
+            CaptionLines("POR: TECHNICAL", "A.Edwards FT"),
+            CaptionLines("POR: TECHNICAL", f"{result} 5/6 FT"),
         ),
     )
     assert (
         TechnicalFoul(side=H, shooter="A.George", made=True, game_made=1, game_attempted=1)
         .words(BySide("UTA", "LAL"))
         .headline
-        == "TECHNICAL: LAL"
+        == "LAL: TECHNICAL"
     )
+    assert technical.featured == ()  # a ruling keeps its words all turn
 
 
 @pytest.mark.parametrize(
@@ -174,11 +202,16 @@ def test_a_technical_refuses_a_game_line_that_leaves_its_free_throw_out(changes:
 
 
 @pytest.mark.parametrize("count, detail", [(1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th"), (6, "6th")])
-def test_a_foul_names_the_players_count(count: int, detail: str) -> None:
+def test_a_foul_names_the_foulers_team_and_the_players_count(count: int, detail: str) -> None:
     foul = PersonalFoul(side=A, player="D.Clingan", count=count)
+    narrow = CaptionLines("POR: FOUL", f"D.Clingan ({detail} foul)")
     assert foul.words(CODES) == CaptionWords(
-        tone=PlayTone.ALERT, headline="PERSONAL FOUL", detail=f"D.Clingan ({detail} foul)"
+        tone=PlayTone.ALERT,
+        headline="POR: PERSONAL FOUL",
+        detail=f"D.Clingan ({detail} foul)",
+        narrow=(narrow, narrow),
     )
+    assert foul.featured == (FeaturedPlayer("D.Clingan", PlayerRole.FOULER),)
 
 
 @pytest.mark.parametrize("changes", [{"count": 0}, {"count": 7}, {"player": ""}], ids=str)
@@ -187,11 +220,35 @@ def test_a_foul_refuses_an_impossible_count(changes: dict[str, Any]) -> None:
         PersonalFoul(**{"side": A, "player": "D.Clingan", "count": 2, **changes})
 
 
-def test_a_timeout_names_the_team_and_whats_left() -> None:
-    assert TimeoutTaken(side=A, left=4).words(CODES) == CaptionWords(
-        tone=PlayTone.ALERT, headline="TIMEOUT POR", detail="4 LEFT"
+def test_a_turnover_with_a_steal_is_the_stealers_play_and_features_him_then_the_player_who_lost_it() -> None:
+    steal = Turnover(side=H, player="D.Clingan", stealer="N.Reid")
+    assert steal.words(CODES) == CaptionWords(
+        tone=PlayTone.TURNOVER, headline="MIN: STEAL", detail="N.Reid (D.Clingan TO)"
     )
-    assert TimeoutTaken(side=H, left=0).words(CODES).headline == "TIMEOUT MIN"
+    assert steal.featured == (
+        FeaturedPlayer("N.Reid", PlayerRole.STEALER),
+        FeaturedPlayer("D.Clingan", PlayerRole.BALL_LOSER),
+    )
+
+
+def test_a_turnover_with_no_steal_is_the_side_that_lost_it_and_features_the_player_who_did() -> None:
+    lost = Turnover(side=A, player="D.Clingan")
+    assert lost.words(CODES) == CaptionWords(tone=PlayTone.TURNOVER, headline="POR: TURNOVER", detail="D.Clingan")
+    assert lost.featured == (FeaturedPlayer("D.Clingan", PlayerRole.BALL_LOSER),)
+
+
+@pytest.mark.parametrize("names", [("", None), ("D.Clingan", "")])
+def test_a_turnover_names_real_players(names: tuple[str, str | None]) -> None:
+    with pytest.raises(ValueError):
+        Turnover(side=A, player=names[0], stealer=names[1])
+
+
+def test_a_timeout_names_the_team_and_whats_left_and_features_no_one() -> None:
+    assert TimeoutTaken(side=A, left=4).words(CODES) == CaptionWords(
+        tone=PlayTone.ALERT, headline="POR: TIMEOUT", detail="4 LEFT"
+    )
+    assert TimeoutTaken(side=H, left=0).words(CODES).headline == "MIN: TIMEOUT"
+    assert TimeoutTaken(side=H, left=0).featured == ()
 
 
 @pytest.mark.parametrize("left", [-1, 7])
@@ -202,17 +259,18 @@ def test_a_timeout_leaves_no_more_than_six(left: int) -> None:
 
 def test_a_won_challenge_reverses_the_call_and_names_the_change_when_a_line_shows_one() -> None:
     plain = ChallengeWon(side=A).words(CODES)
-    first = CaptionLines("POR CHALLENGE", "CALL REVERSED")
-    assert plain == CaptionWords(
-        tone=PlayTone.ALERT, headline="POR CHALLENGE WON", detail="CALL REVERSED", narrow=(first, first)
+    first = CaptionLines("POR: CHALLENGE", "CALL REVERSED")
+    assert plain == CaptionWords(  # a call changed reads in red
+        tone=PlayTone.TURNOVER, headline="POR: CHALLENGE WON", detail="CALL REVERSED", narrow=(first, first)
     )
     block = PlayerCallChange(change=CallChange.FOUL_TO_BLOCK, player="T.Camara")
     assert ChallengeWon(side=A, change=block).words(CODES) == CaptionWords(
-        tone=PlayTone.ALERT,
-        headline="POR CHALLENGE WON",
+        tone=PlayTone.TURNOVER,
+        headline="POR: CHALLENGE WON",
         detail="BLOCK, NOT FOUL: T.Camara",
         narrow=(first, CaptionLines("BLOCK, NOT FOUL", "T.Camara")),
     )
+    assert ChallengeWon(side=A, change=block).featured == ()  # the player is the one the call was about
 
 
 @pytest.mark.parametrize(
@@ -225,9 +283,9 @@ def test_a_won_challenge_reverses_the_call_and_names_the_change_when_a_line_show
 )
 def test_a_reversal_with_no_challenge_names_no_one_who_asked(change: CallChange, detail: str, words: str) -> None:
     reversal = CallReversed(change=PlayerCallChange(change=change, player="J.Randle"))
-    assert reversal.side is None
+    assert reversal.side is None and reversal.featured == ()
     assert reversal.words(CODES) == CaptionWords(
-        tone=PlayTone.ALERT,
+        tone=PlayTone.TURNOVER,
         headline="CALL REVERSED",
         detail=detail,
         narrow=(CaptionLines("CALL REVERSED", words), CaptionLines("CALL REVERSED", "J.Randle")),

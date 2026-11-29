@@ -17,7 +17,9 @@ deterministic `AppLoop`; everything testable lives in `runner.py` / `loop.py`.
 the league is off and why, and runs the others. NFL's games are held back by ``--nfl-delay``, NBA's by
 ``--nba-delay``, MLB's by ``--delay``. Every league asks through one poll plan, each ask spending its own provider's
 account. ``--balldontlie-plan`` names the BALLDONTLIE tier the key is on, free unless you say otherwise: Free reads
-the day's games alone, so NBA's cards have no captions or stat panels; ALL-STAR adds the players' lines.
+the day's games alone, so NBA's cards have no captions, stat panels or foul counts; ALL-STAR adds the players' lines.
+``--nba-period`` is how NBA's cards name the period beside the clock: ``ordinal`` (``1st`` to ``4th``, then ``OT``),
+the default, or ``pips`` (four quarter pips).
 
 The board policy's settings (`omni.policy.settings.PolicySettings`): ``--board-policy`` picks the policy
 (``1``, `omni-board-policy/1`, unless you say ``2``: policy 2 is opt-in until its live path has passed a staffed
@@ -90,6 +92,7 @@ from omni.panels.geometry import geometry_for
 from omni.policy.settings import Mutes, PolicySettings
 from omni.preferences.favorites import AppliedMigration, Favorites, parse_favorites
 from omni.renderers.image import LogoStore
+from omni.renderers.period_style import PeriodStyle
 from omni.renderers.text_lane import DEFAULT_MARQUEE, ScrollSpeed
 from omni.tower.board import BoardPolicy
 from omni.tower.interruption import InterruptionPolicy
@@ -204,6 +207,12 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         choices=["slow", "medium", "fast"],
         default="slow",
         help="how fast scrolling lines move at their peak: slow, medium (1.25x) or fast (1.5x)",
+    )
+    parser.add_argument(
+        "--nba-period",
+        choices=[style.value for style in PeriodStyle],
+        default=PeriodStyle.ORDINAL.value,
+        help="how NBA's cards name the period: ordinal (1st to 4th, then OT; the default) or pips (four quarter pips)",
     )
     parser.add_argument("--fps", type=float, default=10.0, help="frames drawn a second (marquees move this fast)")
     parser.add_argument(
@@ -354,6 +363,7 @@ def _versions(args: argparse.Namespace, source: SourceRevision) -> Versions:
             nfl_delay=timedelta(seconds=args.nfl_delay),
             nba_delay=timedelta(seconds=args.nba_delay) if League.NBA in args.leagues else None,
             nba_plan=BalldontliePlan(args.balldontlie_plan) if League.NBA in args.leagues else None,
+            nba_period=PeriodStyle(args.nba_period) if League.NBA in args.leagues else None,
         ),
         rules=RULES,
         source=source,
@@ -476,6 +486,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
         logos=LogoStore(),  # resolve committed team tiles from assets/ (lazy, cached)
         display_timezone=zone,
         marquee=DEFAULT_MARQUEE.at(ScrollSpeed(args.scroll_speed)),
+        period_style=PeriodStyle(args.nba_period),
         policy=_board_policy(args),
         settings=args.settings,
         interruptions=InterruptionPolicy(),  # a sleep, a stall or a lost panel is noticed and taken in

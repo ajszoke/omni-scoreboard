@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import pytest
+
 from omni.app.nba_feeds import NbaReading, SeasonResults
 from omni.app.nba_pipeline import LiveBasketballPipeline, NbaCardPolicy
 from omni.app.pipeline import MeterReading, PipelineResult
@@ -26,12 +28,14 @@ from omni.core.ids import LeagueScopedId
 from omni.core.time import DurationSeconds
 from omni.domain.baseball import WinLossRecord, WinProbability
 from omni.domain.basketball import (
+    BySide,
     FavoriteLine,
     BasketballGameState,
     BasketballPhase,
     BasketballSide,
     GameClock,
     PlayerLine,
+    ScoringRun,
     StandingRanks,
 )
 from omni.domain.basketball_reads import LinesRead, PlayerKey, RosterLine, SlateRead
@@ -88,8 +92,8 @@ def _state(
     )
 
 
-def _line(name: str, fgm: int, plus_minus: int = 0) -> PlayerLine:
-    return player(name, plus_minus, fgm, fgm + 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0)
+def _line(name: str, fgm: int, plus_minus: int = 0, fouls: int = 0) -> PlayerLine:
+    return player(name, plus_minus, fgm, fgm + 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, fouls)
 
 
 @dataclass(slots=True)
@@ -313,16 +317,75 @@ def test_a_basket_from_the_lines_clears_the_delay_and_holds_the_panel_for_a_turn
     ]
     assert isinstance(caption, CaptionPanel)
     assert caption.caption == FieldGoalMade(side=A, shooter="A.Shooter", value=ShotValue.TWO)
+    assert caption.players == (_line("A.Shooter", 1),)  # as the read that told it had them, for its second half
+
+
+def test_a_turnover_set_aside_for_the_basket_behind_it_is_said_so() -> None:
+    board = _Board()
+    _under_way(board)
+    lost = player("A.Shooter", 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0)  # a turnover, first in the feed's rows
+    board.players(
+        (1, A, lost), (2, H, _line("H.Home", 1)), (3, H, player("H.Helper", 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0))
+    )
+    board.slate(_state(scores=(10, 10)))
+    skipped = board.refresh(30 * S).skipped
+    assert skipped == ("nba:balldontlie:1: caption 1 (Turnover) set aside for a play behind it",)
+    assert isinstance(board.bottom(), CaptionPanel) and isinstance(board.bottom().caption, FieldGoalMade)
 
 
 def test_on_the_slate_alone_the_panel_has_no_captions_and_shows_the_line_score() -> None:
     board = _Board(lines=False)
     _under_way(board)
-    board.players((1, A, _line("A.Shooter", 1)))
+    board.players((1, A, _line("A.Shooter", 1, fouls=1)))
     board.slate(_state(clock=5800))
     board.run(2)
     board.slate(_state(clock=5800, scores=(12, 8), timeouts=(6, 7)))  # a timeout, told from the slate alone
     assert board.run(90) == [(32, "LineScorePanel")]  # no caption, no stat panel
+    assert _fouls(board) == BySide(None, None)  # nor a foul count
+
+
+# --- live: each team's fouls this period ------------------------------------------------------------------------
+
+
+def _fouls(board: _Board) -> BySide[int | None]:
+    card = board.card()
+    assert card is not None
+    fouls: BySide[int | None] = card.payload.fouls
+    return fouls
+
+
+def test_each_teams_fouls_this_period_reach_the_card_with_the_lines_that_told_them() -> None:
+    board = _Board()
+    board.slate(_state())
+    board.players((1, A, _line("A.Shooter", 0, fouls=1)), (2, H, _line("H.Home", 0)))  # the baseline seeds the first
+    board.refresh(31 * S)
+    assert _fouls(board) == BySide(1, 0)
+    board.players((2, H, _line("H.Home", 0, fouls=2)))
+    board.refresh(S)
+    assert _fouls(board) == BySide(1, 0)  # still inside the delay
+    board.refresh(30 * S)
+    assert _fouls(board) == BySide(1, 2)
+    board.slate(_state(period=2, clock=7000))
+    board.players((1, A, _line("A.Shooter", 0, fouls=2)), period=2)
+    board.refresh(31 * S)
+    assert _fouls(board) == BySide(1, 0)  # the second period counts afresh
+
+
+def test_after_a_host_s_gap_no_count_shows_and_a_period_begun_before_the_new_baseline_stays_unknown() -> None:
+    board = _Board()
+    board.slate(_state())
+    board.players((1, A, _line("A.Shooter", 0, fouls=1)), (2, H, _line("H.Home", 0)))
+    board.refresh(31 * S)
+    gap = Interruption(
+        serial=1, reason=InterruptionReason.HOST_SUSPEND, before=board.clock.read(), after=board.clock.read()
+    )
+    board.pipeline.interrupted(gap)
+    board.slate(_state(period=2, clock=5000))
+    board.refresh(S)
+    assert _fouls(board) == BySide(None, None)
+    board.players((2, H, _line("H.Home", 0, fouls=3)), period=2)  # the new baseline, midway through the second
+    board.refresh(31 * S)
+    assert _fouls(board) == BySide(None, None)
 
 
 def test_a_caption_no_frame_carried_in_time_is_dropped_and_said_so() -> None:
@@ -630,3 +693,62 @@ def test_the_meter_stands_beside_a_state_only_with_a_reading_no_newer_than_it_an
     assert board.card().payload.win_probability == early.value  # type: ignore[union-attr]  # an older one doesn't replace it
     board.refresh(4 * 60 * S)  # past the delay and three minutes since it arrived
     assert board.card().payload.win_probability is None  # type: ignore[union-attr]
+
+
+# --- live: the observed run ---------------------------------------------------------------------------------------
+
+
+def _scored(away: int, home: int, clock: int, period: int = 1) -> BasketballGameState:
+    """A state in play whose points by period add up: every point in the period under way."""
+
+    def side(score: int) -> BasketballSide:
+        return BasketballSide(score=score, periods=(0,) * (period - 1) + (score,), timeouts=5)
+
+    return BasketballGameState(phase=LIVE, period=period, away=side(away), home=side(home), clock=GameClock(clock))
+
+
+def _home_run(
+    board: _Board, *, away: int = 10, period: int = 1, clocks: tuple[int, int, int] = (6000, 5850, 5700)
+) -> None:
+    """Three slate reads 5 s apart, from 8 at home: LAL's 3, then 3 more, a 6-0 run once the last clears the delay."""
+    for i, (home, clock) in enumerate(zip((8, 11, 14), clocks)):
+        if i:
+            board.refresh(5 * S)
+        board.slate(_scored(away, home, clock, period))
+
+
+def test_an_observed_run_rides_the_card_once_its_samples_clear_the_delay_and_goes_24_s_after_its_newest() -> None:
+    board = _Board(lines=False)
+    _home_run(board)  # the last read arrives at 10 s
+    board.refresh(29 * S)
+    payload = board.card().payload  # type: ignore[union-attr]
+    assert payload.state.home.score == 11 and payload.run is None  # never ahead of the score beside it
+    assert board.pipeline.next_deadline(board.clock.read()) == MonotonicTime(40.0)
+    board.refresh(S)
+    run = ScoringRun(team=H, scored=6, allowed=0, span_seconds=30)
+    assert board.card().payload.run == run  # type: ignore[union-attr]
+    assert board.pipeline.next_deadline(board.clock.read()) == MonotonicTime(64.0)
+    board.refresh(23 * S)
+    assert board.card().payload.run == run  # type: ignore[union-attr]
+    board.refresh(S)
+    assert board.card().payload.run is None  # type: ignore[union-attr]
+
+
+def test_a_host_s_gap_ends_the_run_on_the_card() -> None:
+    board = _Board(lines=False)
+    _home_run(board)
+    board.refresh(30 * S)
+    assert board.card().payload.run is not None  # type: ignore[union-attr]
+    now = board.clock.read()
+    board.pipeline.interrupted(Interruption(serial=1, reason=InterruptionReason.HOST_SUSPEND, before=now, after=now))
+    board.refresh(S)
+    assert board.card().payload.run is None  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("away, shown", [(18, True), (17, False)])  # four apart at the end, or three
+def test_a_late_close_game_s_card_leaves_the_run_to_the_close_game_alert(away: int, shown: bool) -> None:
+    board = _Board(lines=False)
+    _home_run(board, away=away, period=4, clocks=(1300, 1150, 1000))  # it ends at Q4 1:40
+    board.refresh(30 * S)
+    run = board.card().payload.run  # type: ignore[union-attr]
+    assert run == (ScoringRun(team=H, scored=6, allowed=0, span_seconds=30) if shown else None)

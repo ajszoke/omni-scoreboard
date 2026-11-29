@@ -337,6 +337,35 @@ def test_a_new_presentation_goes_up_with_its_own_first_frame() -> None:
     assert _up_for(clock, 38.0, presentation="first") == 0.0  # back again: a new time on the board
 
 
+def _went_up(
+    clock: LaneClock, seconds: float, *parts: str, presentation: str = "card", commit: bool = True
+) -> list[float]:
+    """How far into ``presentation`` a frame at ``seconds`` says each of ``parts`` went up."""
+    frame = clock.frame(presentation, MonotonicTime(seconds))
+    went = [frame.went_up(part) for part in parts]
+    if commit:
+        frame.commit()
+    return went
+
+
+def test_a_part_went_up_in_the_first_frame_taken_of_its_unbroken_run() -> None:
+    clock = LaneClock()
+    _up_for(clock, 100.0)  # the presentation goes up
+    assert _went_up(clock, 106.5, "caption", commit=False) == [6.5]  # drawn, but the display never took it
+    assert _went_up(clock, 107.0, "caption") == [7.0]  # this one it took: the part went up here
+    assert _went_up(clock, 113.0, "caption", "caption") == [7.0, 7.0]
+    assert _went_up(clock, 114.0, "other") == [14.0]  # a frame without it ends its run
+    assert _went_up(clock, 115.0, "caption", "other") == [15.0, 14.0]  # back: up anew
+
+
+def test_a_new_presentation_starts_its_parts_afresh() -> None:
+    clock = LaneClock()
+    _went_up(clock, 10.0, "caption", presentation="first")
+    assert _went_up(clock, 20.0, "caption", presentation="first") == [0.0]
+    assert _went_up(clock, 21.0, "caption", presentation="second") == [0.0]
+    assert _went_up(clock, 30.0, "caption", presentation="second") == [0.0]
+
+
 def test_speeds_raise_the_top_speed_at_one_acceleration_and_keep_the_holds() -> None:
     styles = {speed: DEFAULT_MARQUEE.at(speed) for speed in ScrollSpeed}
     assert [styles[speed].cruise_px_per_s for speed in ScrollSpeed] == [10.0, 12.5, 15.0]

@@ -1,12 +1,24 @@
 """Basketball's events: the taxonomy, and the plays and rulings a board captions.
 
 A caption says only what the data can establish: a made basket (with its assister when one is known), a free throw
-as it lands or a whole trip to the line, a personal foul and the player's count, a technical foul seen through its
-free throw, a timeout and what's left, a won challenge, and a call taken back with no challenge signal. Each is a typed event, and its words on the board (the headline, the detail and the tone
-they're drawn in) come from the event, never from free text.
+as it lands or a whole trip to the line, a personal foul and the player's count, a turnover (with the steal behind
+it when one is known), a technical foul seen through its free throw, a timeout and what's left, a won challenge, and
+a call taken back with no challenge signal. Each is a typed event, and its words on the board (the headline, the
+detail and the tone they're drawn in) come from the event, never from free text.
 
-A ruling's full lines don't fit a 16-character lane, so a ruling also words itself for one: a pair of lines for
-each 6 s half of its turn (`CaptionWords.narrow`).
+A headline that belongs to a side leads with the code the card draws for it: the scorer's (``MIN: 3-POINT FG
+GOOD``), the shooter's, the fouler's, the stealer's (``MIN: STEAL``) or else the side that lost the ball, the side a
+technical is charged to (``LAL: TECHNICAL``), and the side whose timeout or challenge it was. A call taken back with
+no challenge belongs to no side, and names none.
+
+Every headline fits the quad's 6x10 lane (21 characters). One too long for a 16-character lane also comes in fewer
+words for one, and a ruling's full lines don't fit one either, so it comes as a pair of lines for each 6 s half of
+its turn (`CaptionWords.narrow`).
+
+A play features the players it names (`featured`), the main one first, each in the part they played
+(`PlayerRole`): the scorer and then the assister, the shooter, the fouler, the stealer and then the player who lost
+the ball. Held a whole turn, its caption turns to their stat lines for the turn's second half, each showing the
+stats that tell that part. A timeout and a ruling feature no one, so they keep their words all turn.
 """
 
 from __future__ import annotations
@@ -25,13 +37,16 @@ __all__ = [
     "CaptionLines",
     "CaptionWords",
     "ChallengeWon",
+    "FeaturedPlayer",
     "FieldGoalMade",
     "FreeThrow",
     "FreeThrows",
     "PersonalFoul",
+    "PlayerRole",
     "ShotValue",
     "TechnicalFoul",
     "TimeoutTaken",
+    "Turnover",
 ]
 
 
@@ -58,7 +73,7 @@ class CaptionWords:
     """An event in a board's words: a headline drawn in the event's tone, over a detail line.
 
     ``narrow`` is the wording for a 16-character lane when the lines above don't fit one: the first 6 s half's
-    lines, then the second's. None when the full lines serve both halves.
+    lines, then the second's, each headline fitting one whole. None when the full lines serve both halves.
     """
 
     tone: PlayTone
@@ -70,6 +85,41 @@ class CaptionWords:
 def _ordinal(n: int) -> str:
     suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
     return f"{n}{suffix}"
+
+
+def _headline(codes: BySide[str], side: HomeAway, words: str) -> str:
+    """A side's headline: its code, then the words (``POR: PERSONAL FOUL``)."""
+    return f"{codes[side]}: {words}"
+
+
+def _both_halves(tone: PlayTone, headline: str, narrow: str, detail: str) -> CaptionWords:
+    """Words that hold all turn, with a headline in fewer words for a 16-character lane when it differs."""
+    lines = CaptionLines(narrow, detail)
+    return CaptionWords(
+        tone=tone, headline=headline, detail=detail, narrow=None if narrow == headline else (lines, lines)
+    )
+
+
+class PlayerRole(StrEnumMixin, str, Enum):
+    """The part a featured player played, which picks the stats their line shows."""
+
+    SCORER = "scorer"
+    ASSISTER = "assister"
+    SHOOTER = "shooter"  # at the line
+    FOULER = "fouler"
+    STEALER = "stealer"
+    BALL_LOSER = "ball_loser"
+
+
+@dataclass(frozen=True, slots=True)
+class FeaturedPlayer:
+    """A player a play features, by the name its caption gives, and the part they played."""
+
+    name: str
+    role: PlayerRole
+
+
+_NO_ONE: tuple[FeaturedPlayer, ...] = ()  # the players a timeout or a ruling features
 
 
 def _named(player: str) -> None:
@@ -90,8 +140,9 @@ class ShotValue(StrEnumMixin, str, Enum):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FieldGoalMade:
-    """A made field goal, and the teammate credited with the assist when one is: ``3-POINT FG GOOD`` over
-    ``J.Grant (J.Holiday asst.)``."""
+    """A made field goal, and the teammate credited with the assist when one is: ``POR: 3-POINT FG GOOD`` over
+    ``J.Grant (J.Holiday asst.)``; ``POR: 3PT FG GOOD`` on a 16-character lane. It features the shooter, then the
+    assister."""
 
     side: HomeAway
     shooter: str
@@ -103,17 +154,31 @@ class FieldGoalMade:
         if self.assister is not None:
             _named(self.assister)
 
+    @property
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        scorer = FeaturedPlayer(self.shooter, PlayerRole.SCORER)
+        return (scorer,) if self.assister is None else (scorer, FeaturedPlayer(self.assister, PlayerRole.ASSISTER))
+
     def words(self, codes: BySide[str]) -> CaptionWords:
         detail = self.shooter if self.assister is None else f"{self.shooter} ({self.assister} asst.)"
-        return CaptionWords(tone=PlayTone.SCORE, headline=f"{self.value.points}-POINT FG GOOD", detail=detail)
+        points = self.value.points
+        return _both_halves(
+            PlayTone.SCORE,
+            _headline(codes, self.side, f"{points}-POINT FG GOOD"),
+            _headline(codes, self.side, f"{points}PT FG GOOD"),
+            detail,
+        )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FreeThrows:
     """A trip to the line: ``made`` of ``attempted`` on this trip, and the shooter's free throws for the game.
 
-    ``FREE THROWS GOOD`` over ``A.Edwards (6/6 FT)`` when every one went in; ``1 OF 2 FREE THROWS`` when some
-    did; ``FREE THROWS MISSED`` when none did. A lone free throw reads in the singular.
+    ``MIN: FREE THROWS GOOD`` over ``A.Edwards (6/6 FT)`` when every one went in (a lone free throw in the singular,
+    ``MIN: FREE THROW GOOD``). Any other headline in those words would overflow the quad's lane, so it counts in
+    free throws: ``MIN: 1 OF 2 FT`` when some went in, ``MIN: 0 OF 2 FT`` when none did, ``MIN: FT MISSED`` for a
+    lone one. A 16-character lane counts a trip that way whatever went in (``MIN: 2 OF 2 FT``), and a lone free
+    throw as ``MIN: FT GOOD``. It features the shooter.
     """
 
     side: HomeAway
@@ -132,17 +197,22 @@ class FreeThrows:
         if self.game_attempted - self.game_made < self.attempted - self.made:
             raise ValueError("the game's misses include the trip's")
 
+    @property
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        return (FeaturedPlayer(self.shooter, PlayerRole.SHOOTER),)
+
     def words(self, codes: BySide[str]) -> CaptionWords:
-        noun = "FREE THROWS" if self.attempted > 1 else "FREE THROW"
-        if self.made == self.attempted:
-            headline = f"{noun} GOOD"
-        elif self.made == 0:
-            headline = f"{noun} MISSED"
+        lone = self.attempted == 1
+        count = f"{self.made} OF {self.attempted} FT"
+        if lone:
+            headline = "FREE THROW GOOD" if self.made else "FT MISSED"
+            narrow = "FT GOOD" if self.made else headline
         else:
-            headline = f"{self.made} OF {self.attempted} {noun}"
+            headline = "FREE THROWS GOOD" if self.made == self.attempted else count
+            narrow = count
         tone = PlayTone.SCORE if self.made else PlayTone.STANDARD
         detail = f"{self.shooter} ({self.game_made}/{self.game_attempted} FT)"
-        return CaptionWords(tone=tone, headline=headline, detail=detail)
+        return _both_halves(tone, _headline(codes, self.side, headline), _headline(codes, self.side, narrow), detail)
 
 
 def _free_throw_result(made: bool) -> str:
@@ -162,11 +232,12 @@ def _free_throw_line(made: bool, game_made: int, game_attempted: int) -> None:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FreeThrow:
     """One free throw, told as it lands: its place among the shooter's free throws on the trip, whether it went
-    in, and the shooter's free throws for the game. ``FREE THROW 1 GOOD`` over ``A.Edwards (6/7 FT)``.
+    in, and the shooter's free throws for the game. ``MIN: FT 1 GOOD`` over ``A.Edwards (6/7 FT)``: ``FREE THROW``
+    spelled out would overflow the quad's lane.
 
     The words never give the trip's size: at its first free throw, a two-shot trip and a three-shot one look the
-    same. A narrow lane gives the first half to ``FREE THROW 1`` over the shooter, and the second to the result
-    with the game's line (``GOOD 6/7 FT``).
+    same. A narrow lane keeps the headline, over the shooter in the first half and the game's line (``6/7 FT``) in
+    the second. It features the shooter.
     """
 
     side: HomeAway
@@ -182,29 +253,29 @@ class FreeThrow:
             raise ValueError("a free throw's place on its trip counts from 1")
         _free_throw_line(self.made, self.game_made, self.game_attempted)
 
+    @property
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        return (FeaturedPlayer(self.shooter, PlayerRole.SHOOTER),)
+
     def words(self, codes: BySide[str]) -> CaptionWords:
-        result = _free_throw_result(self.made)
-        shot = f"FREE THROW {self.place}"
-        narrow = (
-            CaptionLines(shot, self.shooter),
-            CaptionLines(shot, f"{result} {self.game_made}/{self.game_attempted} FT"),
-        )
+        headline = _headline(codes, self.side, f"FT {self.place} {_free_throw_result(self.made)}")
+        line = f"{self.game_made}/{self.game_attempted} FT"
         return CaptionWords(
             tone=PlayTone.SCORE if self.made else PlayTone.STANDARD,
-            headline=f"{shot} {result}",
-            detail=f"{self.shooter} ({self.game_made}/{self.game_attempted} FT)",
-            narrow=narrow,
+            headline=headline,
+            detail=f"{self.shooter} ({line})",
+            narrow=(CaptionLines(headline, self.shooter), CaptionLines(headline, line)),
         )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TechnicalFoul:
-    """A technical foul, as its free throw shows it: ``TECHNICAL: LAL`` over ``A.George FT GOOD (5/6)``.
+    """A technical foul, as its free throw shows it: ``LAL: TECHNICAL`` over ``A.George FT GOOD (5/6)``.
 
-    ``side`` is the side charged: the side that didn't shoot. The data can't say whether a player, a coach or the
-    bench was charged, so the words name no one but the shooter, along with whether the free throw went in and the
-    shooter's free throws for the game. A narrow lane keeps the headline over ``A.George FT``, then over the result
-    and the game's line (``GOOD 5/6 FT``).
+    ``side`` is the side charged: the side that didn't shoot, whose code leads the headline. The data can't say
+    whether a player, a coach or the bench was charged, so the words name no one but the shooter, along with whether
+    the free throw went in and the shooter's free throws for the game. A narrow lane keeps the headline over
+    ``A.George FT``, then over the result and the game's line (``GOOD 5/6 FT``). A ruling, it features no one.
     """
 
     side: HomeAway
@@ -217,9 +288,13 @@ class TechnicalFoul:
         _named(self.shooter)
         _free_throw_line(self.made, self.game_made, self.game_attempted)
 
+    @property
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        return _NO_ONE
+
     def words(self, codes: BySide[str]) -> CaptionWords:
         result = _free_throw_result(self.made)
-        headline = f"TECHNICAL: {codes[self.side]}"
+        headline = _headline(codes, self.side, "TECHNICAL")
         narrow = (
             CaptionLines(headline, f"{self.shooter} FT"),
             CaptionLines(headline, f"{result} {self.game_made}/{self.game_attempted} FT"),
@@ -234,7 +309,8 @@ class TechnicalFoul:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PersonalFoul:
-    """A personal foul, with the player's count for the game: ``PERSONAL FOUL`` over ``D.Clingan (4th foul)``."""
+    """A personal foul, with the player's count for the game: ``POR: PERSONAL FOUL`` over ``D.Clingan (4th foul)``;
+    ``POR: FOUL`` on a 16-character lane. It features the player."""
 
     side: HomeAway
     player: str
@@ -245,15 +321,55 @@ class PersonalFoul:
         if not 1 <= self.count <= FOUL_LIMIT:
             raise ValueError(f"a player's foul count is 1..{FOUL_LIMIT}")
 
+    @property
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        return (FeaturedPlayer(self.player, PlayerRole.FOULER),)
+
     def words(self, codes: BySide[str]) -> CaptionWords:
-        return CaptionWords(
-            tone=PlayTone.ALERT, headline="PERSONAL FOUL", detail=f"{self.player} ({_ordinal(self.count)} foul)"
+        return _both_halves(
+            PlayTone.ALERT,
+            _headline(codes, self.side, "PERSONAL FOUL"),
+            _headline(codes, self.side, "FOUL"),
+            f"{self.player} ({_ordinal(self.count)} foul)",
         )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class Turnover:
+    """A player lost the ball. With a steal the same read pins on the other side, it's the stealer's play:
+    ``MIN: STEAL`` over ``N.Reid (D.Clingan TO)``, featuring the stealer and then the player who lost the ball.
+    Without one (a travel, a bad pass out of bounds), it's ``POR: TURNOVER`` over the player who lost it, featuring
+    them alone.
+
+    ``side`` is whose play it is: the stealer's side, or without a steal the side that lost the ball.
+    """
+
+    side: HomeAway
+    player: str
+    stealer: str | None = None
+
+    def __post_init__(self) -> None:
+        _named(self.player)
+        if self.stealer is not None:
+            _named(self.stealer)
+
+    @property
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        loser = FeaturedPlayer(self.player, PlayerRole.BALL_LOSER)
+        return (loser,) if self.stealer is None else (FeaturedPlayer(self.stealer, PlayerRole.STEALER), loser)
+
+    def words(self, codes: BySide[str]) -> CaptionWords:
+        if self.stealer is None:
+            headline, detail = _headline(codes, self.side, "TURNOVER"), self.player
+        else:
+            headline, detail = _headline(codes, self.side, "STEAL"), f"{self.stealer} ({self.player} TO)"
+        return CaptionWords(tone=PlayTone.TURNOVER, headline=headline, detail=detail)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class TimeoutTaken:
-    """A side's timeouts dropped by one: ``TIMEOUT POR`` over ``4 LEFT``, whatever its length class."""
+    """A side's timeouts dropped by one: ``POR: TIMEOUT`` over ``4 LEFT``, whatever its length class. It features
+    no one."""
 
     side: HomeAway
     left: int
@@ -262,8 +378,14 @@ class TimeoutTaken:
         if not 0 <= self.left < TIMEOUTS_PER_GAME:
             raise ValueError(f"a side has 0..{TIMEOUTS_PER_GAME - 1} timeouts left after taking one")
 
+    @property
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        return _NO_ONE
+
     def words(self, codes: BySide[str]) -> CaptionWords:
-        return CaptionWords(tone=PlayTone.ALERT, headline=f"TIMEOUT {codes[self.side]}", detail=f"{self.left} LEFT")
+        return CaptionWords(
+            tone=PlayTone.ALERT, headline=_headline(codes, self.side, "TIMEOUT"), detail=f"{self.left} LEFT"
+        )
 
 
 # How each change reads on a full lane, and in the few words a 16-character lane puts over the player's name.
@@ -278,6 +400,7 @@ _CHANGE_WORDS = {
     CallChange.OFFENSIVE_FOUL_OFF: "OFFENSIVE FOUL OFF",
 }
 _REVERSED = "CALL REVERSED"
+_CALL_CHANGED = PlayTone.TURNOVER  # a challenge won or a call taken back reads in red, as a turnover does
 
 
 def _change_detail(change: PlayerCallChange) -> str:
@@ -288,25 +411,28 @@ def _change_detail(change: PlayerCallChange) -> str:
 class ChallengeWon:
     """A side's timeouts came back with the clock still stopped: its challenge won, and the call reversed.
 
-    ``POR CHALLENGE WON`` over ``CALL REVERSED``, or over the change when a player's line shows one
-    (``BLOCK, NOT FOUL: T.Camara``). A narrow lane gives the first half to ``POR CHALLENGE`` over
-    ``CALL REVERSED``, and the second to the change over the player, when there is one.
+    ``POR: CHALLENGE WON`` over ``CALL REVERSED``, or over the change when a player's line shows one
+    (``BLOCK, NOT FOUL: T.Camara``). A narrow lane gives the first half to ``POR: CHALLENGE`` over
+    ``CALL REVERSED``, and the second to the change over the player, when there is one. A ruling, it features no
+    one: the player is the one the call was about. A call changed reads in the turnover's red tone.
     """
 
     side: HomeAway
     change: PlayerCallChange | None = None
 
+    @property
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        return _NO_ONE
+
     def words(self, codes: BySide[str]) -> CaptionWords:
-        code = codes[self.side]
-        first = CaptionLines(f"{code} CHALLENGE", _REVERSED)
+        headline = _headline(codes, self.side, "CHALLENGE WON")
+        first = CaptionLines(_headline(codes, self.side, "CHALLENGE"), _REVERSED)
         if self.change is None:
-            return CaptionWords(
-                tone=PlayTone.ALERT, headline=f"{code} CHALLENGE WON", detail=_REVERSED, narrow=(first, first)
-            )
+            return CaptionWords(tone=_CALL_CHANGED, headline=headline, detail=_REVERSED, narrow=(first, first))
         second = CaptionLines(_CHANGE_WORDS[self.change.change], self.change.player)
         return CaptionWords(
-            tone=PlayTone.ALERT,
-            headline=f"{code} CHALLENGE WON",
+            tone=_CALL_CHANGED,
+            headline=headline,
             detail=_change_detail(self.change),
             narrow=(first, second),
         )
@@ -316,7 +442,8 @@ class ChallengeWon:
 class CallReversed:
     """A player's line took a call back with no challenge signal: ``CALL REVERSED`` over ``FOUL OFF J.Randle``.
 
-    Nobody is named as having asked, and no side is credited: the data doesn't say who did.
+    Nobody is named as having asked, and no side is credited: the data doesn't say who did. A ruling, it features
+    no one. A call changed reads in the turnover's red tone.
     """
 
     change: PlayerCallChange
@@ -325,15 +452,27 @@ class CallReversed:
     def side(self) -> None:
         return None
 
+    @property
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        return _NO_ONE
+
     def words(self, codes: BySide[str]) -> CaptionWords:
         narrow = (
             CaptionLines(_REVERSED, _CHANGE_WORDS[self.change.change]),
             CaptionLines(_REVERSED, self.change.player),
         )
-        return CaptionWords(tone=PlayTone.ALERT, headline=_REVERSED, detail=_change_detail(self.change), narrow=narrow)
+        return CaptionWords(tone=_CALL_CHANGED, headline=_REVERSED, detail=_change_detail(self.change), narrow=narrow)
 
 
 BasketballCaption = (
-    FieldGoalMade | FreeThrow | FreeThrows | PersonalFoul | TechnicalFoul | TimeoutTaken | ChallengeWon | CallReversed
+    FieldGoalMade
+    | FreeThrow
+    | FreeThrows
+    | PersonalFoul
+    | Turnover
+    | TechnicalFoul
+    | TimeoutTaken
+    | ChallengeWon
+    | CallReversed
 )
 """Anything a basketball card captions: a play, a timeout, or a ruling."""

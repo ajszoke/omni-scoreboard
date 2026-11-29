@@ -5,7 +5,8 @@ The feed gives two kinds of read (`omni.domain.basketball_reads`). A lines read 
 so a play shows only as a change between one lines read and the next. A slate read holds the game's state, so a
 timeout or a challenge shows only as a change in a side's timeouts left. `BasketballFeedDeriver` takes one game's
 reads as they arrive and answers each with a `FeedUpdate`: the captions it can now tell, each with the read that
-first showed its play; the timeouts' onsets and ends; and what it is holding back, and why.
+first showed its play and the lines of the players it features as of the read that told it; the timeouts' onsets
+and ends; each personal foul called and taken back, for a team's foul count; and what it is holding back, and why.
 
 It keeps no clock of its own; every moment it reports is a read's arrival. Between reads it keeps:
 
@@ -56,9 +57,21 @@ How the captions are told:
   by the shooter who had just one free throw under a foul on it (a foul gives two or three), is that trip's, posted
   late. A flagrant reads like a common foul in the bonus, so none is told.
 - **A personal foul** is a line's fouls up by one. One down is a call taken back (`CallReversed`): alone, with a
-  block added, or with a turnover taken off. Other counts corrected down are no caption.
+  block added, or with a turnover taken off. Other counts corrected down are no caption. Each foul and each call taken
+  back is also counted for its side (`FoulCall`), in the period of the read that showed it, however its caption is
+  told (a call taken back in a won challenge's stoppage is told in the challenge's caption).
+- **A turnover** is a line's turnovers up by one, less the offensive fouls among them: a line whose fouls rose with
+  its turnovers committed an offensive foul, told once, as the foul. It's paired with a steal only when the read
+  leaves no doubt: the side's one turnover there, and on the other side exactly one steal. Otherwise it's told
+  alone, and a steal with no turnover to pair is no caption. A turnover or a steal moved to a teammate in one read
+  is no new one.
 - **Two plays in one read** are ordered by a slate caught between them that shows one team's baskets and not the
-  other's; then a foul before the free throws it gave; then the order the feed sent the rows.
+  other's; then a foul before the free throws it gave; then the order the feed sent the rows, a player's own plays
+  in the order a call taken back, a basket, a free throw, a foul, a turnover.
+- **The players' lines** a caption carries are its featured players' (`featured`), found by their keys, as the
+  read that told it had them: the lines read itself, or for a caption a slate read told (a trip ended by the
+  clock), the last lines read before it. A basket told a read late with its assist carries both players' lines
+  from that later read, so the lines agree with the score beside the caption; nothing read after it can show.
 """
 
 from __future__ import annotations
@@ -95,6 +108,7 @@ from omni.events.basketball import (
     ShotValue,
     TechnicalFoul,
     TimeoutTaken,
+    Turnover,
 )
 
 __all__ = [
@@ -104,6 +118,7 @@ __all__ = [
     "TRIP_WINDOW_TENTHS",
     "BasketballFeedDeriver",
     "FeedCaption",
+    "FoulCall",
     "FeedUpdate",
     "HeldCaption",
     "HeldReason",
@@ -142,12 +157,14 @@ _COUNTS = (
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FeedCaption:
     """A caption the board can tell, with the read that first showed its play: its arrival, and the game's period
-    and clock as that read had them (None when it showed no running clock)."""
+    and clock as that read had them (None when it showed no running clock). ``players`` are the lines of the
+    players it features, in its order, as the read that told it had them; none for a timeout or a ruling."""
 
     caption: BasketballCaption
     seen_at: MonotonicTime
     period: int
     clock: GameClock | None
+    players: tuple[PlayerLine, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -175,6 +192,16 @@ class TimeoutEnd:
     ended_at: MonotonicTime
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FoulCall:
+    """A personal foul called on one of a side's players, or one taken back, as a team's foul count needs it: the
+    side, and the period of the read that showed it."""
+
+    side: HomeAway
+    period: int
+    taken_back: bool = False
+
+
 class HeldReason(StrEnumMixin, str, Enum):
     """Why a caption is waiting."""
 
@@ -195,12 +222,13 @@ class HeldCaption:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FeedUpdate:
-    """What one read told: the captions now known, in the order to tell them; the timeouts begun and ended; and
-    everything still held."""
+    """What one read told: the captions now known, in the order to tell them; the timeouts begun and ended; the
+    personal fouls called and taken back; and everything still held."""
 
     at: MonotonicTime
     captions: tuple[FeedCaption, ...] = ()
     timeouts: tuple[TimeoutOnset | TimeoutEnd, ...] = ()
+    fouls: tuple[FoulCall, ...] = ()
     held: tuple[HeldCaption, ...] = ()
 
 
@@ -248,6 +276,7 @@ class _Change:
     fouls: int
     assists: int
     turnovers: int
+    steals: int
     blocks: int
     moved: bool
 
@@ -265,6 +294,7 @@ class _Change:
             fouls=delta["fouls"],
             assists=delta["assists"],
             turnovers=delta["turnovers"],
+            steals=delta["steals"],
             blocks=delta["blocks"],
             moved=any(delta.values()),
         )
@@ -280,6 +310,11 @@ class _Change:
     @property
     def name(self) -> str:
         return self.roster.line.name
+
+    @property
+    def lost(self) -> int:
+        """The turnovers this read that weren't offensive fouls: a line whose fouls rose with them fouled."""
+        return max(self.turnovers - max(self.fouls, 0), 0)
 
 
 @dataclass(slots=True)
@@ -430,6 +465,7 @@ class _Play(IntEnum):
     BASKET = 1
     SHOT = 2
     FOUL = 3
+    TURNOVER = 4
 
 
 _SortKey = tuple[float, float, float, float]
@@ -442,18 +478,29 @@ class _Out:
     def __init__(self) -> None:
         self._captions: list[tuple[_SortKey, FeedCaption]] = []
         self.timeouts: list[TimeoutOnset | TimeoutEnd] = []
+        self.fouls: list[FoulCall] = []
 
-    def tell(self, caption: BasketballCaption, seen: _Seen, *, after: _Seen | None = None) -> None:
-        """Tell ``caption``, seen at ``seen``: after ``after`` (its foul) when that was seen later."""
+    def tell(
+        self,
+        caption: BasketballCaption,
+        seen: _Seen,
+        *,
+        after: _Seen | None = None,
+        players: tuple[PlayerLine, ...] = (),
+    ) -> None:
+        """Tell ``caption``, seen at ``seen``, with its featured ``players``' lines: after ``after`` (its foul) when
+        that was seen later."""
         key: _SortKey = (seen.at.seconds, seen.rank, 0.0, 0.0)
         if after is not None and (after.at.seconds, after.rank) >= (seen.at.seconds, seen.rank):
             key = (after.at.seconds, after.rank + 0.5, seen.at.seconds, seen.rank)
-        told = FeedCaption(caption=caption, seen_at=seen.at, period=seen.period, clock=seen.clock)
+        told = FeedCaption(caption=caption, seen_at=seen.at, period=seen.period, clock=seen.clock, players=players)
         self._captions.append((key, told))
 
     def update(self, at: MonotonicTime, held: Sequence[HeldCaption]) -> FeedUpdate:
         ordered = tuple(caption for _, caption in sorted(self._captions, key=lambda item: item[0]))
-        return FeedUpdate(at=at, captions=ordered, timeouts=tuple(self.timeouts), held=tuple(held))
+        return FeedUpdate(
+            at=at, captions=ordered, timeouts=tuple(self.timeouts), fouls=tuple(self.fouls), held=tuple(held)
+        )
 
 
 def _foul_seen(shooter: _Shooter) -> _Seen | None:
@@ -696,10 +743,14 @@ class BasketballFeedDeriver:
             for n in range(max(change.fouls, 0)):
                 count = change.roster.line.fouls - change.fouls + n + 1
                 foul_seen = seen(_Play.FOUL, change.key, n)
-                out.tell(PersonalFoul(side=change.side, player=change.name, count=count), foul_seen)
+                foul = PersonalFoul(side=change.side, player=change.name, count=count)
+                out.tell(foul, foul_seen, players=self._lines_of(change.key))
+                out.fouls.append(FoulCall(side=change.side, period=read.period))
                 if change.turnovers <= 0:  # an offensive foul gives no free throws
                     self._fouls.append(_Foul(change.side, foul_seen))
+        self._turnovers(changes, seen, out)
         for change, kind in reversals:
+            out.fouls.append(FoulCall(side=change.side, period=read.period, taken_back=True))
             player_change = PlayerCallChange(change=kind, player=change.name)
             if self._challenge is not None and self._challenge.side is change.side:
                 self._tell_challenge(player_change, out)
@@ -721,7 +772,7 @@ class BasketballFeedDeriver:
     def _flush(self, out: _Out) -> None:
         """The game is over, so no read is coming to settle what waits: tell it as it stands."""
         for basket in self._waiting:
-            out.tell(basket.caption(), basket.seen)
+            self._tell_basket(basket, None, out)
         self._waiting.clear()
         if self._trip is not None:
             self._close(out)
@@ -730,7 +781,8 @@ class BasketballFeedDeriver:
         """Take out credit moved from one player to another, so it reads as no new play.
 
         A basket moved to a teammate is no new basket; a basket still waiting for its assist moves with it. Free
-        throws moved to another player are no new free throws.
+        throws moved to another player are no new free throws, and a turnover or a steal moved to a teammate no new
+        one.
         """
         for loser in (change for change in changes if change.fg < 0):
             gainer = next((c for c in changes if c.side is loser.side and c.fg > 0), None)
@@ -750,6 +802,14 @@ class BasketballFeedDeriver:
             gainer = next((c for c in changes if c.fta == -loser.fta and c.ftm == -loser.ftm), None)
             if gainer is not None:
                 gainer.fta = gainer.ftm = 0
+        for loser in (change for change in changes if change.turnovers < 0 and change.fouls >= 0):
+            gainer = next((c for c in changes if c.side is loser.side and c.lost > 0), None)
+            if gainer is not None:
+                gainer.turnovers -= 1
+        for loser in (change for change in changes if change.steals < 0):
+            gainer = next((c for c in changes if c.side is loser.side and c.steals > 0), None)
+            if gainer is not None:
+                gainer.steals -= 1
 
     def _ranks(
         self, changes: Sequence[_Change], reversals: Sequence[tuple[_Change, CallChange]], first: HomeAway | None
@@ -761,6 +821,7 @@ class BasketballFeedDeriver:
             plays += [(change.row, _Play.BASKET, n, change) for n in range(max(change.fg, 0))]
             plays += [(change.row, _Play.SHOT, n, change) for n in range(max(change.fta, 0))]
             plays += [(change.row, _Play.FOUL, n, change) for n in range(max(change.fouls, 0))]
+            plays += [(change.row, _Play.TURNOVER, n, change) for n in range(change.lost)]
         plays += [(change.row, _Play.REVERSAL, 0, change) for change, _ in reversals]
         plays.sort(key=lambda play: (play[0], play[1], play[2]))
         if first is not None:
@@ -775,16 +836,46 @@ class BasketballFeedDeriver:
         waiting, self._waiting = self._waiting, []
         for basket in waiting:
             side_scored = any(change.side is basket.side and change.key in scorers for change in changes)
-            out.tell(basket.caption(None if side_scored else self._assister(changes, basket)), basket.seen)
+            self._tell_basket(basket, None if side_scored else self._assister(changes, basket), out)
 
     @staticmethod
-    def _assister(changes: Sequence[_Change], basket: _Basket) -> str | None:
+    def _assister(changes: Sequence[_Change], basket: _Basket) -> _Change | None:
         """The teammate credited with ``basket``'s assist: the side's one assist in the read, if it has exactly
         one, and not the shooter's own."""
         assists = [change for change in changes if change.side is basket.side and change.assists > 0]
         if len(assists) != 1 or assists[0].assists != 1 or assists[0].key == basket.shooter:
             return None
-        return assists[0].name
+        return assists[0]
+
+    def _turnovers(self, changes: Sequence[_Change], seen: _SeenFor, out: _Out) -> None:
+        """Tell the read's turnovers, each side's paired with the other side's steal when it has just the one
+        turnover there and the other side exactly one steal."""
+        for side in _SIDES:
+            losses = [(change, n) for change in changes if change.side is side for n in range(change.lost)]
+            steals = [change for change in changes if change.side is not side and change.steals > 0]
+            stealer = steals[0] if len(losses) == 1 and len(steals) == 1 and steals[0].steals == 1 else None
+            for change, n in losses:
+                at = seen(_Play.TURNOVER, change.key, n)
+                if stealer is None:
+                    turnover = Turnover(side=side, player=change.name)
+                    out.tell(turnover, at, players=self._lines_of(change.key))
+                    continue
+                turnover = Turnover(side=stealer.side, player=change.name, stealer=stealer.name)
+                out.tell(turnover, at, players=self._lines_of(stealer.key, change.key))
+
+    def _tell_basket(self, basket: _Basket, assister: _Change | None, out: _Out) -> None:
+        """Tell a basket, with its assister when one is credited, and both players' lines."""
+        if assister is None:
+            out.tell(basket.caption(), basket.seen, players=self._lines_of(basket.shooter))
+            return
+        players = self._lines_of(basket.shooter, assister.key)
+        out.tell(basket.caption(assister.name), basket.seen, players=players)
+
+    def _lines_of(self, *keys: PlayerKey) -> tuple[PlayerLine, ...]:
+        """The players' lines as the latest lines read had them: the read telling a play, or the last before it."""
+        players = self._players
+        assert players is not None  # a play is told only past the baseline
+        return tuple(players[key].line for key in keys)
 
     def _baskets(self, changes: Sequence[_Change], seen: _SeenFor, out: _Out) -> None:
         for side in _SIDES:
@@ -804,11 +895,11 @@ class BasketballFeedDeriver:
                 self._last_basket = _LastBasket(basket.shooter, basket.seen.period, basket.seen.tenths)
             if len(baskets) != 1:
                 for basket in baskets:
-                    out.tell(basket.caption(), basket.seen)  # several at once: no assist can be told apart
+                    self._tell_basket(basket, None, out)  # several at once: no assist can be told apart
                 continue
             basket = baskets[0]
             if any(change.side is side and change.assists > 0 for change in changes):
-                out.tell(basket.caption(self._assister(changes, basket)), basket.seen)
+                self._tell_basket(basket, self._assister(changes, basket), out)
             else:
                 self._waiting.append(basket)
 
@@ -947,7 +1038,8 @@ class BasketballFeedDeriver:
         for shot in shooter.free_throws:
             if not shot.told:
                 shot.told = True
-                out.tell(shooter.free_throw(shot), shot.seen, after=_foul_seen(shooter))
+                lines = self._lines_of(shooter.key)
+                out.tell(shooter.free_throw(shot), shot.seen, after=_foul_seen(shooter), players=lines)
 
     def _close(self, out: _Out) -> None:
         """End the open trip: settle anyone still waiting, and tell a grouped trip whole."""
@@ -964,7 +1056,8 @@ class BasketballFeedDeriver:
                 out.tell(shooter.technical_foul(), shooter.technical.seen)
             shots = shooter.free_throws
             if shots:
-                out.tell(shooter.group(), shots[0].seen, after=_foul_seen(shooter))
+                lines = self._lines_of(shooter.key)
+                out.tell(shooter.group(), shots[0].seen, after=_foul_seen(shooter), players=lines)
 
     # --- what's held ------------------------------------------------------------------------------------------
 

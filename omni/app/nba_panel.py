@@ -7,7 +7,10 @@ halves and the team rows keep alternating underneath. What it shows, in order:
 - **The play queue.** A caption released through the delay waits its turn. One alone holds a whole 12 s turn. While
   two or more wait, they run, each for 6 s, and the run lasts until nothing eligible waits; plays that arrive during
   it join it. A timeout's caption and a ruling (a won challenge, a call taken back, a technical) hold a whole turn
-  even in a run.
+  even in a run. A play that holds a whole turn carries its players' lines, for its second half.
+- **A turnover never holds up another play.** It goes up only with no other caption waiting beside it: one with a
+  play waiting behind it is set aside, and said so (`set_aside`). Up, it gives way to a play that comes along as a
+  stat panel does, at the next half boundary once it has had a half.
 - **The rotation**, once no play waits: the line score, the two teams' box scores, then one player a team from each
   team's plus-minus order (the next rank each time, from the best down to `PanelPolicy.player_ranks`), a whole turn
   each, in that order, picking up where it left off whenever the card comes back. While a timeout lasts the line score
@@ -46,9 +49,10 @@ from omni.events.basketball import (
     ChallengeWon,
     TechnicalFoul,
     TimeoutTaken,
+    Turnover,
 )
 
-__all__ = ["BottomPanelQueue", "PanelPolicy", "PanelView", "QueuedCaption", "StatPanel", "whole_turn"]
+__all__ = ["BottomPanelQueue", "PanelPolicy", "PanelView", "QueuedCaption", "StatPanel", "filler", "whole_turn"]
 
 _WHOLE_TURN = (TimeoutTaken, ChallengeWon, CallReversed, TechnicalFoul)
 
@@ -56,6 +60,11 @@ _WHOLE_TURN = (TimeoutTaken, ChallengeWon, CallReversed, TechnicalFoul)
 def whole_turn(caption: BasketballCaption) -> bool:
     """Whether a caption holds a whole turn even in a run, and has the longer bounds: a timeout, or a ruling."""
     return isinstance(caption, _WHOLE_TURN)
+
+
+def filler(caption: BasketballCaption) -> bool:
+    """Whether a caption only fills a quiet moment, never holding up another play: a turnover."""
+    return isinstance(caption, Turnover)
 
 
 class StatPanel(Enum):
@@ -95,7 +104,8 @@ class PanelPolicy:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class QueuedCaption:
     """A caption released through the delay, staged for the panel: its place among the game's captions, its bounds,
-    and the arrival a slate read beside it must have reached (the players' lines that told it), when it has one."""
+    the arrival a slate read beside it must have reached (the players' lines that told it), when it has one, and the
+    lines of the players it features, as the read that told it had them."""
 
     order: int
     caption: BasketballCaption
@@ -103,6 +113,7 @@ class QueuedCaption:
     latest_start: MonotonicTime
     hard_end: MonotonicTime
     after: MonotonicTime | None = None
+    players: tuple[PlayerLine, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -128,6 +139,11 @@ class _Slot:
     started: MonotonicTime | None = None
     occurrence: int | None = None
 
+    @property
+    def gives_way(self) -> bool:
+        """Whether a play waiting behind the slot ends it at the next half boundary: a stat panel's, or a filler's."""
+        return self.caption is None or filler(self.caption.caption)
+
     def carried_by(self, bottom: BottomPanel) -> bool:
         """Whether a frame's bottom panel is this slot's."""
         if self.caption is not None:
@@ -151,8 +167,9 @@ class BottomPanelQueue:
         self._run = 0  # captions started in the current run
         self._next = StatPanel.LINE_SCORE
         self._rank = 0
-        self._ready: MonotonicTime | None = None  # when a play was first seen waiting behind the stat panel up
+        self._ready: MonotonicTime | None = None  # when a play was first seen waiting behind the slot up
         self._missed: list[QueuedCaption] = []
+        self._set_aside: list[QueuedCaption] = []
 
     @property
     def policy(self) -> PanelPolicy:
@@ -201,16 +218,21 @@ class BottomPanelQueue:
         missed, self._missed = self._missed, []
         return missed
 
+    def set_aside(self) -> list[QueuedCaption]:
+        """The fillers set aside since the last ask, for a play waiting behind them."""
+        set_aside, self._set_aside = self._set_aside, []
+        return set_aside
+
     def next_change(self, now: MonotonicTime, view: PanelView) -> MonotonicTime | None:
         """When the panel next changes by itself, as of ``now``: a waiting caption's latest start, and while the card
-        is up, the slot's end and, for a play waiting behind a stat panel, the next half boundary."""
+        is up, the slot's end and, for a play waiting behind a stat panel or a filler, the next half boundary."""
         instants = [caption.latest_start for caption in self._waiting]
         slot, since = self._slot, self._since
         if self._on_air and slot is not None and since is not None:
             start = slot.started if slot.started is not None and slot.occurrence == self._occurrence else now
             half = self._half(start)
             instants.append(self._boundary(half + slot.halves))
-            if slot.stat is not None and self._ready is not None:
+            if slot.gives_way and self._ready is not None:
                 instants.append(self._boundary(max(half, self._half(self._ready)) + 1))
         return min((instant for instant in instants if instant > now), default=None)
 
@@ -234,14 +256,17 @@ class BottomPanelQueue:
 
     def _over(self, slot: _Slot, now: MonotonicTime, view: PanelView) -> bool:
         """Whether the slot up is done: its turn on the board ended, its halves ran, a caption at a break or past its
-        hard end, or a stat panel at the first half boundary after it has had a half and a play was seen waiting."""
+        hard end, or a stat panel or a filler at the first half boundary after it has had a half and a play was seen
+        waiting."""
         started = slot.started
         assert started is not None
         if slot.occurrence != self._occurrence or now >= self._boundary(self._half(started) + slot.halves):
             return True
         caption = slot.caption
-        if caption is not None:
-            return not view.live or now >= caption.hard_end
+        if caption is not None and (not view.live or now >= caption.hard_end):
+            return True
+        if not slot.gives_way:
+            return False
         if self._ready is None and self._eligible(view):
             self._ready = now
         return self._ready is not None and self._half(now) > max(self._half(started), self._half(self._ready))
@@ -256,8 +281,12 @@ class BottomPanelQueue:
 
     def _propose(self, view: PanelView) -> _Slot:
         """The next slot: the first eligible caption, in a run while two or more wait; otherwise the rotation's next
-        stat panel."""
+        stat panel. A filler first in line with another caption behind it is set aside."""
         eligible = self._eligible(view)
+        while len(eligible) > 1 and filler(eligible[0].caption):
+            passed = eligible.pop(0)
+            self._waiting.remove(passed)
+            self._set_aside.append(passed)
         if eligible:
             caption = eligible[0]
             running = self._run > 0 or len(eligible) >= 2
@@ -296,10 +325,11 @@ class BottomPanelQueue:
         return _ORDER
 
     def _draw(self, slot: _Slot, view: PanelView) -> BottomPanel:
-        """The slot as the payload carries it: a caption or a stat panel."""
+        """The slot as the payload carries it: a caption (with its players' lines when it holds a whole turn) or a
+        stat panel."""
         caption = slot.caption
         if caption is not None:
-            return CaptionPanel(caption=caption.caption)
+            return CaptionPanel.of(caption.caption, caption.players if slot.halves == 2 else ())
         if slot.stat is StatPanel.LINE_SCORE or view.lines is None:
             return LineScorePanel()
         away, home = view.lines.away, view.lines.home

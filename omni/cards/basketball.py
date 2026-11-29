@@ -13,9 +13,11 @@ Two payloads cover a game's life:
 Each card's `LayoutSupport` names the compromises its renderer makes on each board (`GAME_LAYOUT`, `FINAL_LAYOUT`,
 `PREGAME_LAYOUT`).
 
-A live card's 12 s turn has two 6 s halves: the first names each team (its code over its record), the second
-shows what each has left (its timeouts over the bonus). Which half is up depends on how long the card has been
-on the board, so it's never part of a payload: the renderer reads it from the render context.
+A live card's 12 s turn has two 6 s halves, and each team's lane turns twice as fast: 3 s naming the team (its code
+over its record), then 3 s of its counts (its fouls this period and its timeouts left). Which half and which phase are
+up depends on how long the card has been on the board, so neither is ever part of a payload: the renderer reads both
+from the render context. A caption held a whole turn has two halves of its own, the card's two from the one it went
+up in: a play's turns to its players' stat lines, which its payload carries, for the second.
 """
 
 from __future__ import annotations
@@ -40,7 +42,7 @@ from omni.domain.basketball import (
     best_player,
     by_plus_minus,
 )
-from omni.events.basketball import BasketballCaption
+from omni.events.basketball import BasketballCaption, PlayerRole
 
 __all__ = [
     "FINAL_LAYOUT",
@@ -66,9 +68,37 @@ class LineScorePanel:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CaptionPanel:
-    """One caption: a play, a timeout or a ruling."""
+    """One caption: a play, a timeout or a ruling.
+
+    ``players`` are the lines of the players a play features (the scorer then the assister, the shooter, the
+    fouler, the stealer then the player who lost the ball), as the read that told it had them, when its caption
+    holds a whole turn: its second half shows them in place of its words. None for a caption that keeps its words
+    all turn: one in a run, a timeout or a ruling.
+    """
 
     caption: BasketballCaption
+    players: tuple[PlayerLine, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.players and not self._featured(self.caption, self.players):
+            raise ValueError("a caption's players are the ones it features, in its order")
+
+    @classmethod
+    def of(cls, caption: BasketballCaption, players: Sequence[PlayerLine]) -> CaptionPanel:
+        """The panel for ``caption``, with ``players``' lines when they're the ones it features; without them
+        otherwise, so the caption keeps its words."""
+        lines = tuple(players)
+        return cls(caption=caption, players=lines if cls._featured(caption, lines) else ())
+
+    @property
+    def roles(self) -> tuple[tuple[PlayerLine, PlayerRole], ...]:
+        """Each player's line beside the part they played, in the caption's order; none without the lines."""
+        return tuple(zip(self.players, (featured.role for featured in self.caption.featured)))
+
+    @staticmethod
+    def _featured(caption: BasketballCaption, players: tuple[PlayerLine, ...]) -> bool:
+        names = tuple(featured.name for featured in caption.featured)
+        return bool(players) and tuple(line.name for line in players) == names
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -123,6 +153,7 @@ class BestPlayers:
 
 
 _NO_RECORDS: BySide[WinLossRecord | None] = BySide(None, None)
+_NO_FOULS: BySide[int | None] = BySide(None, None)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -130,8 +161,13 @@ class BasketballGameCardPayload:
     """A game under way, at a break, or final: its state, each club's record, the win meter, and the bottom panel.
 
     ``bottom`` is what the panel under the divider shows this turn; a caption only while play is on, and the line
-    score at a final. ``run`` is a scoring run on while play is on. ``break_ends_at`` is when halftime is expected
-    to end, for its countdown. ``best`` is each team's best player, at a final.
+    score at a final. ``run`` is an observed scoring run on while play is on. ``break_ends_at`` is when halftime is
+    expected to end, for its countdown. ``best`` is each team's best player, at a final.
+
+    ``fouls`` is each team's personal fouls in the period on the card, as the pipeline counted them from the players'
+    lines (`omni.app.nba_fouls`); None for a team whose count isn't known (no players' lines, or a period the board
+    began watching midway). The count is approximate: the data can't tell an offensive foul or a technical from any
+    other. Whether a team is in the bonus is the feed's own flag on its side (`BasketballSide.in_bonus`), never this.
     """
 
     state: BasketballGameState
@@ -141,8 +177,11 @@ class BasketballGameCardPayload:
     run: ScoringRun | None = None
     break_ends_at: datetime | None = None
     best: BestPlayers | None = None
+    fouls: BySide[int | None] = _NO_FOULS
 
     def __post_init__(self) -> None:
+        if any(count is not None and count < 0 for count in (self.fouls.away, self.fouls.home)):
+            raise ValueError("a team's fouls can't be negative")
         phase = self.state.phase
         live = phase is BasketballPhase.LIVE
         if isinstance(self.bottom, CaptionPanel) and not live:
@@ -193,7 +232,7 @@ BasketballPregameCard = ScoreboardCard[BasketballPregameCardPayload]
 
 
 _PROFILES = frozenset({PanelProfile.QUAD_128X64, PanelProfile.STACK_64X64, PanelProfile.SINGLE_64X32})
-_QUAD_RECORD = "quad_128x64: from 100 points the record drops to 5x7, under a 6x10 code or timeouts"
+_QUAD_RECORD = "quad_128x64: from 100 points the record drops to 5x7, under a 6x10 code"
 _STACK_RECORD = "stack_64x64: with a three-digit score the record passes under the score's first two columns"
 
 GAME_LAYOUT = LayoutSupport(
@@ -203,9 +242,16 @@ GAME_LAYOUT = LayoutSupport(
         _STACK_RECORD,
         "stack_64x64: the box score keeps FG% and rebounds, and a player's line its points and field goals",
         "stack_64x64: a ruling's words split across the turn's halves",
+        "stack_64x64: a play's second half shows one player's stats under the headline, without the name; two "
+        "players take both lines, each one's name and the one stat that tells its part, the headline left out",
         "stack_64x64: a run takes the bottom panel from the line score and the stat panels, though never a caption",
+        "stack_64x64: the counts stack the timeouts left over the fouls, without the ×, the fouls in 4x6 under the score"
+        " with two blank columns before their label; from 100 the timeouts left in 4x6 sit against theirs",
         "single_64x32: no bottom panel, so no line score, captions, rulings, stat panels or run",
-        "single_64x32: a timeout shows TO over the team's code in place of the clock and pips",
+        "single_64x32: a timeout shows T/O over the team's code in place of the clock and the period",
+        "single_64x32: the period is a size down, its number in 5x7 and its suffix in 4x6",
+        "single_64x32: the counts stack the timeouts left over the fouls, without the ×, the fouls in 4x6 under the score;"
+        " boxed past nine, they run against a 1xx score's first column",
     ),
 )
 """A live or break card's boards and compromises."""

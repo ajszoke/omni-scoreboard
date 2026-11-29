@@ -17,9 +17,9 @@ The running MLB board's trace writes the record when the run starts and again on
 header, which leaves out the code's commit (it changes every commit, and replay fixtures must not) and
 the migrations (a replay is given its settings typed).
 
-The record lives with the running app because its settings are the app's: favorites, the scroll speed,
-the play feed's pace, and the board policy's own (`omni.policy.settings`): which policy decides, the mutes, the
-league weights and whether promotions may cut in. Replays build on the app the same way.
+The record lives with the running app because its settings are the app's: favorites, the scroll speed, NBA's
+period style, the play feed's pace, and the board policy's own (`omni.policy.settings`): which policy decides, the
+mutes, the league weights and whether promotions may cut in. Replays build on the app the same way.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ from omni.policy.names import PolicyName
 from omni.domain.rules import RulesVersion
 from omni.preferences.favorites import AppliedMigration, Favorites
 from omni.providers.nflmeta import PlayFeedPace
+from omni.renderers.period_style import PeriodStyle
 from omni.renderers.text_lane import ScrollSpeed
 
 if TYPE_CHECKING:  # the settings name their policies here, so only the type checker reads them back
@@ -95,6 +96,7 @@ class DecisionConfig:
     nfl_delay: timedelta | None = None  # the broadcast delay NFL's games are held back by
     nba_delay: timedelta | None = None  # the broadcast delay NBA's games are held back by
     nba_plan: BalldontliePlan | None = None  # the BALLDONTLIE tier: whether NBA's cards have the players' lines
+    nba_period: PeriodStyle | None = None  # how NBA's cards name the period: in words, or as pips
 
     def canonical(self) -> str:
         """The settings in force, sorted by name, e.g. ``delay=45s;favorites=mlb:ATL,mlb:COL;meter=off;...``."""

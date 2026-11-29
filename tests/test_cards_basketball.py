@@ -26,7 +26,7 @@ from omni.domain.basketball import (
     ScoringRun,
     TeamBox,
 )
-from omni.events.basketball import TimeoutTaken
+from omni.events.basketball import FieldGoalMade, PersonalFoul, PlayerRole, ShotValue, TimeoutTaken
 from tests.basketball_fixtures import MIN_FINAL, MIN_Q3, POR_FINAL, POR_Q3
 
 A, H = HomeAway.AWAY, HomeAway.HOME
@@ -56,6 +56,8 @@ _BEST = BestPlayers.of(POR_FINAL, MIN_FINAL)
         (BasketballPhase.LIVE, {"break_ends_at": T}),
         (BasketballPhase.HALFTIME, {"break_ends_at": datetime(2026, 11, 17, 2, 30)}),
         (BasketballPhase.LIVE, {"best": _BEST}),
+        (BasketballPhase.LIVE, {"fouls": BySide(-1, 3)}),
+        (BasketballPhase.LIVE, {"fouls": BySide(None, -1)}),
     ],
     ids=str,
 )
@@ -71,6 +73,8 @@ def test_a_game_payload_refuses_what_doesnt_go_with_its_moment(phase: Basketball
         (BasketballPhase.HALFTIME, {"break_ends_at": T + timedelta(minutes=12)}),
         (BasketballPhase.HALFTIME, {"bottom": PlayerLinesPanel.ranked(0, POR_Q3, MIN_Q3)}),
         (BasketballPhase.FINAL, {"best": _BEST}),
+        (BasketballPhase.LIVE, {"fouls": BySide(0, None)}),
+        (BasketballPhase.END_OF_PERIOD, {"fouls": BySide(5, 12)}),
     ],
     ids=str,
 )
@@ -126,3 +130,30 @@ def test_a_postponed_game_may_not_have_a_new_tip_yet() -> None:
 
 def test_the_line_score_is_the_default_panel() -> None:
     assert BasketballGameCardPayload(state=_state(BasketballPhase.LIVE)).bottom == LineScorePanel()
+
+
+_SHARPE, _AVDIJA = POR_Q3[4], POR_Q3[1]
+_ASSISTED = FieldGoalMade(side=A, shooter="S.Sharpe", value=ShotValue.THREE, assister="D.Avdija")
+
+
+def test_a_captions_players_are_the_ones_it_features_in_its_order_or_none() -> None:
+    assert CaptionPanel(caption=_ASSISTED, players=(_SHARPE, _AVDIJA)).players == (_SHARPE, _AVDIJA)
+    assert CaptionPanel(caption=_ASSISTED).players == ()
+    for players in ((_AVDIJA, _SHARPE), (_SHARPE,)):
+        with pytest.raises(ValueError):
+            CaptionPanel(caption=_ASSISTED, players=players)
+    with pytest.raises(ValueError):
+        CaptionPanel(caption=TimeoutTaken(side=A, left=4), players=(_SHARPE,))  # a timeout features no one
+
+
+def test_a_caption_panel_takes_only_lines_it_features() -> None:
+    foul = PersonalFoul(side=A, player="S.Sharpe", count=3)
+    assert CaptionPanel.of(foul, [_SHARPE]).players == (_SHARPE,)
+    assert CaptionPanel.of(foul, [_AVDIJA]) == CaptionPanel(caption=foul)  # someone else's: it keeps its words
+    assert CaptionPanel.of(foul, ()) == CaptionPanel(caption=foul)
+
+
+def test_a_captions_roles_pair_each_players_line_with_its_part() -> None:
+    panel = CaptionPanel(caption=_ASSISTED, players=(_SHARPE, _AVDIJA))
+    assert panel.roles == ((_SHARPE, PlayerRole.SCORER), (_AVDIJA, PlayerRole.ASSISTER))
+    assert CaptionPanel(caption=_ASSISTED).roles == ()
