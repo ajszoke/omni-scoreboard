@@ -668,7 +668,7 @@ Plays travel with each game's feed, not in `ProviderUpdate`.
   acknowledges frames (`StreamDisplaySink`, `--sink-command` on both apps) books a card's first frame only on
   the receiver's matching `SHOWN`, at the time it was heard; a frame replaced before it was confirmed is never
   credited, and one landing after its latest start or its grant is an accidental display (`LANDED_LATE`,
-  `GRANT_LAPSED`). An unacknowledging (older) receiver is noted once; policy 2's choices then count for nothing
+  `GRANT_LAPSED`). An unacknowledging (older) receiver is noted once; policy 3's choices then count for nothing
   and policy 1's bands rotate. The board says what each frame did (`CommitOutcome`: up, continued, void), and
   NFL's and NBA's pipelines hear of a frame (`presented`: a final's caption starting, the NBA panel's turn) only
   when it was confirmed and put its card up or continued it.

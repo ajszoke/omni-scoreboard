@@ -48,14 +48,14 @@ scp tools/pi/sshd-omni-keepalive.conf omni-board: && ssh omni-board \
 **Launch** from the **main checkout** (`/opt/omni-scoreboard`). The expiry sweep's roots are the checkout's own
 `build/` folders, so a board run from a worktree sweeps the wrong ones. The user's defaults are:
 - odds on (`--meter`);
-- policy 2 (`--board-policy 2`);
+- policy 3 (`--board-policy 3`, the ranked policy; the retired `2` is read as 3 and says so);
 - the user's favorites;
 - `--scroll-speed medium`;
 - 40% brightness.
 
 ```bash
 cd /opt/omni-scoreboard && setsid -f .venv/bin/python -m omni.app --profile quad_128x64 \
-    --leagues nfl,nba --board-policy 2 --nflmeta-plan builder --balldontlie-plan all-star --meter \
+    --leagues nfl,nba --board-policy 3 --nflmeta-plan builder --balldontlie-plan all-star --meter \
     --favorite nfl:CAR --favorite nba:CHA --scroll-speed medium --timezone America/Denver \
     --sink-command "ssh -o ServerAliveInterval=15 omni-board sudo python3 omni/board_frame_sink.py --brightness 40" \
     >> build/logs/round-robin-live.log 2>&1

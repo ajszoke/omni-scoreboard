@@ -514,9 +514,9 @@ class LiveBasketballPipeline:
         """One read: through the deriver, its state or lines into the delay, what the deriver told after it, and the
         break evidence it shows. A lines read's foul count goes into the delay with it. A read taken while the game's
         card is stale is a catch-up: the plays and timeouts it told are history, and lend nothing, though its fouls
-        still count."""
+        still count; and the deriver takes its period's timeout order as unknown, since the gap may have hidden some."""
         read = reading.read
-        update = live.deriver.read(read)
+        update = live.deriver.read(read, catch_up=catching_up)
         arrival = Arrival(received=reading.arrived)
         fouls = live.tally.read(read, update)
         if fouls is not None:
