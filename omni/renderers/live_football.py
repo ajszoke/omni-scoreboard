@@ -25,9 +25,10 @@ No one has the ball over halftime or before overtime, so no football shows. In i
 what's next, in white under the label: who receives the second half's kickoff (``CAR RECEIVES`` over
 ``SECOND HALF KICK`` on the quad's strip), or that overtime's coin toss comes first (``OVERTIME`` over
 ``COIN TOSS``). The quad says it only while its strip holds no caption. COMPROMISE: the stack has room
-for one line under the label (``CAR RECEIVES``, ``OT COIN TOSS``), and the single two short ones in its
-column (``CAR`` over ``RECV``, ``OT`` over ``NEXT``), the label moving up to make room. A halftime whose
-receiver isn't known says nothing more than its label.
+for one line under the label, so the receiver's words take turns in it, 3 s each on the board's shared
+turns (``CAR RECEIVES``, then ``2ND HALF KICK``), and overtime's fit in one (``OT COIN TOSS``); the single
+has room for two short ones in its column (``CAR`` over ``RECV``, ``OT`` over ``NEXT``). On both, the
+label moves up to make room. A halftime whose receiver isn't known says nothing more than its label.
 """
 
 from __future__ import annotations
@@ -53,6 +54,7 @@ from omni.domain.football import (
     PlayTone,
     SetPiece,
 )
+from omni.renderers import alternation
 from omni.renderers.canvas import Canvas
 from omni.renderers.font import rasterize
 from omni.renderers.context import RenderContext
@@ -165,7 +167,8 @@ class _Next(Enum):
 
 
 # Each profile's words for what's next, ``{team}`` filled with the receiver's abbreviation; every line fits its
-# lane for any club. An unknown receiver gets none: the label already says it's halftime.
+# lane for any club. The quad and the single draw them a line each; the stack has one line for them, which they
+# take by turns. An unknown receiver gets none: the label already says it's halftime.
 _NEXT_WORDS: dict[PanelProfile, dict[_Next, tuple[str, ...]]] = {
     PanelProfile.QUAD_128X64: {
         _Next.RECEIVER: ("{team} RECEIVES", "SECOND HALF KICK"),
@@ -173,9 +176,9 @@ _NEXT_WORDS: dict[PanelProfile, dict[_Next, tuple[str, ...]]] = {
         _Next.TOSS: ("OVERTIME", "COIN TOSS"),
     },
     PanelProfile.STACK_64X64: {
-        _Next.RECEIVER: ("{team} RECEIVES",),
+        _Next.RECEIVER: ("{team} RECEIVES", "2ND HALF KICK"),
         _Next.SECOND_HALF: (),
-        _Next.TOSS: ("OT COIN TOSS",),
+        _Next.TOSS: ("OT COIN TOSS",),  # whole in one line, so it needn't wait on a turn
     },
     PanelProfile.SINGLE_64X32: {
         _Next.RECEIVER: ("{team}", "RECV"),
@@ -493,19 +496,26 @@ class LiveFootballRenderer:
                 _sprite(canvas, _STACK_BALL_X, top + 8, _BALL_SPRITE, _BALL)
         if (meter := _meter(state, payload)) is not None:
             draw_win_meter(canvas, treatment, meter)
-        self._stack_band(canvas, game, state, _interval_words(state, payload, context.now))
+        self._stack_band(canvas, context, game, state, _interval_words(state, payload, context.now))
 
-    def _stack_band(self, canvas: Canvas, game: TeamGame, state: FootballGameState, words: tuple[str, ...]) -> None:
+    def _stack_band(
+        self, canvas: Canvas, context: RenderContext, game: TeamGame, state: FootballGameState, words: tuple[str, ...]
+    ) -> None:
         """The quarter and clock, then the down and distance beside the spot, each line centered.
 
         At a break its label stands alone, midway down the band; with what's next under it, the label takes the
-        quarter's line and what's next the down's, in white."""
+        quarter's line and what's next the down's, in white, its words taking turns there when there's more than
+        one line of them. That line is centered by its ink: ``2ND HALF KICK`` is 64 px of ink, the band's width,
+        with a blank column after its last letter."""
         if state.interval is not None:
             label = "".join(words) if words == ("HALF", "TIME") else " ".join(words)
             after = next_words(game, state, PanelProfile.STACK_64X64)
-            draw_centered(canvas, 0, 64, _STACK_PERIOD_Y if after else _STACK_INTERVAL_Y, label, _YELLOW, _SCORE_FONT)
-            for line, y in zip(after, (_STACK_DOWN_Y,)):
-                draw_centered(canvas, 0, 64, y, line, _WHITE, _SMALL_FONT)
+            if not after:
+                draw_centered(canvas, 0, 64, _STACK_INTERVAL_Y, label, _YELLOW, _SCORE_FONT)
+                return
+            draw_centered(canvas, 0, 64, _STACK_PERIOD_Y, label, _YELLOW, _SCORE_FONT)
+            line = after[alternation.phase(context, len(after))]
+            _draw_ink_centered(canvas, 0, 64, _STACK_DOWN_Y, line, _WHITE, _SMALL_FONT)
             return
         clock = _Piece(clock_text(state.clock_seconds), _SCORE_FONT, gap=text_width(" ", _SCORE_FONT))
         _draw_pieces_centered(
@@ -640,6 +650,21 @@ def _pips(
                 canvas.fill_rect(x + inset, y + row, _PIP - 2 * inset, 1, fill)
         else:
             canvas.fill_rect(x, y, _PIP, _PIP, fill)
+
+
+@functools.cache
+def _ink_columns(font: str, text: str) -> tuple[int, int]:
+    """The first and last columns ``text``'s ink reaches in ``font``, from where it's drawn."""
+    rows = rasterize(font, text)
+    inked = [column for column in range(len(rows[0])) if any(row[column] for row in rows)]
+    return inked[0], inked[-1]
+
+
+def _draw_ink_centered(canvas: Canvas, left: int, right: int, y: int, s: str, color: RGBColor, font: str) -> None:
+    """Draw ``s`` with its ink centered in ``[left, right)``: a line whose last letter's blank column would take it
+    one past the lane still fits when its ink does."""
+    first, last = _ink_columns(font, s)
+    canvas.text(left + (right - left - (last - first + 1)) // 2 - first, y, s, color, font=font)
 
 
 def _sprite(canvas: Canvas, x: int, y: int, rows: tuple[str, ...], color: RGBColor) -> None:

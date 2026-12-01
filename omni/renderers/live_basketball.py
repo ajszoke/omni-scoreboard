@@ -103,6 +103,7 @@ from omni.domain.contest import TeamGame
 from omni.domain.football import PlayTone, other_side
 from omni.domain.teams import Team
 from omni.events.basketball import CaptionWords, FieldGoalMade, PlayerRole, TechnicalFoul, Turnover
+from omni.renderers import alternation
 from omni.renderers.canvas import Canvas
 from omni.renderers.context import RenderContext
 from omni.renderers.font import rasterize
@@ -133,7 +134,6 @@ _FOULS = "FLS"
 _TIMEOUTS_LEFT = "TOL"
 _TIMEOUT_ON = "T/O"  # the single's word for a timeout in progress: "TO" is the turnovers' label
 _HALF_SECONDS = 6.0
-_PHASE_SECONDS = 3.0
 
 
 class TurnHalf(Enum):
@@ -150,23 +150,15 @@ class LanePhase(Enum):
     COUNTS = "counts"
 
 
-def _up_for(context: RenderContext) -> float:
-    """How long the card has been on the board, as its lane clock tells it.
-
-    With no lane clock (a still preview) the render clock itself stands in, as it does for a marquee.
-    """
-    clock = context.marquee.clock
-    return clock.up_for() if clock is not None else context.now.timestamp()
-
-
 def turn_half(context: RenderContext) -> TurnHalf:
-    """The half of the turn up for how long the card has been on the board."""
-    return TurnHalf.FIRST if int(_up_for(context) // _HALF_SECONDS) % 2 == 0 else TurnHalf.SECOND
+    """The half of the turn up for how long the card has been on the board (`alternation.up_for`)."""
+    return TurnHalf.FIRST if int(alternation.up_for(context) // _HALF_SECONDS) % 2 == 0 else TurnHalf.SECOND
 
 
 def lane_phase(context: RenderContext) -> LanePhase:
-    """The team lanes' phase up for how long the card has been on the board: two of them in each half."""
-    return LanePhase.NAMES if int(_up_for(context) // _PHASE_SECONDS) % 2 == 0 else LanePhase.COUNTS
+    """The team lanes' phase up for how long the card has been on the board: two of them in each half, by the
+    board's shared turns (`alternation.phase`)."""
+    return LanePhase.NAMES if alternation.phase(context, 2) == 0 else LanePhase.COUNTS
 
 
 def caption_half(context: RenderContext, panel: CaptionPanel) -> TurnHalf:
