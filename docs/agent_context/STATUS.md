@@ -40,7 +40,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
     - **The period** reads in words (`3rd`, `OT`; `END` over `1st`). `--nba-period pips` keeps the pips.
     - **An observed run** (`MIN 7-0` over `LAST 1:28`) comes from a tracker over the released slate (`omni/events/basketball_run.py`). It's hidden late in a close game.
     - **Captions** lead with the team's code. A play held a whole turn shows its players' stat lines in its second half. Turnovers and steals caption as filler.
-    - **Stat lines** use a half space between a number and its label, and show the plus-minus wherever it fits.
+    - **Stat lines** use a half space between a number and its label, and show the plus-minus wherever it fits. An even plus-minus reads `±0`.
     - **Pregame standings** cut one-word divisions with a period (`Atl.`, `Cen.`, `Pac.`; #141).
   - **Records** count each final as the board has shown it, through the delay: a season read leaves out the games the board holds, and a corrected winner moves the records once, when it's released (#149).
   - **Timeouts:** a timeout is taken as a long TV break only when its quarter's order is known. A quarter first read past its full clock, read in a catch-up, or with a count down by two, isn't; nor is Q4 near its 3:00 cap until two of its timeouts were seen (#147).
