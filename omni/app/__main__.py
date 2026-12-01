@@ -53,6 +53,12 @@ its own reader at its own pace (NFL's every 5 s, since each play is rated by how
 market service files their games under its own listing's ids, which aren't the board's.
 The pregame odds (Bovada's coupon, MLB's and NBA's) are on unless ``--no-odds``.
 
+``--shadow-model MODEL`` (repeatable) enables a registered game model for shadow traces only
+(`omni.models.registry`): it's checked as the app starts (its manifest, its artifact's hash and size, its rules and
+its pinned parity rows) and named in the versions line with its digest and capability, e.g. ``models NFL
+wp-fastr-2.1.0@f833d26ff10b [candidate] manifest cd285638f9a4``. Nothing reads it yet, so it changes no decision; one
+that fails a check is left out, and the app says why. Without the flag the line reads ``models none``.
+
 Every request is counted against its provider account's quota (`omni.app.quota`), and the month's counts
 are kept under ``--state-dir`` so a restart doesn't forget them. ``--nflmeta-plan`` names the plan of the
 NFLMeta key, free unless you say otherwise. On Builder every live NFL game's plays are read, so each card has its
@@ -85,11 +91,20 @@ from omni.app.planned_mlb import MarketReader
 from omni.app.planned_nfl import PLAY_MARKET_POLICY
 from omni.app.quota import BalldontliePlan, Meter, NflMetaPlan, ProviderAccount
 from omni.app.runner import build_planned_loop, run_forever
-from omni.app.versions import DecisionConfig, PolicyName, SourceRevision, Versions, read_source_revision
+from omni.app.versions import (
+    DecisionConfig,
+    ModelVersion,
+    PolicyName,
+    SourceRevision,
+    Versions,
+    read_source_revision,
+)
 from omni.core.enum import League, PanelProfile
 from omni.core.env import read_env_file
 from omni.core.time import DurationSeconds
 from omni.domain.rules import RULES
+from omni.models.permissions import ModelId
+from omni.models.registry import LoadRefused, load
 from omni.panels.geometry import geometry_for
 from omni.policy.settings import Mutes, PolicySettings
 from omni.preferences.favorites import Favorites, parse_favorites
@@ -239,6 +254,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         default=None,
         help="where the month's quota usage is kept (default $XDG_STATE_HOME/omni, else ~/.local/state/omni)",
     )
+    parser.add_argument(
+        "--shadow-model",
+        action="append",
+        default=[],
+        choices=[model.value for model in ModelId],
+        help="check a registered game model at startup and name it in the versions line, for shadow traces only:"
+        " it changes no decision (repeatable)",
+    )
     args = parser.parse_args(argv)
     migrations: list[AppliedMigration] = []
 
@@ -355,9 +378,24 @@ def _keys(leagues: Collection[League]) -> dict[League, str | None]:  # pragma: n
     return {league: env.get(name) for league, name in _KEYS.items() if league in leagues}
 
 
-def _versions(args: argparse.Namespace, source: SourceRevision) -> Versions:
-    """What a run with these flags decides with. The display target and the frame rate aren't settings
-    that change a decision, so they're left out."""
+def _shadow_models(names: Iterable[str], say: Callable[[str], None]) -> tuple[ModelVersion, ...]:
+    """The models ``--shadow-model`` names, each checked as it loads, as the versions line names them. One that
+    fails a check is left out, and ``say`` is told why; the board keeps its proxy either way."""
+    models: list[ModelVersion] = []
+    for name in dict.fromkeys(names):
+        loaded = load(ModelId(name))
+        if isinstance(loaded, LoadRefused):
+            say(f"omni.app: {loaded}")
+            continue
+        version = ModelVersion.of(loaded)
+        say(f"omni.app: model {version} checked, for shadow traces only: it changes no decision")
+        models.append(version)
+    return tuple(models)
+
+
+def _versions(args: argparse.Namespace, source: SourceRevision, models: tuple[ModelVersion, ...] = ()) -> Versions:
+    """What a run with these flags decides with, and the models it loaded. The display target and the frame rate
+    aren't settings that change a decision, so they're left out; neither is a shadow model, which decides nothing."""
     board = _board_policy(args)
     settings: PolicySettings = args.settings
     return Versions(
@@ -382,6 +420,7 @@ def _versions(args: argparse.Namespace, source: SourceRevision) -> Versions:
             nba_period=PeriodStyle(args.nba_period) if League.NBA in args.leagues else None,
         ),
         rules=RULES,
+        models=models,
         source=source,
         migrations=args.migrations,
     )
@@ -417,6 +456,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
     )
     zone = ZoneInfo(args.timezone)
     source = read_source_revision(_REPO_ROOT)
+    models = _shadow_models(args.shadow_model, say=print)
 
     mlb: _Mlb | None = _mlb(args, clock, ledger, zone, source) if League.MLB in leagues else None
     plan = board_plan(
@@ -528,7 +568,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
             log=lambda line: print(line, flush=True),
             timezone=zone,
             poller=Poller(plan, clock),
-            versions=_versions(args, source),
+            versions=_versions(args, source, models),
         )
     except KeyboardInterrupt:
         pass

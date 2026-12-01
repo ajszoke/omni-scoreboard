@@ -8,7 +8,9 @@ one `Versions` record:
   digest can be read back. Keys, URLs, the display's command and the frame rate are left out: they change
   where things come from or go, not what is decided;
 - **rules:** the version of the rule table (`omni.domain.rules`);
-- **models:** none yet. The slot is here so the first one has a place;
+- **models:** each registered model the run loaded (`omni.models.registry`), by league and id, with its compiled
+  artifact's digest, its effective capability and its manifest's digest: ``models NFL wp-fastr-2.1.0@f833d26ff10b
+  [candidate] manifest cd285638f9a4``. A run that loads none, the default, reads ``models none``;
 - **source:** the running code's git commit, or "unknown" when it can't be read;
 - **migrations:** each older setting a run read as today's, with the entry as it was given.
 
@@ -35,6 +37,8 @@ from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from omni.core.enum import League, PanelProfile, StrEnumMixin
+from omni.models.permissions import Capability, ModelId, Sha256
+from omni.models.registry import LoadedModel
 from omni.policy.names import PolicyName
 from omni.domain.rules import RulesVersion
 from omni.preferences.favorites import AppliedMigration, Favorites
@@ -113,11 +117,34 @@ class DecisionConfig:
         return f"config {self.digest}: {self.canonical()}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ModelVersion:
-    """A model a decision reads, by its registry id. None is built yet."""
+    """A model a run loaded: its league and registry id, the digests of its compiled artifact and of its manifest,
+    and its effective capability (its lifecycle and the uses granted to it)."""
 
-    model_id: str
+    league: League
+    model: ModelId
+    artifact: Sha256
+    manifest: Sha256
+    capability: Capability
+
+    @classmethod
+    def of(cls, loaded: LoadedModel) -> ModelVersion:
+        entry = loaded.entry
+        return cls(
+            league=entry.identity.league,
+            model=entry.identity.model,
+            artifact=loaded.artifact_sha256,
+            manifest=loaded.manifest_sha256,
+            capability=entry.permission,
+        )
+
+    def __str__(self) -> str:
+        """``NFL wp-fastr-2.1.0@f833d26ff10b [candidate] manifest cd285638f9a4``."""
+        return (
+            f"{self.league.value.upper()} {self.model}@{self.artifact.short} [{self.capability}]"
+            f" manifest {self.manifest.short}"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +177,7 @@ class Versions:
     def header(self) -> str:
         """A replay's first line: policy, config schema and digest, rules and models; nothing that changes
         with each commit."""
-        models = ", ".join(model.model_id for model in self.models) or "none"
+        models = ", ".join(str(model) for model in self.models) or "none"
         return (
             f"versions: policy {self.policy} | config {self.schema} {self.config.digest} | rules {self.rules}"
             f" | models {models}"

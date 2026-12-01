@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import subprocess
 from collections.abc import Sequence
 from datetime import timedelta
@@ -15,6 +16,8 @@ from omni.app.quota import BalldontliePlan
 from omni.app import __main__ as mlb_app
 from omni.app import football as nfl_app
 from omni.app.trace import DecisionTracer
+from omni.models.permissions import Capability, ModelId, ModelLifecycle, ModelUse
+from omni.models.registry import LoadedModel, LoadRefused, Refusal, load
 from omni.app.versions import (
     CONFIG_SCHEMA,
     DecisionConfig,
@@ -234,20 +237,54 @@ def test_the_nfl_runner_names_its_own_policy() -> None:
     assert versions.line().endswith(" | source 7518dd6 | migrations none")
 
 
+def _loaded_nfl_wp() -> ModelVersion:
+    loaded = load(ModelId.NFL_WP_FASTR_2_1_0)
+    assert isinstance(loaded, LoadedModel)
+    return ModelVersion.of(loaded)
+
+
 def test_a_replay_s_header_leaves_out_the_commit_and_the_migrations_and_names_each_model() -> None:
+    candidate = _loaded_nfl_wp()
+    shadow = dataclasses.replace(
+        candidate, capability=Capability(lifecycle=ModelLifecycle.SHADOW, grants=frozenset({ModelUse.TD_REFERENCE}))
+    )
     versions = Versions(
         policy=PolicyName.BOARD_V1,
         config=DecisionConfig(profile=PanelProfile.QUAD_128X64, delay=timedelta(0)),
         rules=RULES,
-        models=(ModelVersion("mlb-li/0"), ModelVersion("nfl-wp/0")),
+        models=(candidate, shadow),
         source=COMMIT,
     )
     digest = versions.config.digest
     assert versions.header() == (
         f"versions: policy omni-board-policy/1 | config omni-config/1 {digest} | rules omni-rules/2026.1"
-        " | models mlb-li/0, nfl-wp/0"
+        " | models NFL wp-fastr-2.1.0@f833d26ff10b [candidate] manifest cd285638f9a4,"
+        " NFL wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4"
     )
     assert str(SourceRevision(None)) == "unknown"
+
+
+def test_a_shadow_model_is_checked_and_named_in_the_versions_line_and_changes_no_setting() -> None:
+    said: list[str] = []
+    args = mlb_app._parse_args([*MLB_BASE, "--shadow-model", "wp-fastr-2.1.0", "--shadow-model", "wp-fastr-2.1.0"])
+    models = mlb_app._shadow_models(args.shadow_model, say=said.append)
+    assert models == (_loaded_nfl_wp(),)  # named once, however often it's asked for
+    assert said == [
+        "omni.app: model NFL wp-fastr-2.1.0@f833d26ff10b [candidate] manifest cd285638f9a4 checked, for shadow"
+        " traces only: it changes no decision"
+    ]
+    versions = mlb_app._versions(args, COMMIT, models)
+    assert versions.header().endswith(" | models NFL wp-fastr-2.1.0@f833d26ff10b [candidate] manifest cd285638f9a4")
+    assert versions.config == _mlb().config  # a shadow model isn't a setting that decides anything
+    assert _mlb().header().endswith(" | models none")  # and without the flag, no model is named
+
+
+def test_a_shadow_model_that_fails_its_checks_is_left_out_and_the_app_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    refused = LoadRefused(model=ModelId.NFL_WP_FASTR_2_1_0, reason=Refusal.DIGEST_MISMATCH, detail="x.bin altered")
+    monkeypatch.setattr(mlb_app, "load", lambda model: refused)
+    said: list[str] = []
+    assert mlb_app._shadow_models(["wp-fastr-2.1.0"], say=said.append) == ()
+    assert said == [f"omni.app: {refused}"] and "keeps its proxy" in said[0]
 
 
 # --- the trace --------------------------------------------------------------------------------------------
