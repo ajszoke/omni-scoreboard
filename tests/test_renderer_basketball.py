@@ -7,6 +7,7 @@ turn's half, the lanes' phase and every scrolling line read how long the card (a
 from __future__ import annotations
 
 import dataclasses
+import functools
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -459,7 +460,7 @@ _EVEN = player("J.Doe", 0, 4, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)  # level, and 
 def test_a_player_line_reads_an_even_plus_minus_in_gray_and_its_field_goals_alone(profile: PanelProfile) -> None:
     panel = PlayerLinesPanel(rank=0, players=BySide(_EVEN, None))
     texts = _ops(_live(bottom=panel), profile).texts()
-    assert any(op.text.strip() == "0" and op.color == SECONDARY for op in texts)
+    assert any(op.text == "±0" and op.color == SECONDARY for op in texts)
     assert any(_thin("8·PTS 4/5·FG") in op.text for op in texts)
 
 
@@ -736,6 +737,50 @@ def test_a_name_too_long_for_the_stacks_line_scrolls_left_of_its_points() -> Non
     first, points, *_ = _turn([(0.0, panel)], STACK, 7.0)
     assert first.x == 0 and long.name.startswith(first.text) and first.text != long.name
     assert points.text == _thin("16·PTS") and points.x == 64 - text_width(points.text, "4x6")  # at the right edge
+
+
+@functools.cache
+def _places(line: PlayerLine) -> dict[str, tuple[DrawOp, ...]]:
+    """What every place a plus-minus shows draws under the divider for ``line``: a play's one player and its pair
+    (the line second) in a caption's second half on the quad and the stack, the player lines, and the stack's best
+    player at a final. The single shows no plus-minus: it has no bottom panel."""
+    foul = CaptionPanel(caption=PersonalFoul(side=HomeAway.AWAY, player=line.name, count=line.fouls), players=(line,))
+    lost = dataclasses.replace(line, turnovers=line.turnovers + 1)
+    steal = CaptionPanel(
+        caption=Turnover(side=HomeAway.HOME, player=line.name, stealer=_STEALER.name), players=(_STEALER, lost)
+    )
+    lines = _live(bottom=PlayerLinesPanel(rank=0, players=BySide(line, None)))
+    best = dataclasses.replace(_final(), best=BestPlayers(players=BySide(None, line)))  # the winner's, up first
+
+    def under(payload: BasketballGameCardPayload, profile: PanelProfile) -> tuple[DrawOp, ...]:
+        return tuple(op for op in _ops(payload, profile).texts() if op.y > {QUAD: 40, STACK: 50}[profile])
+
+    return {
+        "quad-caption": tuple(_turn([(0.0, foul)], QUAD, 7.0)),
+        "quad-pair": tuple(_turn([(0.0, steal)], QUAD, 7.0)),
+        "quad-player-lines": under(lines, QUAD),
+        "stack-caption": tuple(_turn([(0.0, foul)], STACK, 7.0)),
+        "stack-pair": tuple(_turn([(0.0, steal)], STACK, 7.0)),
+        "stack-player-lines": under(lines, STACK),
+        "stack-final-best": under(best, STACK),
+    }
+
+
+@pytest.mark.parametrize("place", list(_places(_EVEN)))
+def test_an_even_plus_minus_reads_plus_minus_zero_in_gray_in_a_face_that_draws_the_sign(place: str) -> None:
+    (sign,) = [op for op in _places(_EVEN)[place] if op.text in ("0", "±0")]
+    assert (sign.text, sign.color) == ("±0", SECONDARY)
+    assert any(any(row) for row in rasterize(sign.font, "±"))  # a face without the glyph would leave a blank
+
+
+@pytest.mark.parametrize("name", ["J.Doe", "M.Conley", "J.Valanciunas", "D.Finney-Smith"])
+def test_an_even_plus_minus_takes_the_room_a_one_digit_one_does_wherever_it_shows(name: str) -> None:
+    """So it fits where ``+4`` fits and nowhere else: dropped from a stack's line too tight for it, a quad row's name
+    scrolling for it."""
+    even, up = (dataclasses.replace(_EVEN, name=name, plus_minus=plus_minus) for plus_minus in (0, 4))
+    for place, ops in _places(even).items():
+        drawn = [(op.text.replace("±0", "+4"), op.x, op.y) for op in ops]
+        assert drawn == [(op.text, op.x, op.y) for op in _places(up)[place]], place
 
 
 def test_a_play_without_its_players_keeps_its_words_all_turn() -> None:

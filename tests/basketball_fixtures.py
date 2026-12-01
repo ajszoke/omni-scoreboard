@@ -309,6 +309,7 @@ class Specimen:
 
 _NO_SINGLE = frozenset({QUAD, STACK})
 _ONE = (1.0,)
+_SECOND = (10.0,)  # a caption's second half alone, its players' lines
 _COUNTS = (4.0,)  # the lanes' first turn to their counts
 
 # A play held a whole turn turns to its players' lines for its second half, each as the read that told the play had
@@ -320,10 +321,14 @@ _CLINGAN = _P("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 1, 4)  # his fou
 _CLINGAN_TO = _P("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 3, 3)  # his third turnover counted
 _EDWARDS_AT_THE_LINE = _P("A.Edwards", 15, 8, 15, 4, 9, 6, 7, 0, 4, 3, 1, 0, 2, 1)  # his first free throw in
 _EDWARDS_AND_ONE = _P("A.Edwards", 15, 9, 16, 4, 9, 7, 7, 0, 4, 3, 1, 0, 2, 1)  # the basket and its free throw
+# Even players, whose plus-minus reads ±0: in a caption's second half, beside a signed one, and in the player lines.
+_GRANT_EVEN = _P("J.Grant", 0, 2, 7, 1, 3, 2, 2, 0, 2, 1, 0, 0, 2, 3)  # 7 PTS, his third foul and second turnover
+_CONLEY_DOWN = _P("M.Conley", -1, 2, 4, 2, 3, 0, 0, 0, 1, 6, 1, 0, 0, 1)
+_POR_FINAL_EVEN = (*POR_FINAL[:5], _P("T.Camara", 0, 4, 8, 3, 6, 0, 0, 1, 4, 2, 2, 1, 1, 3))  # POR's best, level
 _STATS_HOME = side(70, 5, True, (26, 33, 11))
 
 
-def _with_players(key: str, event: BasketballCaption, *players: PlayerLine) -> Specimen:
+def _with_players(key: str, event: BasketballCaption, *players: PlayerLine, **changes: Any) -> Specimen:
     """A play held a whole turn, its words in the first half and its players' lines in the second."""
     payload = live(
         side(58, 4, False, (26, 25, 7)),
@@ -335,7 +340,7 @@ def _with_players(key: str, event: BasketballCaption, *players: PlayerLine) -> S
         bottom=caption(event, *players),
         fouls=(5, 3),
     )
-    return Specimen(key, game_card(payload), _utc("2026-11-17T02:42:30Z"), profiles=_NO_SINGLE)
+    return Specimen(key, game_card(payload), _utc("2026-11-17T02:42:30Z"), profiles=_NO_SINGLE, **changes)
 
 
 # POR at MIN at Q3 7:18: POR's count drops 5 to 4 with the clock stopped, the quarter's first timeout. Its first
@@ -618,6 +623,12 @@ SPECIMENS: tuple[Specimen, ...] = (
         moments=(1.0, 11.5),
     ),
     Specimen(
+        "live-even-player-lines",
+        _timeout(PlayerLinesPanel(rank=3, players=BySide(_GRANT_EVEN, _CONLEY_DOWN))),
+        _TO_NOW,
+        profiles=_NO_SINGLE,
+    ),
+    Specimen(
         "live-challenge",
         game_card(
             live(
@@ -728,6 +739,16 @@ SPECIMENS: tuple[Specimen, ...] = (
         "live-and-one-stats",
         FreeThrows(side=H, shooter="A.Edwards", made=1, attempted=1, game_made=7, game_attempted=7),
         _EDWARDS_AND_ONE,
+    ),
+    _with_players(
+        "live-even-foul-stats", PersonalFoul(side=A, player="J.Grant", count=3), _GRANT_EVEN, moments=_SECOND
+    ),
+    _with_players(
+        "live-even-steal-stats",
+        Turnover(side=H, player="J.Grant", stealer="N.Reid"),
+        _REID_STEAL,
+        _GRANT_EVEN,
+        moments=_SECOND,
     ),
     Specimen(
         "live-run",
@@ -886,6 +907,13 @@ SPECIMENS: tuple[Specimen, ...] = (
         _utc("2026-11-17T04:40:00Z"),
         profiles=frozenset({QUAD, SINGLE}),
         moments=_ONE,
+    ),
+    Specimen(  # the loser's best player level: the stack's second half
+        "final-even",
+        game_card(_with_best(_FINAL, _POR_FINAL_EVEN, MIN_FINAL)),
+        _utc("2026-11-17T03:56:15Z"),
+        profiles=frozenset({STACK}),
+        moments=_SECOND,
     ),
     _three("three-digit-live", _three_digit()),
     _three(

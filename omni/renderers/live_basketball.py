@@ -23,7 +23,8 @@ changed a call (a won challenge, a call taken back) reads in the turnover's red.
 
 Every player's stat line parts a number from its label by a thin space, half a space (``26 PTS``, ``6/7 FT``),
 and its stat groups, and its name, by a full one. A caption's players show their plus-minus after the name, in its
-sign's color, wherever it fits their line without the line scrolling; where it doesn't, the line goes without it.
+sign's color, wherever it fits their line without the line scrolling; where it doesn't, the line goes without it. An
+even plus-minus reads ``±0``, in gray.
 
 A caption has halves of its own: the card's halves, counted from the one it went up in (`caption_half`), so one
 that goes up partway into the card's time keeps its words for its first 6 s. Only a caption held a whole turn
@@ -129,6 +130,7 @@ _STATS_TEAL = RGBColor(50, 180, 180)
 _TONE_COLOR = {PlayTone.SCORE: _GREEN, PlayTone.ALERT: _GOLD, PlayTone.TURNOVER: _RED, PlayTone.STANDARD: _WHITE}
 _TIMES = "×"  # the multiplication sign every face used here carries
 _THIN = "\N{THIN SPACE}"  # two columns in 4x6 and 5x7: half a space, between a number and its stat's label
+_EVEN = "±0"  # an even plus-minus, as wide as a one-digit one
 _FOULS = "FLS"
 _TIMEOUTS_LEFT = "TOL"
 _TIMEOUT_ON = "T/O"  # the single's word for a timeout in progress: "TO" is the turnovers' label
@@ -493,7 +495,9 @@ def _run_lines(card: _Card) -> tuple[str, str] | None:
 
 
 def _plus_minus_text(line: PlayerLine) -> str:
-    return f"{line.plus_minus:+d}" if line.plus_minus else "0"
+    """A player's plus-minus, signed: ``+12``, ``-6``, and an even one ``±0``, so a zero reads as the plus-minus and
+    not as a stat that lost its label. The faces a plus-minus is drawn in (4x6, 5x7) carry their own ``±``."""
+    return f"{line.plus_minus:+d}" if line.plus_minus else _EVEN
 
 
 def _plus_minus_color(line: PlayerLine) -> RGBColor:
