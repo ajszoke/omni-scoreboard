@@ -3,7 +3,8 @@
 Every value is synthetic; the specimens whose states were transcribed from a recorded slate are restated here as
 plain fixtures, each team's fouls this period added to agree with its bonus. Each specimen names the moments it's
 drawn at, in seconds since its card went up: one moment for a card that holds all turn, two for a live turn's halves
-(1 s into the first, the lanes naming the teams; 10 s, into the second and the lanes' counts). A play queue's later
+(1 s into the first, the lanes naming the teams; 10 s, into the second and the lanes' counts); six for a long name's
+scroll through both halves, the card drawn every half second on the way as a board draws it. A play queue's later
 captions name the earlier ones that went up before them on the same turn. A specimen is drawn with the period in
 words unless it names the pips.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from string import ascii_lowercase
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -286,9 +288,11 @@ GSW_FINAL = (
 class Specimen:
     """One card of the locked design: its file key, the card, the render clock, and the moments it's drawn at.
 
-    ``moments`` are seconds since the card went up, one per frame: a lone frame is named ``key``, a pair
-    ``key-a`` then ``key-b``. ``earlier`` are cards that went up before this one on the same turn, each with
-    the second it went up; this card went up at ``up_at``. ``period_style`` is the board's.
+    ``moments`` are seconds since the card went up, one per frame: a lone frame is named ``key``, more ``key-a``,
+    ``key-b`` and on. ``earlier`` are cards that went up before this one on the same turn, each with the second it
+    went up; this card went up at ``up_at``. ``period_style`` is the board's. With a ``tick``, the card is also drawn
+    every ``tick`` seconds on the way to each moment, as a board draws it, so a line that goes up partway into the
+    card's time (a half's player) scrolls from when it went up.
     """
 
     key: str
@@ -299,12 +303,13 @@ class Specimen:
     earlier: tuple[tuple[ScoreboardCard[Any], float], ...] = ()
     up_at: float = 0.0
     period_style: PeriodStyle = PeriodStyle.ORDINAL
+    tick: float | None = None
 
     def frames(self) -> tuple[tuple[str, float], ...]:
         """Each frame's name and moment."""
         if len(self.moments) == 1:
             return ((self.key, self.moments[0]),)
-        return tuple((f"{self.key}-{suffix}", moment) for suffix, moment in zip("ab", self.moments))
+        return tuple((f"{self.key}-{suffix}", moment) for suffix, moment in zip(ascii_lowercase, self.moments))
 
 
 _NO_SINGLE = frozenset({QUAD, STACK})
@@ -515,6 +520,36 @@ def _three(key: str, payload: BasketballGameCardPayload, **changes: Any) -> Spec
     return Specimen(key, game_card(payload, away="DEN", home="LAL"), _utc("2026-03-20T04:20:00Z"), **changes)
 
 
+# Names too long for the stack's line beside their plus-minus, which scroll left of it while it holds at the right
+# edge: MIL at HOU's player lines in Q3, and MIL at OKC's final. Each is drawn as a board draws it, every half second,
+# so a half's player scrolls from when he went up.
+_LONG_TICK = 0.5
+_ANTETOKOUNMPO = _P("G.Antetokounmpo", 4, 11, 19, 1, 3, 8, 11, 3, 9, 6, 1, 1, 3, 3)  # 31 PTS 11/19 FG
+_FINNEY_SMITH = _P("D.Finney-Smith", 0, 3, 7, 3, 6, 0, 0, 0, 4, 1, 1, 0, 0, 2)  # 9 PTS 3/7 FG
+_LONG_LINES = live(
+    side(71, 4, False, (24, 28, 19)),
+    side(76, 3, True, (27, 26, 23)),
+    3,
+    2950,
+    home_win=62.0,
+    records=(WinLossRecord(wins=9, losses=7), WinLossRecord(wins=11, losses=5)),
+    bottom=PlayerLinesPanel(rank=0, players=BySide(_ANTETOKOUNMPO, _FINNEY_SMITH)),
+    fouls=(3, 4),
+)
+_LONG_FINAL = _with_best(
+    live(
+        side(109, None, False, (27, 29, 26, 27)),
+        side(118, None, False, (31, 28, 30, 29)),
+        4,
+        None,
+        home_win=None,
+        records=(WinLossRecord(wins=9, losses=8), WinLossRecord(wins=15, losses=2)),
+        phase=BasketballPhase.FINAL,
+    ),
+    (_P("G.Antetokounmpo", -3, 13, 22, 1, 4, 7, 12, 4, 10, 8, 1, 2, 4, 3),),  # 34 PTS 14 REB 8 AST
+    (_P("S.Gilgeous-Alexander", 12, 12, 21, 2, 5, 9, 10, 0, 5, 7, 2, 1, 2, 2),),  # 35 PTS 7 AST 5 REB
+)
+
 _ORL_BOS_RANKS = BySide[StandingRanks | None](
     StandingRanks(conference=6, division=2), StandingRanks(conference=9, division=3)
 )
@@ -627,6 +662,15 @@ SPECIMENS: tuple[Specimen, ...] = (
         _timeout(PlayerLinesPanel(rank=3, players=BySide(_GRANT_EVEN, _CONLEY_DOWN))),
         _TO_NOW,
         profiles=_NO_SINGLE,
+    ),
+    # The stack's long names, each half's at its head, partway and at its tail (or as far as its half takes it).
+    Specimen(
+        "live-long-names",
+        game_card(_LONG_LINES, away="MIL", home="HOU"),
+        _utc("2026-11-30T02:31:00Z"),
+        profiles=frozenset({STACK}),
+        moments=(1.0, 3.0, 5.0, 7.0, 9.25, 11.0),
+        tick=_LONG_TICK,
     ),
     Specimen(
         "live-challenge",
@@ -914,6 +958,14 @@ SPECIMENS: tuple[Specimen, ...] = (
         _utc("2026-11-17T03:56:15Z"),
         profiles=frozenset({STACK}),
         moments=_SECOND,
+    ),
+    Specimen(
+        "final-long-names",
+        game_card(_LONG_FINAL, away="MIL", home="OKC"),
+        _utc("2026-11-30T04:52:00Z"),
+        profiles=frozenset({STACK}),
+        moments=(1.0, 3.5, 5.5, 7.0, 9.5, 11.0),
+        tick=_LONG_TICK,
     ),
     _three("three-digit-live", _three_digit()),
     _three(
