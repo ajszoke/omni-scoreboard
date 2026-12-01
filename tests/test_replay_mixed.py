@@ -608,6 +608,21 @@ def test_an_nfl_play_captions_its_card_from_its_release_until_its_hard_end_and_h
     assert _gaps(day.run, NFL_SHARED, _at(SUN, 11, 0), _at(SUN, 11, 55)) == {NFL_FEED_EVERY.total_seconds()}
 
 
+def test_an_nfl_pregame_is_drawn_only_inside_its_window_and_never_at_or_past_kickoff(day: _Day) -> None:
+    """The card carries its own window, so the board's own rotation keeps to it: from 90 minutes before kickoff, and
+    gone by it."""
+    drawn = [
+        moment
+        for moment in day.moments
+        if moment.drawn is not None and moment.drawn.kind is CardKind.PREGAME and moment.drawn.league is League.NFL
+    ]
+    assert {moment.drawn.contest.id for moment in drawn if moment.drawn is not None} == {NFL_SHARED, VIKINGS, SF_SEA}
+    for moment in drawn:
+        assert moment.drawn is not None
+        kickoff = moment.drawn.payload.kickoff.at
+        assert kickoff - timedelta(minutes=90) <= moment.world < kickoff
+
+
 def test_a_raw_id_both_leagues_use_stays_two_members_with_their_own_cards_and_asks(day: _Day) -> None:
     both = [moment for moment in day.moments if SHARED in moment.contests and NFL_SHARED in moment.contests]
     assert both
@@ -620,6 +635,7 @@ def test_a_raw_id_both_leagues_use_stays_two_members_with_their_own_cards_and_as
         "mlb:mlb_statsapi:401:pregame",
         "mlb:mlb_statsapi:401:live",
         "mlb:mlb_statsapi:401:final",
+        "nfl:nflmeta:401:pregame",
         "nfl:nflmeta:401:live",
         "nfl:nflmeta:401:final",
     }
@@ -792,7 +808,9 @@ def test_an_nfl_game_whose_feed_has_nothing_to_say_is_a_member_with_no_card() ->
 
     run = run_mixed(_short(_playing("401"), nfl=nfl), profile=QUAD, watch=watch)
     assert held == {_mlb_id("401"), NFL_SHARED}
-    assert not any("nfl:nflmeta:401:" in line for line in run.decisions)
+    lines = [line.split() for line in run.decisions if "nfl:nflmeta:401:" in line]
+    assert lines and all(card == "nfl:nflmeta:401:pregame" for _, _, card, *_ in lines)  # its pregame, then nothing
+    assert all(float(when) <= 60 for when, *_ in lines)  # gone by its kickoff, a minute in
     assert _asked(run, NFL_SHARED, PollSource.GAME_FEED)  # asked, with nothing in its answer
 
 

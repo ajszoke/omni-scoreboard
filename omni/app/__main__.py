@@ -51,7 +51,9 @@ service (``cloud/``); without them it reads Polymarket's public quotes. Either w
 over when the market has nothing. NFL's and NBA's meters always read Polymarket's public quotes, each league through
 its own reader at its own pace (NFL's every 5 s, since each play is rated by how far the market moved across it): the
 market service files their games under its own listing's ids, which aren't the board's.
-The pregame odds (Bovada's coupon, MLB's and NBA's) are on unless ``--no-odds``.
+The pregame odds (Bovada's coupon, MLB's and NBA's) are on unless ``--no-odds``. NFL's pregame card counts the
+clubs' regular-season records from nflverse's schedule release (CC BY 4.0), read at most once a day, never through
+NFLMeta, and kept under ``--state-dir`` (`omni.app.nfl_records`).
 
 ``--shadow-model MODEL`` (repeatable) enables a registered game model for shadow traces only
 (`omni.models.registry`): it's checked as the app starts (its manifest, its artifact's hash and size, its rules and
@@ -439,6 +441,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
 
     # Lazy imports keep the network libraries and emulator out of import time and tests.
     from omni.app.football import NflMetaHttp
+    from omni.providers.nflverse_schedules import NflverseHttp, ScheduleCache
     from omni.app.planned_mlb import PlannedMlb
     from omni.app.poller import Poller
     from omni.app.quota_store import default_state_dir, open_ledger
@@ -491,6 +494,10 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
             favorites=args.favorites,
             market=nfl_quotes,
             tier=NflMetaPlan(args.nflmeta_plan),
+            release=NflverseHttp().get,
+            schedule_cache=ScheduleCache(
+                state_dir / "nflverse-schedules.json", log=lambda line: print(line, flush=True)
+            ),
         )
     nba = None
     if League.NBA in leagues:

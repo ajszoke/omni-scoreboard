@@ -33,7 +33,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
   - **On Builder,** every live game is read with its plays, so each card has its pips and its latest line (#129).
   - **The meter** comes from Polymarket US's public quotes.
   - **Weighting:** a 10-point win swing is offered at any time, and the first half's last two minutes get the late boost. A rotation card shows its game's latest line while that line is recent.
-  - **Not built:** a pregame card (no approved design).
+  - **The pregame card** (review round 10): on all three profiles, from 90 minutes before kickoff until kickoff, a window the card carries so the queue keeps to it under any policy. Each club's W-L-T is counted from nflverse's schedule (CC BY 4.0), read at most daily, and is for the card alone.
 - **NBA** (BALLDONTLIE ALL-STAR on the user's board):
   - **Cards:** v6, on all three profiles (#121), with the 2026-11-28 batch (#140):
     - **Lanes:** each team's lane shows its code and record for 3 s, then its fouls this period and timeouts left for 3 s (`4×FLS`, `9+`). The fouls are boxed in red while the other side is in the bonus.

@@ -40,6 +40,7 @@ from omni.app.nba_feeds import NbaFeeds
 from omni.app.nba_pipeline import LiveBasketballPipeline
 from omni.app.nfl_feeds import NflFeeds
 from omni.app.nfl_pipeline import LiveFootballPipeline
+from omni.app.nfl_records import NflRecords, PlannedNflRecords
 from omni.app.planned_mlb import MLB_POLICIES, PlannedMlb
 from omni.app.planned_nba import (
     MarketReader,
@@ -83,6 +84,7 @@ from omni.providers.base import PollScope, Provider, ProviderError, ScopeSource
 from omni.providers.nba_teams import NbaTeamRegistry
 from omni.providers.nfl_teams import NflTeamRegistry
 from omni.providers.nflmeta import NFLMETA_SOURCE, NflMetaLiveProvider
+from omni.providers.nflverse_schedules import ReleaseGet, ScheduleCache, read_release
 from omni.queue.delay_policy import DelayPolicy
 from omni.queue.priority import PriorityScorer
 from omni.queue.scheduler import InterleavedCardQueue
@@ -133,11 +135,13 @@ class NflSource:
     """NFL on the board: the scope source that hands it NFL's slate, and the feeds that hold its games' answers.
 
     ``held_back``, when given, says why a quota is holding one of NFL's scopes back, for the league's health.
+    ``records``, when given, counts the clubs' regular-season records for the pregame card; without it they're unknown.
     """
 
     schedule: ScopeSource
     feeds: NflFeeds
     held_back: QuotaNote | None = None
+    records: NflRecords | None = None
 
 
 def build_loop(
@@ -208,7 +212,11 @@ def build_loop(
     if nfl is not None:
         schedules += (nfl.schedule,)
         football = LiveFootballPipeline(
-            feeds=nfl.feeds, delay_policy=DelayPolicy(broadcast_lag=nfl_delay), queue=queue, favorites=favorites
+            feeds=nfl.feeds,
+            delay_policy=DelayPolicy(broadcast_lag=nfl_delay),
+            queue=queue,
+            favorites=favorites,
+            records=nfl.records,
         )
         quota = _first_note(quota, nfl.held_back)
     basketball = None
@@ -370,14 +378,24 @@ def planned_nfl_source(
     favorites: Favorites = Favorites(),
     market: MarketReader | None = None,
     tier: NflMetaPlan = NflMetaPlan.FREE,
+    release: ReleaseGet | None = None,
+    schedule_cache: ScheduleCache | None = None,
 ) -> NflSource:
     """NFL on the board: NFLMeta read through ``get`` on ``plan`` as ``tier``'s month allows, each response charged to
     NFLMeta's account on the ``ledger`` (rows and all, from its headers), as the NFL runner reads it; and, when given,
-    the meter from ``market``."""
+    the meter from ``market``. With ``release``, the pregame card's records are counted from nflverse's schedule,
+    read through it on the same plan (each request charged to nflverse's account, never NFLMeta's) and kept in
+    ``schedule_cache``."""
     meter = Meter(ledger, ProviderAccount.NFLMETA, clock, billed=nflmeta_billed)
     provider = NflMetaLiveProvider(NflTeamRegistry.default(source=NFLMETA_SOURCE), fetch=MeteredHttp(get, meter))
     planned = PlannedNfl(plan, clock, provider, favorites=favorites, market=market, tier=tier)
-    return NflSource(schedule=planned, feeds=planned, held_back=planned.held_back)
+    records = None
+    if release is not None:
+        counted = Meter(ledger, ProviderAccount.NFLVERSE, clock).counted(release)
+        records = PlannedNflRecords(
+            plan, clock, lambda fetched: read_release(counted, fetched=fetched), cache=schedule_cache
+        )
+    return NflSource(schedule=planned, feeds=planned, held_back=planned.held_back, records=records)
 
 
 def planned_nba_source(
