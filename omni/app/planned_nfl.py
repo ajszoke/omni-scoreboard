@@ -83,6 +83,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from omni.app.nfl_feeds import NflReading
+from omni.app.nfl_records import SCHEDULE_RELEASE_POLICY
 from omni.app.pipeline import MeterReading
 from omni.app.planned_nba import MarketReader
 from omni.app.poll_plan import AccountMap, PollKey, PollPlan, PollPolicy, PollPriority, PollSource
@@ -104,6 +105,7 @@ from omni.providers.nflmeta import (
     NflPhase,
     NflSlate,
 )
+from omni.providers.nflverse_schedules import NFLVERSE_SOURCE
 
 __all__ = ["LIVE_EVERY", "NFL_POLICIES", "PLAY_MARKET_POLICY", "NflSchedulePolicy", "PlannedNfl", "nfl_accounts"]
 
@@ -129,6 +131,7 @@ NFL_POLICIES = {
     ),
     PollSource.FINAL_SCORE: PollPolicy(every=timedelta(minutes=1), keep_for=timedelta(minutes=5), at_once=2),
     PollSource.PLAY_MARKET: PLAY_MARKET_POLICY,
+    PollSource.SCHEDULE_RELEASE: SCHEDULE_RELEASE_POLICY,  # nflverse's schedule, for the pregame records
 }
 _READS = (PollSource.DAY_LIST, PollSource.LIVE_SCORES, PollSource.FOLLOWED_GAME, PollSource.FINAL_SCORE)  # NFLMeta's
 
@@ -161,9 +164,11 @@ class NflSchedulePolicy:
 
 
 def nfl_accounts(source: SourceRef = NFLMETA_SOURCE) -> AccountMap:
-    """The accounts NFL's asks spend: NFLMeta's for the games, and the exchange's public quotes for the meter."""
+    """The accounts NFL's asks spend: NFLMeta's for the games, the exchange's public quotes for the meter, and
+    nflverse's release files for the pregame records."""
     return AccountMap(
-        sources={source: ProviderAccount.NFLMETA}, kinds={PollSource.PLAY_MARKET: ProviderAccount.POLYMARKET_US}
+        sources={source: ProviderAccount.NFLMETA, NFLVERSE_SOURCE: ProviderAccount.NFLVERSE},
+        kinds={PollSource.PLAY_MARKET: ProviderAccount.POLYMARKET_US},
     )
 
 

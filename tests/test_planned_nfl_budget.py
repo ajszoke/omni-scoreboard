@@ -136,7 +136,9 @@ def _sunday_through_planned_nfl(tier: NflMetaPlan = NflMetaPlan.FREE) -> tuple[_
     end = datetime.combine(TYPICAL_SUNDAY + timedelta(days=1), time(), EASTERN)
     clock = FakeClock(start)
     world = _ModelSunday(clock, games, ReadKind.OTHER_GAMES if tier.every_game else ReadKind.DRAIN)
-    ledger = QuotaLedger({NFL: UNLIMITED, ProviderAccount.POLYMARKET_US: UNLIMITED})  # the meter's reads nothing here
+    ledger = QuotaLedger(  # neither the meter nor the records read anything here
+        {NFL: UNLIMITED, ProviderAccount.POLYMARKET_US: UNLIMITED, ProviderAccount.NFLVERSE: UNLIMITED}
+    )
     plan = PollPlan(NFL_POLICIES, ledger=ledger, accounts=nfl_accounts())
     meter = Meter(ledger, NFL, clock, billed=nflmeta_billed)
     provider = NflMetaLiveProvider(NflTeamRegistry.default(source=NFLMETA_SOURCE), fetch=MeteredHttp(world, meter))

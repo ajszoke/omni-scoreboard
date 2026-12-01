@@ -83,7 +83,8 @@ def test_every_account_is_declared_with_today_s_known_limits_and_nflmeta_s_plan_
         per_minute=55
     )
     assert free[ProviderAccount.POLYMARKET_US] == POLYMARKET_US_PUBLIC == AccountLimits(per_minute=1_500)
-    for account in (ProviderAccount.MLB_STATSAPI, ProviderAccount.BOVADA, ProviderAccount.MARKET_SERVICE):
+    unlimited = (ProviderAccount.MLB_STATSAPI, ProviderAccount.BOVADA, ProviderAccount.MARKET_SERVICE)
+    for account in (*unlimited, ProviderAccount.NFLVERSE):  # nflverse's release files publish no quota
         assert free[account] == UNLIMITED
     assert NflMetaPlan.FREE.limits == NFLMETA_FREE
     assert [account.label for account in ProviderAccount] == [
@@ -93,6 +94,7 @@ def test_every_account_is_declared_with_today_s_known_limits_and_nflmeta_s_plan_
         "Polymarket US",
         "Bovada",
         "the market service",
+        "nflverse",
     ]
 
 
