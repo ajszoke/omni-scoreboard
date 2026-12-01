@@ -11,6 +11,7 @@ import pytest
 from PIL import Image
 
 from omni.core.clock import MonotonicTime
+from omni.core.colors import RGBColor
 from omni.core.enum import GameStatus, HomeAway, League, PanelProfile
 from omni.core.ids import LeagueScopedId, SourceRef
 from omni.domain.contest import GolfTournament
@@ -589,3 +590,23 @@ def test_golden_whats_next_at_a_break(
         canvas = PillowCanvas(width, height)
         LiveFootballRenderer().render(card, _context(profile, up, logos=LOGOS), canvas)
         _assert_matches_golden(canvas.image(), f"live_football_{name}_{profile.to_json_value()}.png")
+
+
+# --- allowances with no timeouts shown -----------------------------------------------------------------------
+
+_FULL = TeamTimeouts(away=3, home=3), TeamChallenges(away=2, home=2)
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+def test_with_no_timeouts_shown_the_challenges_take_their_place(profile: PanelProfile) -> None:
+    timeouts, challenges = _FULL
+    in_play = dataclasses.replace(STATES["drive"][0], timeouts=timeouts, challenges=challenges)
+    half = dataclasses.replace(_HALF, challenges=challenges)  # over halftime the timeouts start over: none show
+
+    across = profile is not PanelProfile.SINGLE_64X32  # a side's allowances lie across its row; the single's, down
+
+    def lead(state: FootballGameState, color: RGBColor) -> int:
+        """Where a kind of pip starts along the side's lane."""
+        return min(op.x if across else op.y for op in _ops(state, profile).rects() if op.color == color)
+
+    assert lead(half, RED) == lead(in_play, YELLOW) < lead(in_play, RED)

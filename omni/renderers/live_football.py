@@ -4,7 +4,9 @@ The card keeps the live-baseball card's frame, so both sports read the same way 
 rows down the left, each a logo tile (or color bar), the win meter hugging it, a lane of small
 allowances, and the score. Football's allowances are timeouts (yellow squares) and coach's
 challenges (red bulbs, round like baseball's ABS challenges), each stack burning down from the top so
-what's left sits at the bottom. An orange football, the legacy board's own possession marker, sits
+what's left sits at the bottom. Where no timeouts show but the challenges do (over halftime, as the
+timeouts start over), the challenges take the timeouts' place, so no gap opens before them (above them, in
+the single's lane of dots). An orange football, the legacy board's own possession marker, sits
 beside the score of the side with the ball.
 
 - quad_128x64 : the 40px team block beside a state module (the quarter and clock, the down and
@@ -601,15 +603,19 @@ class LiveFootballRenderer:
     def _allowances(
         self, canvas: Canvas, state: FootballGameState, side: HomeAway, *, x: int, row_top: int, row_height: int
     ) -> None:
-        """A side's timeouts (yellow squares), and beside them its challenges (red bulbs), each centered in the row."""
+        """A side's timeouts (yellow squares), and beside them its challenges (red bulbs), each centered in the row.
+
+        With no timeouts shown, the challenges take their place."""
+        challenges_x = x
         if state.timeouts is not None:
             left = state.timeouts.away if side is HomeAway.AWAY else state.timeouts.home
             _pips(canvas, x, row_top, row_height, left, total=_TIMEOUTS_PER_HALF, color=_YELLOW, round_=False)
+            challenges_x += _PIP + _PIP_GAP
         if state.challenges is not None:
             left = state.challenges.away if side is HomeAway.AWAY else state.challenges.home
             _pips(
                 canvas,
-                x + _PIP + _PIP_GAP,
+                challenges_x,
                 row_top,
                 row_height,
                 left,
@@ -619,10 +625,12 @@ class LiveFootballRenderer:
             )
 
     def _single_dots(self, canvas: Canvas, state: FootballGameState, side: HomeAway, *, row_top: int) -> None:
-        """Timeouts then challenges as 2px dots in one lane; dim once spent, spent ones on top."""
+        """Timeouts then challenges as 2px dots in one lane; dim once spent, spent ones on top. With no timeouts
+        shown, the challenges take their place at the top of the row."""
+        challenges_top = _SINGLE_TIMEOUT_TOP if state.timeouts is None else _SINGLE_CHALLENGE_TOP
         groups = (
             (state.timeouts, _TIMEOUTS_PER_HALF, _YELLOW, _SINGLE_TIMEOUT_TOP),
-            (state.challenges, CHALLENGES_PER_GAME, _RED, _SINGLE_CHALLENGE_TOP),
+            (state.challenges, CHALLENGES_PER_GAME, _RED, challenges_top),
         )
         for counts, total, color, offset in groups:
             if counts is None:
