@@ -270,7 +270,7 @@ Setup:
   - Wi-Fi is provisioned through a local portal, and Wi-Fi credentials stay on the board.
   - Pairing, settings and maintenance are in an invite-only dashboard at `andyszoke.com/omni-scoreboard`.
   - Provider keys stay in AWS; no board holds one.
-  - Setup is QR-first, with no button. Boards are assigned at an in-person handoff, and a private setup card carries the AP password. Owners manage their own authorized browsers (passkeys), and a linked board can show a recovery code.
+  - Setup is QR-first and paperless (settled 2026-11-30): the panel shows a short-lived setup AP's credentials, as a Wi-Fi join QR on the stack and quad and as text on the single. Boards are assigned at an in-person handoff. Owners manage their own authorized browsers (passkeys), and a linked board can show a recovery code.
 - Onboarding gathers: Wi-Fi, time zone and an optional coarse location, leagues and ranked favorites, brightness and its schedule, sleep, and the per-league delay.
 
 Updater:
@@ -287,10 +287,10 @@ Power/schedule:
 - User-defined sleep/wake schedule.
 - Night dimming.
 - Optional favorite-game wake override.
-- GPIO physical switch:
-  - Short press: display on/off.
-  - Long press: setup mode.
-  - Very long press: safe shutdown.
+- A RESET button (settled 2026-11-30; the design reference, and `HARDWARE.md` for the wiring):
+  - Short press: status.
+  - Release at 3–6 s: Wi-Fi repair, settings kept.
+  - Hold 10 s: factory reset, self-recovery, then an update check once online.
 
 Definition of done:
 
