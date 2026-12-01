@@ -1,0 +1,115 @@
+{
+  "schema": "omni-model-manifest/1",
+  "model": "wp-fastr-2.1.0",
+  "league": "nfl",
+  "output": "the possession team's chance to win, given that the game has a winner (ties excluded in training)",
+  "artifact": {
+    "file": "nfl_wp_fastr_2_1_0.bin",
+    "format": "omni-xgb-flat/1",
+    "bytes": 18864,
+    "sha256": "f833d26ff10b6e42e5dff4765f5495f042f9d43bbb7f1fff77439e996c0f2696",
+    "evaluator": "omni-xgb-flat/1",
+    "compiler": "tools/models/build_nfl_wp.py",
+    "compiler_version": 1
+  },
+  "upstream": {
+    "repository": "https://github.com/nflverse/fastrmodels",
+    "release": "2.1.0",
+    "commit": "ca185baf7757c2992e57ce2bdf2f296c515465d8",
+    "path": "data/wp_model.rda",
+    "rda_bytes": 26776,
+    "rda_sha256": "a073049d2e5362d386ce479b5b64b6e2abd58795c723f574eb5e092be20e5ea1",
+    "booster_format": "XGBoost UBJSON, saved by XGBoost 1.7.9",
+    "booster_bytes": 106989,
+    "booster_sha256": "43275017bbec6335bdb2b50c7ca70673c35ba158ce5db4537d1ddc4141b83e1f",
+    "feature_helper": "https://github.com/nflverse/nflfastR/blob/c4beefd3db939834c9bec14079a0c4e0ce961271/R/helper_add_ep_wp.R",
+    "training_code": "https://github.com/nflverse/fastrmodels/blob/75c7b68bc49535370236c38c9826265da075bd71/data-raw/MODELS.R"
+  },
+  "shape": {
+    "features": 11,
+    "trees": 65,
+    "nodes": 1871,
+    "splits": 903,
+    "leaves": 968,
+    "max_depth": 4
+  },
+  "objective": "binary:logistic",
+  "base_score": 0.5,
+  "base_margin": 0.0,
+  "link": "logistic",
+  "float": "inputs, thresholds and leaves in float32; leaves summed in float32 in tree order; the logistic link in float32 steps",
+  "missing": {
+    "rule": "a missing input follows its split's default direction",
+    "default_left_splits": 903,
+    "default_right_splits": 0,
+    "omni_supplies_missing": false
+  },
+  "features": [
+    {
+      "index": 0,
+      "name": "receive_2h_ko",
+      "transform": "1 when the period is 1 or 2 and the possession team receives the second half's kickoff, else 0"
+    },
+    {
+      "index": 1,
+      "name": "home",
+      "transform": "1 when the possession team is the designated home team, else 0"
+    },
+    {
+      "index": 2,
+      "name": "half_seconds_remaining",
+      "transform": "(period mod 2) * 900 + clock seconds"
+    },
+    {
+      "index": 3,
+      "name": "game_seconds_remaining",
+      "transform": "(4 - period) * 900 + clock seconds"
+    },
+    {
+      "index": 4,
+      "name": "Diff_Time_Ratio",
+      "transform": "score_differential / exp(-4 * (3600 - game_seconds_remaining) / 3600)"
+    },
+    {
+      "index": 5,
+      "name": "score_differential",
+      "transform": "the possession team's score minus the defense's"
+    },
+    {
+      "index": 6,
+      "name": "down",
+      "transform": "the next snap's down, 1-4"
+    },
+    {
+      "index": 7,
+      "name": "ydstogo",
+      "transform": "yards to gain for a first down; the yards to goal when it's goal to go"
+    },
+    {
+      "index": 8,
+      "name": "yardline_100",
+      "transform": "yards from the possession team to the opponent's goal line"
+    },
+    {
+      "index": 9,
+      "name": "posteam_timeouts_remaining",
+      "transform": "the possession team's timeouts left in the half, 0-3"
+    },
+    {
+      "index": 10,
+      "name": "defteam_timeouts_remaining",
+      "transform": "the defense's timeouts left in the half, 0-3"
+    }
+  ],
+  "license": {
+    "spdx": "MIT",
+    "copyright": "Copyright (c) 2021 Sebastian Carl,Ben Baldwin",
+    "authors": [
+      "Sebastian Carl",
+      "Ben Baldwin"
+    ],
+    "source": "https://github.com/nflverse/fastrmodels/blob/75c7b68bc49535370236c38c9826265da075bd71/LICENSE.md",
+    "conversion": "Omni's conversion: the upstream booster's trees, thresholds, leaves and missing-value directions, unchanged, repacked into a flat table by tools/models/build_nfl_wp.py.",
+    "text": "MIT License\n\nCopyright (c) 2021 Sebastian Carl,Ben Baldwin\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
+  }
+}
