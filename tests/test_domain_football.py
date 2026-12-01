@@ -10,6 +10,7 @@ from omni.core.enum import HomeAway
 from omni.domain.football import (
     FieldPosition,
     FootballGameState,
+    FootballInterval,
     PlaySummary,
     PlayTone,
     TeamChallenges,
@@ -37,6 +38,14 @@ def _state(**changes: Any) -> FootballGameState:
         {"distance": -1},
         {"yards_to_goal": 0},
         {"yards_to_goal": 100},
+        # Over halftime no one has the ball; who receives the second half is named apart from it.
+        {"interval": FootballInterval.HALFTIME, "possession": A},
+        # A receiver is named only over halftime: not in play, at a quarter break, or after the final. Before
+        # overtime its coin toss decides, and nothing the board reads names its winner ahead of the kickoff.
+        {"receiving": A},
+        {"receiving": A, "interval": FootballInterval.END_OF_QUARTER, "period": 1},
+        {"receiving": A, "interval": FootballInterval.END_OF_QUARTER, "period": 4, "home_score": 7},
+        {"receiving": A, "interval": FootballInterval.FINAL, "period": 4},
     ],
 )
 def test_an_impossible_moment_is_refused(changes: dict[str, Any]) -> None:
@@ -115,3 +124,23 @@ def test_goal_to_go_when_the_line_to_gain_is_the_goal_line() -> None:
 def test_overtime_counts_on_past_the_fourth() -> None:
     assert not _state(period=4).is_overtime
     assert _state(period=5).is_overtime
+
+
+def test_a_receiver_is_named_over_halftime() -> None:
+    half = _state(interval=FootballInterval.HALFTIME, clock_seconds=0, receiving=H)
+    assert half.receiving is H and half.possession is None
+
+
+@pytest.mark.parametrize(
+    ("changes", "next_"),
+    [
+        ({"period": 4, "home_score": 7, "interval": FootballInterval.END_OF_QUARTER}, True),
+        ({"period": 4, "interval": FootballInterval.END_OF_QUARTER}, False),  # 7-3: the final is next
+        ({"period": 3, "home_score": 7, "interval": FootballInterval.END_OF_QUARTER}, False),
+        ({"period": 5, "home_score": 7, "interval": FootballInterval.END_OF_QUARTER}, False),  # carries on
+        ({"period": 4, "home_score": 7, "interval": FootballInterval.FINAL}, False),  # it ended tied
+        ({"period": 4, "home_score": 7}, False),  # still in play
+    ],
+)
+def test_overtime_is_next_only_at_the_end_of_a_tied_regulation(changes: dict[str, Any], next_: bool) -> None:
+    assert _state(clock_seconds=0, **changes).overtime_next is next_

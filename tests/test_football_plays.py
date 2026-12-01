@@ -20,6 +20,7 @@ from omni.events.football import (
     ReviewVerdict,
     TimeoutCall,
     conversion_headline,
+    penalty_headline,
     review_headline,
     summarize_play,
 )
@@ -74,10 +75,33 @@ def test_reads_timeouts_flags_and_tries() -> None:
     flagged = PlayText("A.B pass incomplete.PENALTY on PIT-A.Samuel, Defensive Pass Interference, 27 yards - No Play.")
     assert flagged.penalty == ("PIT", "Defensive Pass Interference")
     assert flagged.nullified
+    on_the_club = PlayText("PENALTY on BLT, Delay of Game, 5 yards, enforced at BLT 30 - No Play.")
+    assert on_the_club.penalty == ("BAL", "Delay of Game")  # a foul charged to the club names no player
     scored = PlayText(
         "J.Burrow pass short left to C.Brown for 2 yards, TOUCHDOWN. E.McPherson extra point is GOOD, Center"
     )
     assert scored.conversion == "E.McPherson extra point is GOOD"
+
+
+@pytest.mark.parametrize(
+    ("club", "foul", "headline"),
+    [
+        # Which side fouled is plain from the club named, so a leading Offensive or Defensive goes.
+        ("CAR", "Offensive Holding", "CAR: HOLDING"),
+        ("NYG", "Defensive Pass Interference", "NYG: PASS INTERFERENCE"),
+        ("DAL", "Defensive Offside", "DAL: OFFSIDE"),
+        ("BAL", "Defensive Too Many Men on Field", "BAL: TOO MANY MEN ON FIELD"),
+        ("SEA", "defensive holding", "SEA: HOLDING"),
+        # Any other foul reads as the feed names it, a side word inside it too.
+        ("CIN", "Neutral Zone Infraction", "CIN: NEUTRAL ZONE INFRACTION"),
+        ("PIT", "Roughing the Passer", "PIT: ROUGHING THE PASSER"),
+        ("KC", "Illegal Use of Hands", "KC: ILLEGAL USE OF HANDS"),
+        ("LV", "Unnecessary Roughness on Offensive Player", "LV: UNNECESSARY ROUGHNESS ON OFFENSIVE PLAYER"),
+        ("TB", "Offensive", "TB: OFFENSIVE"),  # a side word with no foul after it is all there is to say
+    ],
+)
+def test_a_flag_reads_as_the_club_then_the_foul_without_its_side(club: str, foul: str, headline: str) -> None:
+    assert penalty_headline(club, foul) == headline
 
 
 def test_unknown_feed_words_read_as_other() -> None:
@@ -158,8 +182,49 @@ def test_unknown_feed_words_read_as_other() -> None:
             ),
             "play",
             PlayTone.ALERT,
-            "FLAG PIT: OFFENSIVE OFFSIDE",
+            "PIT: OFFSIDE",
             "A.B pass incomplete.PENALTY on PIT-A.C, Offensive Offside, 5 yards - No Play.",
+        ),
+        (
+            play(
+                1,
+                "A.B pass incomplete deep left to C.D. PENALTY on NYG-E.F, Defensive Pass Interference, 27 yards,"
+                " enforced at NYG 40 - No Play.",
+                "pass_incompletion",
+                penalty=True,
+            ),
+            "play",
+            PlayTone.ALERT,
+            "NYG: PASS INTERFERENCE",
+            None,
+        ),
+        (
+            play(1, "PENALTY on CAR-T.Moton, False Start, 5 yards, enforced at CAR 25 - No Play.", "penalty"),
+            "play",
+            PlayTone.ALERT,
+            "CAR: FALSE START",
+            "PENALTY on CAR-T.Moton, False Start, 5 yards, enforced at CAR 25 - No Play.",
+        ),
+        (
+            play(1, "PENALTY on DAL-M.Parsons, Defensive Offside, 5 yards, enforced between downs.", "penalty"),
+            "play",
+            PlayTone.ALERT,
+            "DAL: OFFSIDE",
+            None,
+        ),
+        (
+            play(1, "PENALTY on PIT, Delay of Game, 5 yards, enforced at PIT 30 - No Play.", "penalty"),
+            "play",
+            PlayTone.ALERT,
+            "PIT: DELAY OF GAME",
+            None,
+        ),
+        (
+            play(1, "PENALTY on CIN-X.Y, Neutral Zone Infraction, 5 yards, enforced at PIT 30 - No Play.", "penalty"),
+            "play",
+            PlayTone.ALERT,
+            "CIN: NEUTRAL ZONE INFRACTION",
+            None,
         ),
         (
             play(1, "A.B pass incomplete. PENALTY on CIN-J.B, Taunting, 15 yards.", "pass_incompletion", penalty=True),
@@ -370,7 +435,7 @@ def test_play_text_names_clubs_by_the_boards_abbreviations_in_headlines_details_
     timeout = summarize_play(play(1, "Timeout #3 by BLT at 01:47.", "timeout"))
     assert timeout is not None and (timeout[1].headline, timeout[1].detail) == ("TIMEOUT BAL", "BAL #3 at 1:47")
     flag = summarize_play(play(2, "A.B pass incomplete.PENALTY on CLV-A.C, Offside, 5 yards - No Play.", "penalty"))
-    assert flag is not None and flag[1].headline == "FLAG CLE: OFFSIDE"
+    assert flag is not None and flag[1].headline == "CLE: OFFSIDE"
     assert flag[1].detail == "A.B pass incomplete.PENALTY on CLE-A.C, Offside, 5 yards - No Play."
     run = summarize_play(play(3, "A.Back up the middle to HST 12 for 3 yards (C.D).", yards_gained=3))
     assert run is not None and run[1].detail == "A.Back up the middle to HOU 12 for 3 yards (C.D)."

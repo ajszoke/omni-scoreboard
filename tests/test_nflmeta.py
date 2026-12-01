@@ -175,7 +175,8 @@ def test_reads_the_breaks_between_periods(detail: str | None, interval: Football
     assert state.interval is interval
     assert state.clock_seconds == 0
     if interval is FootballInterval.HALFTIME:
-        assert state.possession is None and state.timeouts is None  # no kickoff seen; timeouts start over
+        assert state.possession is None and state.timeouts is None  # no one has the ball; timeouts start over
+        assert state.receiving is None  # no kickoff seen
     else:
         assert state.possession is HomeAway.HOME  # a quarter break keeps the next snap's team
 
@@ -479,7 +480,7 @@ def test_the_halftime_hold_waits_for_the_halfs_last_play() -> None:
     assert provider.holding(GAME, _at(T0 + timedelta(seconds=11) + HALFTIME_GRACE))
 
 
-def test_halftime_gives_the_ball_to_the_second_halfs_receiver() -> None:
+def test_halftime_names_the_second_halfs_receiver_and_gives_no_one_the_ball() -> None:
     feed = FakeFeed()
     feed.scores = [_scores(_synced("p1", status_detail="Halftime", clock="0:00"))]
     opening = "C.Boswell kicks 60 yards from PIT 35 to CIN 5. D.Meyers to CIN 24 for 19 yards (L.Nichols)."
@@ -487,7 +488,7 @@ def test_halftime_gives_the_ball_to_the_second_halfs_receiver() -> None:
     snapshot = _provider(feed).poll(GAME, _at(T0))
     assert snapshot.caught_up
     assert snapshot.state is not None
-    assert (snapshot.state.possession, snapshot.state.timeouts) == (HomeAway.AWAY, None)
+    assert (snapshot.state.receiving, snapshot.state.possession, snapshot.state.timeouts) == (HomeAway.AWAY, None, None)
     assert snapshot.state.challenges == TeamChallenges(away=2, home=2)
 
 
@@ -1103,8 +1104,9 @@ def _polled(*rows: dict[str, Any], plays: list[Any] | None = None) -> FootballGa
 def test_a_live_row_is_reported_and_the_counts_are_inferred_from_plays_read_to_their_end() -> None:
     state = _polled(_row())
     assert state is not None
-    assert state.coverage == CoverageMap.of(dict.fromkeys(_COUNTS, FieldCoverage.INFERRED))
-    assert all(state.known(field) for field in FootballField)
+    receiving = {FootballField.RECEIVING: FieldCoverage.NOT_APPLICABLE}  # no break, so no kickoff ending one
+    assert state.coverage == CoverageMap.of({**dict.fromkeys(_COUNTS, FieldCoverage.INFERRED), **receiving})
+    assert all(state.known(field) for field in FootballField if field is not FootballField.RECEIVING)
 
 
 def test_counts_withheld_until_the_plays_are_read_through_are_unavailable_then_inferred() -> None:
@@ -1153,7 +1155,7 @@ def test_a_row_missing_its_clock_period_or_status_shows_stand_ins_for_them() -> 
 
 def test_after_the_final_there_is_nothing_left_to_count_or_snap() -> None:
     state = _polled(_final_row())
-    assert _covered(state, *_SNAP, *_COUNTS) == (FieldCoverage.NOT_APPLICABLE,) * 5
+    assert _covered(state, *_SNAP, *_COUNTS, FootballField.RECEIVING) == (FieldCoverage.NOT_APPLICABLE,) * 6
     assert _covered(state, FootballField.INTERVAL) == (FieldCoverage.REPORTED,)
 
 
@@ -1177,22 +1179,30 @@ def test_halftime_infers_who_receives_and_has_no_timeouts_or_snap_to_show() -> N
     opening = "K.Kicker kicks 60 yards from PIT 35 to CIN 5. R.Returner to CIN 24 for 19 yards."
     plays = [_page(_change("p1", 1, opening, play_type="kickoff", quarter=1, posteam_abbr="CIN"))]
     state = _polled(_synced("p1", status_detail="Halftime", clock="0:00"), plays=plays)
-    assert state is not None and state.possession is HomeAway.AWAY
-    assert _covered(state, *_SNAP, *_COUNTS) == (
+    assert state is not None and (state.receiving, state.possession) == (HomeAway.AWAY, None)
+    assert _covered(state, FootballField.RECEIVING, *_SNAP, *_COUNTS) == (
         FieldCoverage.INFERRED,
+        FieldCoverage.NOT_APPLICABLE,  # no one has the ball over the break
         FieldCoverage.NOT_APPLICABLE,
         FieldCoverage.NOT_APPLICABLE,
         FieldCoverage.NOT_APPLICABLE,  # timeouts start over for the second half
         FieldCoverage.INFERRED,
     )
     unseen = _polled(_row(status_detail="Halftime", clock="0:00"))  # no opening kickoff in the plays
-    assert unseen is not None and unseen.possession is None
-    assert _covered(unseen, FootballField.POSSESSION) == (FieldCoverage.UNAVAILABLE,)
+    assert unseen is not None and (unseen.receiving, unseen.possession) == (None, None)
+    assert _covered(unseen, FootballField.RECEIVING, FootballField.POSSESSION) == (
+        FieldCoverage.UNAVAILABLE,
+        FieldCoverage.NOT_APPLICABLE,
+    )
 
 
 def test_regulations_end_has_no_snap_or_counts_until_overtime_starts() -> None:
     state = _polled(_row(status_detail="End of 4th Quarter", period=4, clock="0:00"))
     assert _covered(state, *_SNAP, *_COUNTS) == (FieldCoverage.NOT_APPLICABLE,) * 5
+    tied = _row(status_detail="End of 4th Quarter", period=4, clock="0:00", away_team={"abbr": "PIT", "score": 10})
+    state = _polled(tied)
+    assert state is not None and state.overtime_next and state.receiving is None
+    assert _covered(state, FootballField.RECEIVING) == (FieldCoverage.UNAVAILABLE,)  # until overtime's coin toss
 
 
 def test_overtime_has_no_challenges_and_postseason_overtimes_timeouts_are_unavailable() -> None:

@@ -377,7 +377,8 @@ def test_coverage_shares_per_field_across_live_halftime_and_final(tmp_path: Path
         }
 
     assert fields["score"] == fields["period"] == fields["clock"] == fields["interval"] == shares(reported=1.0)
-    assert fields["possession"] == shares(reported=third, unavailable=third, not_applicable=third)
+    assert fields["possession"] == shares(reported=third, not_applicable=two_thirds)  # no one has it over halftime
+    assert fields["receiving"] == shares(unavailable=third, not_applicable=two_thirds)  # halftime's, unseen here
     assert fields["down_distance"] == fields["spot"] == shares(reported=third, not_applicable=two_thirds)
     assert fields["timeouts"] == shares(inferred=third, not_applicable=two_thirds)
     assert fields["challenges"] == shares(inferred=two_thirds, not_applicable=third)
