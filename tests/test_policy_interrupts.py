@@ -43,6 +43,7 @@ from omni.policy.interrupts import (
     interrupt_value,
     win_swing,
 )
+from omni.models.permissions import ModelId, ModelLifecycle, ModelUse, UseGrant
 from omni.policy.leverage import Leverage, ModelStatus
 from omni.policy.promotion import PromotionKind
 from omni.tower.decisions import event_words
@@ -50,11 +51,12 @@ from omni.tower.decisions import event_words
 T = datetime(2026, 9, 20, 23, 0, tzinfo=timezone.utc)
 MLB = SourceRef("mlb_statsapi")
 GAME = Contest(id=LeagueScopedId(League.MLB, MLB, "746"), league=League.MLB, status=GameStatus.LIVE, scheduled_start=T)
-MODEL = "mlb-wp/1"
+MODEL = ModelId.NFL_WP_FASTR_2_1_0
+PROMOTION = UseGrant(model=MODEL, use=ModelUse.COMPETITIVE_PROMOTION, lifecycle=ModelLifecycle.APPROVED)
 
 
 def _validated(z: float) -> Leverage:
-    return Leverage(g=z, z=z, status=ModelStatus.VALIDATED, model_id=MODEL)
+    return Leverage(g=z, z=z, status=ModelStatus.VALIDATED, model_id=MODEL, grant=PROMOTION)
 
 
 # --- Reference values ----------------------------------------------------------------------------------------------
@@ -107,15 +109,20 @@ def test_an_average_walk_off_is_worth_0_99_and_waits_for_a_micro_break() -> None
 @pytest.mark.parametrize(
     "predecessor, z_pre, basis",
     [
-        (Leverage(g=0.6, status=ModelStatus.VALIDATED, model_id=MODEL), 0.6, LeverageBasis.MODEL),
-        (Leverage(g=0.6, z=0.8, status=ModelStatus.VALIDATED, model_id=MODEL), 0.8, LeverageBasis.MODEL),
+        (Leverage(g=0.6, status=ModelStatus.VALIDATED, model_id=MODEL, grant=PROMOTION), 0.6, LeverageBasis.MODEL),
+        (
+            Leverage(g=0.6, z=0.8, status=ModelStatus.VALIDATED, model_id=MODEL, grant=PROMOTION),
+            0.8,
+            LeverageBasis.MODEL,
+        ),
+        (Leverage(g=0.6, z=0.8, status=ModelStatus.VALIDATED, model_id=MODEL), 0.6, LeverageBasis.UNGRANTED),
         (Leverage(g=0.2, z=0.9, status=ModelStatus.REDUCED, model_id=MODEL), 0.2, LeverageBasis.REDUCED),
         (Leverage(g=0.7, status=ModelStatus.PROXY), 0.7, LeverageBasis.PROXY),
         (Leverage(g=0.2, status=ModelStatus.UNKNOWN), 0.0, LeverageBasis.UNKNOWN),
         (None, 0.0, LeverageBasis.NONE),
     ],
 )
-def test_only_a_validated_predecessor_lets_a_non_feat_cut_into_action(
+def test_only_a_validated_predecessor_its_model_granted_the_use_lets_a_non_feat_cut_into_action(
     predecessor: Leverage | None, z_pre: float, basis: LeverageBasis
 ) -> None:
     value = interrupt_value(InterruptClass.MAJOR, predecessor=predecessor)
@@ -564,6 +571,29 @@ def test_a_win_swing_is_worth_1_2_whatever_the_leverage_on_its_predecessor_s_bas
     assert interrupt_value(InterruptClass.WIN_SWING, predecessor=None).basis is LeverageBasis.NONE
     reweighted = interrupt_value(InterruptClass.WIN_SWING, predecessor=None, policy=InterruptPolicy(win_swing=1.0))
     assert reweighted.value == pytest.approx(0.65)
+
+
+@pytest.mark.parametrize(
+    "grant",
+    [
+        None,
+        UseGrant(model=MODEL, use=ModelUse.BASE_ROTATION, lifecycle=ModelLifecycle.APPROVED),
+        UseGrant(model=MODEL, use=ModelUse.TD_REFERENCE, lifecycle=ModelLifecycle.APPROVED),
+        UseGrant(model=MODEL, use=ModelUse.COMPETITIVE_PROMOTION, lifecycle=ModelLifecycle.SHADOW),
+    ],
+)
+def test_a_validated_predecessor_without_a_live_promotion_grant_never_lets_an_event_cut_into_action(
+    grant: UseGrant | None,
+) -> None:
+    # Weighted far past the action bar, a validated reading still can't take an event into a favorite's action
+    # without its model's live grant for that use: it scores break-only, on its weight.
+    predecessor = Leverage(g=0.4, z=1.0, status=ModelStatus.VALIDATED, model_id=MODEL, grant=grant)
+    policy = InterruptPolicy(major=5.0, win_swing=5.0)
+    for event in (InterruptClass.MAJOR, InterruptClass.WIN_SWING):
+        value = interrupt_value(event, predecessor=predecessor, policy=policy)
+        assert value.basis is LeverageBasis.UNGRANTED and not value.action_evidence
+        assert value.value >= InterruptBars().action and not InterruptBars().qualifies_action(value)
+    assert interrupt_value(InterruptClass.MAJOR, predecessor=predecessor).z_pre == 0.4  # its weight, not its z
 
 
 def test_a_win_swing_is_how_far_the_away_side_moved_either_way_and_none_without_both_readings() -> None:

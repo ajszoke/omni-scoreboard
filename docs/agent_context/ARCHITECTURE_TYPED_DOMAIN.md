@@ -662,6 +662,26 @@ Plays travel with each game's feed, not in `ProviderUpdate`.
   had when it was detected; a guest's grant (`LeaseGrant`) is stamped at hand-off and checked again when its
   first frame lands (`PolicyDirector.grant_refusal`); a lapsed one is booked as an accidental display.
 
+## Game models (`omni/models/`, as built)
+
+`docs/agent_context/BOARD_POLICY.md` §2 is the spec. The pieces:
+
+- **States** (`states.py`): a model reads a `ReleasedFootball` (the contest, its release generation, the state, and
+  the second half's receiver with its provenance) or a `HypotheticalFootball`, a branch that names its anchor and
+  scenario and is never a released snapshot.
+- **Results** (`results.py`): every answer is a `Result`, either an `Estimate` or `Unavailable` with a typed
+  reason. An estimate records its subject, model, artifact digest, rule table, coverage and the model's
+  capability. A `WinMeasure` is from the home team's view and says whether it's given a winner or a final's
+  result. The `GameModel` and `TouchdownReference` protocols are the seam for later models.
+- **The registry** (`registry.py`, `permissions.py`): immutable entries pin each model, and `load` checks one
+  before it's read. A refusal is typed (`Refusal`). Permission is a lifecycle plus per-use grants, separate from a
+  reading's status, and a `Leverage` carries the `UseGrant` a decision checks.
+- **The evaluator** (`flat_forest.py`): XGBoost's numeric trees packed flat (`omni-xgb-flat/1`), evaluated in pure
+  Python with XGBoost's float32 treatment.
+- **NFL win probability** (`nfl_wp.py`): the feature adapter and `NflWinProbability`, the pinned nflfastR model,
+  compiled by `tools/models/build_nfl_wp.py` into `omni/models/assets/`. It's a candidate, and nothing decides
+  with it. `tools/models/bench_nfl_wp.py` times it for a Pi.
+
 ## Output and interruptions
 
 - **Receipts:** a synchronous sink (the emulator) books a frame when its commit returns. A sink that

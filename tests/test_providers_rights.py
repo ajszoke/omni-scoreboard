@@ -117,6 +117,9 @@ def test_attributions_are_carried_as_required() -> None:
     )
     logos = MANIFEST[DataSource.TEAM_LOGOS]
     assert logos.display.granted and not logos.redistribute.granted and logos.terms_url is None
+    fastrmodels = MANIFEST[DataSource.FASTRMODELS]  # shipped converted, with the MIT notice in its manifest
+    assert fastrmodels.attribution == "Copyright (c) 2021 Sebastian Carl,Ben Baldwin"
+    assert fastrmodels.redistribute.granted and "MIT" in fastrmodels.family_display.why
 
 
 def test_a_retention_goes_with_a_diagnosis_archive_and_only_with_one() -> None:
@@ -150,6 +153,7 @@ def test_each_source_answers_for_the_family_s_boards_and_says_where_the_answer_c
         DataSource.BOVADA: (False, Basis.TERMS),  # it bars storing its content elsewhere: no cache may carry it
         DataSource.OMNI_MARKET_SERVICE: (True, Basis.RULING),
         DataSource.NFLVERSE: (True, Basis.TERMS),
+        DataSource.FASTRMODELS: (True, Basis.TERMS),
         DataSource.RETROSHEET: (True, Basis.TERMS),
         DataSource.WIKIPEDIA_COLORS: (True, Basis.TERMS),
         DataSource.TEAM_LOGOS: (True, Basis.TERMS),

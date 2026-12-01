@@ -93,6 +93,7 @@ class DataSource(StrEnumMixin, str, Enum):
     BOVADA = "bovada"
     OMNI_MARKET_SERVICE = "omni_market_service"
     NFLVERSE = "nflverse"
+    FASTRMODELS = "fastrmodels"  # nflfastR's trained models, which the app ships converted
     RETROSHEET = "retrosheet"
     WIKIPEDIA_COLORS = "wikipedia_colors"
     TEAM_LOGOS = "team_logos"
@@ -375,6 +376,23 @@ _ENTRIES = (
         ),
     ),
     SourceRights(
+        source=DataSource.FASTRMODELS,
+        terms_url="https://github.com/nflverse/fastrmodels/blob/75c7b68bc49535370236c38c9826265da075bd71/LICENSE.md",
+        terms_read=date(2026, 11, 30),  # read 2026-11-30: MIT, the same text at release commit ca185ba
+        display=Permission.ALLOWED,  # read 2026-11-30: MIT, "to use, copy, modify, merge, publish, distribute"
+        cache=Permission.ALLOWED,
+        archive=Archive.KEEP,
+        train=Permission.ALLOWED,  # a trained model, not data: nothing here is trained on it
+        redistribute=Permission.ALLOWED,  # with the copyright and permission notice
+        attribution="Copyright (c) 2021 Sebastian Carl,Ben Baldwin",  # with the MIT notice, in the manifest
+        on_termination=OnTermination.KEEP,
+        key_shared=None,
+        notes="nflfastR's non-spread win-probability model, shipped as Omni's conversion with its MIT notice.",
+        family_display=FamilyDisplay(
+            allowed=True, basis=Basis.TERMS, why="MIT allows any use, with its copyright and permission notice."
+        ),
+    ),
+    SourceRights(
         source=DataSource.RETROSHEET,
         terms_url="https://www.retrosheet.org/notice.txt",
         terms_read=date(2026, 11, 17),  # read 2026-11-17
@@ -468,6 +486,8 @@ READS: Mapping[str, frozenset[DataSource]] = {
     "tools/fetch_mlb_logos.py": frozenset({DataSource.TEAM_LOGOS}),
     "tools/fetch_nba_logos.py": frozenset({DataSource.TEAM_LOGOS, DataSource.WIKIPEDIA_COLORS}),
     "tools/fetch_nfl_logos.py": frozenset({DataSource.NFLVERSE, DataSource.TEAM_LOGOS}),
+    "omni/models/registry.py": frozenset({DataSource.FASTRMODELS}),  # ships the converted model
+    "tools/models/build_nfl_wp.py": frozenset({DataSource.FASTRMODELS, DataSource.NFLVERSE}),
     "tools/nflmeta_record.py": frozenset({DataSource.NFLMETA}),
     "tools/nflmeta_replay_trace.py": frozenset({DataSource.NFLMETA}),  # reads a recording
     "omni/telemetry/nflmeta_mine.py": frozenset({DataSource.NFLMETA}),  # reads a recording, keeps our measurements

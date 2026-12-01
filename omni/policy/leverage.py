@@ -11,6 +11,10 @@ Two ways to a weight ``G`` (`BOARD_POLICY.md` §3.1):
   0.2, labeled UNKNOWN;
 - **a model's reading**, through a per-contest `LeverageTracker`: the instantaneous ``z`` from its leverage
   index, blended with ``R``, a moving average of ``z`` over the game's recent action.
+
+A reading's status says how complete its inputs were, not what it may do. Cutting into a favorite's action takes an
+explicit grant from the registry (`omni.models.permissions.UseGrant`): the reading's own model, granted the
+competitive-promotion use, and approved for live decisions.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from omni.core.clock import MonotonicTime
 from omni.core.enum import StrEnumMixin
 from omni.domain.baseball import BaseballField, BaseballGameState, InningPhase
 from omni.domain.football import FootballField, FootballGameState, FootballInterval
+from omni.models.permissions import ModelId, ModelUse, UseGrant
 
 __all__ = [
     "Leverage",
@@ -53,12 +58,14 @@ class ModelStatus(StrEnumMixin, str, Enum):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Leverage:
     """A game's leverage weight ``g`` (0..1), the instantaneous ``z`` behind it (0..1) when a model gives
-    one, its status, and the model it came from (None for the proxy and unknown)."""
+    one, its status, the model it came from (None for the proxy and unknown), and the use its model granted the
+    reading, if any."""
 
     g: float
     status: ModelStatus
     z: float | None = None
-    model_id: str | None = None
+    model_id: ModelId | None = None
+    grant: UseGrant | None = None
 
     def __post_init__(self) -> None:
         for name, value in (("g", self.g), ("z", self.z)):
@@ -66,11 +73,18 @@ class Leverage:
                 raise ValueError(f"leverage {name} must be within 0..1, not {value}")
         if (self.model_id is None) != (self.status in (ModelStatus.PROXY, ModelStatus.UNKNOWN)):
             raise ValueError("a validated or reduced reading names its model; a proxy or unknown one doesn't")
+        if self.grant is not None and self.model_id is None:
+            raise ValueError("only a model's reading carries a grant")
 
     @property
     def qualifies_action(self) -> bool:
-        """Whether it may qualify an interrupt during a favorite's action: only a validated model's."""
-        return self.status is ModelStatus.VALIDATED
+        """Whether it may qualify an interrupt during a favorite's action: a validated reading, granted the
+        competitive-promotion use by its own model, approved for live decisions. Validation alone isn't enough."""
+        return (
+            self.status is ModelStatus.VALIDATED
+            and self.grant is not None
+            and self.grant.permits(model=self.model_id, use=ModelUse.COMPETITIVE_PROMOTION)
+        )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -277,19 +291,21 @@ class ReadingKind(StrEnumMixin, str, Enum):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ModelReading:
-    """One released reading from a registered model: its leverage index, at a monotonic time."""
+    """One released reading from a registered model: its leverage index, at a monotonic time, and the use its model
+    granted it, if any."""
 
     li: float
     status: ModelStatus
-    model_id: str
+    model_id: ModelId
     at: MonotonicTime
     kind: ReadingKind = ReadingKind.FRESH
+    grant: UseGrant | None = None
 
     def __post_init__(self) -> None:
         if self.status not in (ModelStatus.VALIDATED, ModelStatus.REDUCED):
             raise ValueError("a model's reading is validated or reduced; the proxy has its own functions")
-        if self.li < 0 or math.isnan(self.li):
-            raise ValueError("a leverage index can't be negative")
+        if not math.isfinite(self.li) or self.li < 0:
+            raise ValueError(f"a leverage index must be finite and can't be negative, not {self.li}")
 
 
 class LeverageTracker:
@@ -322,4 +338,4 @@ class LeverageTracker:
         g = _clamp(policy.current_weight * z + policy.memory_weight * self._average)
         if reading.status is ModelStatus.REDUCED:
             g = min(g, policy.reduced_cap)
-        return Leverage(g=g, z=z, status=reading.status, model_id=reading.model_id)
+        return Leverage(g=g, z=z, status=reading.status, model_id=reading.model_id, grant=reading.grant)

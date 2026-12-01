@@ -67,20 +67,50 @@ LI(s) = A(s) / mean A over the model's reference population
 - **A terminal state** has no leverage. Its decisive event keeps its released predecessor's LI.
 
 **Models.** All are built offline, versioned, and validated before they gain permissions. None is trained
-on-device or downloaded automatically. Each needs a model registry entry.
+on-device or downloaded automatically. Each needs a model registry entry (below).
 
 | League | Win-probability base | Leverage | Until it passes validation |
 |---|---|---|---|
 | MLB | an original WP table from Retrosheet transitions: fit 2023–24, hold out 2025; rule modes for the automatic runner and postseason extras | a WP/LI lookup table, about 0.45 MiB | `PROXY` |
-| NFL | the pinned nflfastR non-spread WP (MIT) | a fitted `\|ΔWP\|` estimator on nflverse history (CC BY 4.0; **no FTN columns**, which are share-alike). **Never trained on NFLMeta** (its terms bar it) | `PROXY`; no action interrupts from it |
+| NFL | the pinned nflfastR non-spread WP, fastrmodels 2.1.0 `wp_model` (MIT), **built** (2026-11-30): compiled to a flat artifact and a pure-Python evaluator (`omni/models/`), registered as a **candidate** with no grants | a fitted `\|ΔWP\|` estimator on nflverse history (CC BY 4.0; **no FTN columns**, which are share-alike), not built yet. **Never trained on NFLMeta** (its terms bar it) | `PROXY`; no action interrupts from it |
 | NBA | an original WP table fitted on the BALLDONTLIE sampled-state archive (its terms allow it) | a 24 s game-clock horizon, no possession (Free has none) | `PROXY`. No displayed WP; close-game snapshots only (§6; designed, not built) |
 | NHL | later: a goal and manpower model | a 30 s horizon | n/a |
 
+**The NFL win-probability model, as built** (`omni/models/nfl_wp.py`):
+- **The artifact:** the upstream booster (65 trees, 1,871 nodes), unchanged and repacked by
+  `tools/models/build_nfl_wp.py` into an 18,864-byte table, with a manifest that pins the upstream commit and
+  hashes and carries the MIT notice, labeled Omni's conversion.
+- **Parity:** its margins match native XGBoost's bit for bit. On nflverse's 2025 play-by-play it reproduces the
+  stored `wp` to within one float32 step on all 34,273 complete regulation pass and run rows.
+- **Its inputs:** nflfastR's 11, from a released state. Only a regular-season regulation scrimmage snap at a home
+  site, in seasons 2025–26, with every input known. A first-half state also needs who receives the second half's
+  kickoff. Anything else is `Unavailable` with a typed reason, never a stand-in.
+- **A receiver guessed from the opening kickoff** marks the estimate reduced.
+- **Its figure:** the home team's chance to win *given a winner*, never an unconditional win probability. A final
+  is its result: 1 or 0, and 0.5 for a tie.
+- **Not built yet:** next outcomes, drive outcomes, expected swing and LI are unavailable until their models exist.
+  So is the touchdown reference branch's builder, with `/4`.
+
+**The registry** (`omni/models/registry.py`):
+- **An entry** is immutable and ships with the app. It holds identity, artifact pins, evidence, permission, and
+  provenance and limits.
+- **Before a model loads**, its rules, manifest, artifact digest and size, forest structure and pinned parity rows
+  are checked. A failure is a typed refusal, and the board keeps the proxy.
+- **Permission** is the lifecycle (candidate, shadow, approved, retired) plus explicit per-use grants: rotation,
+  the touchdown reference, a competitive promotion, a viewer's display. A candidate or a retired model has none.
+- **A reading's status** (`VALIDATED`, `REDUCED`, `PROXY`, `UNKNOWN`) says how complete its inputs were, not what
+  it may do. Only a validated reading its own model granted the competitive-promotion use, approved for live
+  decisions, can let an event cut into a favorite's action.
+- **The versions line** names each model a run loaded, with its artifact digest and effective capability:
+  `models NFL wp-fastr-2.1.0@f833d26ff10b [candidate] manifest cd285638f9a4`. A model loads only with
+  `--shadow-model`, and nothing reads it yet. Without the flag the line reads `models none`.
+
 **Attribution:**
 - Retrosheet's notice ships with the MLB asset and in About.
+- The NFL model's MIT notice ships in its manifest.
 - Tango's tables are a sanity reference only: his terms bar revenue.
-- Every estimate carries `model_id`, its ruleset, its feature coverage, and `VALIDATED`, `REDUCED`, `PROXY`
-  or `UNKNOWN`.
+- Every estimate carries its model and artifact digest, its rule table, its feature coverage (complete or
+  reduced) and its model's capability.
 
 **Validation gates:**
 - calibration no worse than the simple baseline;
