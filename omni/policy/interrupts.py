@@ -182,7 +182,8 @@ class LeverageBasis(StrEnumMixin, str, Enum):
     """What ``z_pre`` came from, which decides whether the event may cut into a favorite's action."""
 
     FEAT = "feat"  # a verified rare feat: z_pre = 0, and its value needs no leverage, so it may cut into action
-    MODEL = "model"  # a validated model's reading: it may cut into action
+    MODEL = "model"  # a validated model's reading, granted the competitive-promotion use: it may cut into action
+    UNGRANTED = "ungranted"  # a validated model's reading without that grant, its g in place of z_pre: break-only
     PROXY = "proxy"  # the labeled proxy's g in place of z_pre: break-only
     REDUCED = "reduced"  # a model on partial inputs, its g in place of z_pre: break-only
     UNKNOWN = "unknown"  # nothing model-derived: z_pre = 0, break-only
@@ -230,9 +231,12 @@ def _z_pre(event_class: InterruptClass, predecessor: Leverage | None) -> tuple[f
 def _predecessor_z(predecessor: Leverage | None) -> tuple[float, LeverageBasis]:
     if predecessor is None:
         return 0.0, LeverageBasis.NONE
-    if predecessor.status is ModelStatus.VALIDATED:
+    if predecessor.qualifies_action:
         # A model's instantaneous z is the swing at stake; a reading that carries only its weight stands in with it.
         return (predecessor.z if predecessor.z is not None else predecessor.g), LeverageBasis.MODEL
+    if predecessor.status is ModelStatus.VALIDATED:
+        # Validated, but its model hasn't granted it the use: its weight scores break-only, as a partial model's does.
+        return predecessor.g, LeverageBasis.UNGRANTED
     if predecessor.status in _BREAK_ONLY_G:
         # For break-only scoring, a coherent proxy's (or partial model's) weight stands in for z_pre.
         return predecessor.g, _BREAK_ONLY_G[predecessor.status]
@@ -248,9 +252,10 @@ def interrupt_value(
 ) -> InterruptValue:
     """``I`` for an event of ``event_class`` whose released predecessor read ``predecessor``.
 
-    A rare feat uses ``z_pre = 0``. Otherwise a validated model's ``z`` counts and may qualify a cut into action;
-    a proxy's or a partial model's ``g`` stands in for break-only scoring; an unknown reading counts as 0. A win
-    swing uses ``z_pre = 1`` on its predecessor's basis.
+    A rare feat uses ``z_pre = 0``. Otherwise a validated model's ``z`` counts and may qualify a cut into action when
+    its model granted the reading that use; a validated reading without the grant, a proxy's or a partial model's
+    ``g`` stands in for break-only scoring; an unknown reading counts as 0. A win swing uses ``z_pre = 1`` on its
+    predecessor's basis.
     """
     z_pre, basis = _z_pre(event_class, predecessor)
     quality = stakes.quality if stakes.quality is not None else 0.0  # unknown records count as 0 for an interrupt

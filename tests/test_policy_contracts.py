@@ -7,6 +7,7 @@ from omni.core.enum import League
 from omni.core.ids import LeagueScopedId, SourceRef
 from omni.domain.contest import TeamGame
 from omni.domain.breaks import BreakConfidence, BreakEvidence, BreakId, BreakKind
+from omni.models.permissions import ModelId, ModelLifecycle, ModelUse, UseGrant
 from omni.policy.leverage import Leverage, ModelStatus
 
 _AT = ClockReading(datetime(2026, 11, 22, 18, 0, tzinfo=timezone.utc), MonotonicTime(100.0))
@@ -51,27 +52,61 @@ def test_break_evidence_refuses_what_cant_be(
         )
 
 
-def test_only_a_validated_model_qualifies_an_action_interrupt() -> None:
-    assert Leverage(g=0.8, z=0.9, status=ModelStatus.VALIDATED, model_id="mlb-wp/1").qualifies_action
-    assert not Leverage(g=0.8, z=0.9, status=ModelStatus.REDUCED, model_id="mlb-wp/1").qualifies_action
+_MODEL = ModelId.NFL_WP_FASTR_2_1_0
+
+
+def _grant(
+    use: ModelUse = ModelUse.COMPETITIVE_PROMOTION, lifecycle: ModelLifecycle = ModelLifecycle.APPROVED
+) -> UseGrant:
+    return UseGrant(model=_MODEL, use=use, lifecycle=lifecycle)
+
+
+def test_only_a_validated_reading_its_model_granted_the_promotion_use_qualifies_an_action_interrupt() -> None:
+    granted = Leverage(g=0.8, z=0.9, status=ModelStatus.VALIDATED, model_id=_MODEL, grant=_grant())
+    assert granted.qualifies_action
+    assert not Leverage(g=0.8, z=0.9, status=ModelStatus.REDUCED, model_id=_MODEL, grant=_grant()).qualifies_action
     assert not Leverage(g=0.8, status=ModelStatus.PROXY).qualifies_action
     assert not Leverage(g=0.2, status=ModelStatus.UNKNOWN).qualifies_action
 
 
 @pytest.mark.parametrize(
-    "g, z, status, model_id, message",
+    "grant",
     [
-        (1.2, None, ModelStatus.PROXY, None, "within 0..1"),
-        (0.5, -0.1, ModelStatus.VALIDATED, "m", "within 0..1"),
-        (0.5, None, ModelStatus.PROXY, "m", "names its model"),
-        (0.5, 0.5, ModelStatus.VALIDATED, None, "names its model"),
+        None,  # validated, with no grant at all
+        _grant(ModelUse.BASE_ROTATION),  # granted another use
+        _grant(ModelUse.TD_REFERENCE),
+        _grant(lifecycle=ModelLifecycle.SHADOW),  # the right use, but a shadow grant reaches shadow traces only
+    ],
+)
+def test_a_validated_reading_without_a_live_promotion_grant_from_its_model_can_t_enter_action(
+    grant: UseGrant | None,
+) -> None:
+    reading = Leverage(g=1.0, z=1.0, status=ModelStatus.VALIDATED, model_id=_MODEL, grant=grant)
+    assert not reading.qualifies_action
+
+
+def test_a_grant_permits_only_its_own_model_and_use() -> None:
+    grant = _grant()
+    assert grant.permits(model=_MODEL, use=ModelUse.COMPETITIVE_PROMOTION)
+    assert not grant.permits(model=None, use=ModelUse.COMPETITIVE_PROMOTION)  # no model: the proxy's reading
+    assert not grant.permits(model=_MODEL, use=ModelUse.USER_DISPLAY)
+
+
+@pytest.mark.parametrize(
+    "g, z, status, model_id, grant, message",
+    [
+        (1.2, None, ModelStatus.PROXY, None, None, "within 0..1"),
+        (0.5, -0.1, ModelStatus.VALIDATED, _MODEL, None, "within 0..1"),
+        (0.5, None, ModelStatus.PROXY, _MODEL, None, "names its model"),
+        (0.5, 0.5, ModelStatus.VALIDATED, None, None, "names its model"),
+        (0.5, None, ModelStatus.PROXY, None, _grant(), "only a model's reading carries a grant"),
     ],
 )
 def test_a_leverage_reading_refuses_what_cant_be(
-    g: float, z: float | None, status: ModelStatus, model_id: str | None, message: str
+    g: float, z: float | None, status: ModelStatus, model_id: ModelId | None, grant: UseGrant | None, message: str
 ) -> None:
     with pytest.raises(ValueError, match=message):
-        Leverage(g=g, z=z, status=status, model_id=model_id)
+        Leverage(g=g, z=z, status=status, model_id=model_id, grant=grant)
 
 
 def test_an_nfl_reading_keeps_the_answer_and_when_it_arrived() -> None:

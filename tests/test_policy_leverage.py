@@ -11,6 +11,7 @@ from omni.core.clock import MonotonicTime
 from omni.domain.baseball import BaseballBaseState, BaseballCount, BaseballField, BaseballGameState, InningPhase
 from omni.domain.coverage import CoverageMap, FieldCoverage
 from omni.domain.football import FootballField, FootballGameState, FootballInterval
+from omni.models.permissions import ModelId, ModelLifecycle, ModelUse, UseGrant
 from omni.policy.leverage import (
     Leverage,
     LeveragePolicy,
@@ -246,9 +247,20 @@ def test_a_leverage_policy_refuses_constants_that_cant_work(changes: dict[str, o
 # --- a model's reading over time ---------------------------------------------------------------------------------
 
 
-def _reading(li: float, at: float, kind: ReadingKind = ReadingKind.FRESH, *, reduced: bool = False) -> ModelReading:
+_MODEL = ModelId.NFL_WP_FASTR_2_1_0
+_PROMOTION = UseGrant(model=_MODEL, use=ModelUse.COMPETITIVE_PROMOTION, lifecycle=ModelLifecycle.APPROVED)
+
+
+def _reading(
+    li: float,
+    at: float,
+    kind: ReadingKind = ReadingKind.FRESH,
+    *,
+    reduced: bool = False,
+    grant: UseGrant | None = _PROMOTION,
+) -> ModelReading:
     status = ModelStatus.REDUCED if reduced else ModelStatus.VALIDATED
-    return ModelReading(li=li, status=status, model_id="mlb-li/1", at=MonotonicTime(at), kind=kind)
+    return ModelReading(li=li, status=status, model_id=_MODEL, at=MonotonicTime(at), kind=kind, grant=grant)
 
 
 @pytest.mark.parametrize("li, z", [(0.2, 0.0), (0.5, 0.0), (1.0, 0.2), (1.75, 0.5), (3.0, 1.0), (7.0, 1.0)])
@@ -258,8 +270,14 @@ def test_a_leverage_index_maps_onto_z_between_half_and_three(li: float, z: float
 
 def test_the_first_reading_starts_the_average_at_its_own_z() -> None:
     weight = LeverageTracker().read(_reading(3.0, 10.0))
-    assert weight == Leverage(g=1.0, z=1.0, status=ModelStatus.VALIDATED, model_id="mlb-li/1")
+    assert weight == Leverage(g=1.0, z=1.0, status=ModelStatus.VALIDATED, model_id=_MODEL, grant=_PROMOTION)
     assert weight.qualifies_action
+
+
+def test_the_weight_carries_the_reading_s_grant_and_without_one_a_validated_reading_can_t_enter_action() -> None:
+    weight = LeverageTracker().read(_reading(3.0, 10.0, grant=None))
+    assert weight == Leverage(g=1.0, z=1.0, status=ModelStatus.VALIDATED, model_id=_MODEL)
+    assert not weight.qualifies_action
 
 
 def test_the_average_takes_in_a_fresh_reading_by_its_active_time_with_a_90_second_half_life() -> None:
@@ -300,8 +318,8 @@ def test_after_an_outage_the_average_restarts_from_the_current_reading() -> None
 
 def test_a_reduced_model_s_reading_weighs_at_most_two_tenths() -> None:
     weight = LeverageTracker().read(_reading(3.0, 0.0, reduced=True))
-    assert weight == Leverage(g=0.2, z=1.0, status=ModelStatus.REDUCED, model_id="mlb-li/1")
-    assert not weight.qualifies_action
+    assert weight == Leverage(g=0.2, z=1.0, status=ModelStatus.REDUCED, model_id=_MODEL, grant=_PROMOTION)
+    assert not weight.qualifies_action  # granted, but its inputs were partial
 
 
 @pytest.mark.parametrize(
@@ -310,9 +328,11 @@ def test_a_reduced_model_s_reading_weighs_at_most_two_tenths() -> None:
         (1.0, ModelStatus.PROXY, "validated or reduced"),
         (1.0, ModelStatus.UNKNOWN, "validated or reduced"),
         (-0.1, ModelStatus.VALIDATED, "negative"),
-        (float("nan"), ModelStatus.VALIDATED, "negative"),
+        (float("nan"), ModelStatus.VALIDATED, "finite"),
+        (float("inf"), ModelStatus.VALIDATED, "finite"),
+        (float("-inf"), ModelStatus.VALIDATED, "finite"),
     ],
 )
 def test_a_model_reading_refuses_what_cant_be(li: float, status: ModelStatus, message: str) -> None:
     with pytest.raises(ValueError, match=message):
-        ModelReading(li=li, status=status, model_id="m", at=MonotonicTime(0.0))
+        ModelReading(li=li, status=status, model_id=_MODEL, at=MonotonicTime(0.0))
