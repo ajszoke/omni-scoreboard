@@ -44,22 +44,23 @@ reaches its second half; one in a run is gone at its first half's end.
   plus-minus and the stats that tell its part, sized to fit: the headline over the one player (``D.Clingan -6 4 PF 6
   PTS``), or the main player beside the play's code in its tone over the second beside its part (``AST N.Reid +5 11
   PTS 6 AST``, ``TO D.Clingan -6 3 TO 6 PTS``).
-- stack_64x64 : 20-row team rows; the clock pinned left on row 40 and the period pinned right, in the clock's 6x10
-  with its suffix in 4x6 (or the pips, or the overtime); a divider at row 50 and two 4x6 lines under it. The code is
-  6x10 with two-digit scores and 5x7 from 100; the record is 4x6 at any score, under the code with two blank rows
-  below the score's ink. Under the divider: the line score as two rows (``Q1`` over ``Q2``, the first half's total
-  ``H1`` over ``Q3``, ``Q3`` over ``Q4``, the last two periods in overtime); a caption, its rulings split across the
-  halves; a run (``MIN 7-0`` over ``LAST 1:28``); FG% and rebounds; one player a half, away first; and at a final, the
-  winner's best player, then the loser's. A play's caption held a whole turn shows its players in its second half: the
+- stack_64x64 : 20-row team rows; the clock pinned left on row 40 and the period pinned right, in the clock's 6x10 with
+  its suffix in 4x6 (or the pips, or the overtime); a divider at row 50 and two 4x6 lines under it. The code is 6x10
+  with two-digit scores and 5x7 from 100; the record is 4x6 at any score, under the code with two blank rows below the
+  score's ink. Under the divider: the line score as two rows (``Q1`` over ``Q2``, the first half's total ``H1`` over
+  ``Q3``, ``Q3`` over ``Q4``, the last two periods in overtime); a caption, its rulings split across the halves; a run
+  (``MIN 7-0`` over ``LAST 1:28``); FG% and rebounds; one player a half, away first; and at a final, the winner's best
+  player, then the loser's; in either, a name too long for its line with its plus-minus scrolls left of it, the
+  plus-minus held at the right edge. A play's caption held a whole turn shows its players in its second half: the
   headline over the one player's plus-minus and stats for its part, or the main player over the second, each by name,
   plus-minus and the one stat that tells its part. COMPROMISE: with a 1xx score, the record passes under the score's
   first two columns; the box score keeps FG% and rebounds, and a player's line its points and field goals. COMPROMISE:
   the counts stack the other way up, the timeouts left on the code's rows (5x7, 4x6 from 100) over the fouls in 4x6
   where the record sits, since only the line under the score has the width for ``9+FLS`` boxed; and neither has the ×,
-  the fouls parted from their label by two blank columns instead (``4 FLS``), as the 5x7 ``4 TOL`` is by its own
-  glyphs. From 100 the timeouts left drop to 4x6 against their label (``4TOL``): two blank columns there would leave
-  one before a 1xx score's ink. COMPROMISE: a play's one player goes unnamed in its second half, and a pair leaves out
-  the headline and all but one stat each.
+  the fouls parted from their label by two blank columns instead (``4 FLS``), as the 5x7 ``4 TOL`` is by its own glyphs.
+  From 100 the timeouts left drop to 4x6 against their label (``4TOL``): two blank columns there would leave one before
+  a 1xx score's ink. COMPROMISE: a play's one player goes unnamed in its second half, and a pair leaves out the headline
+  and all but one stat each.
 - single_64x32: 16-row team rows with color bars. The code is 6x10 with two-digit scores and 5x7 from 100, over
   a 5x7 record that may run beneath a three-digit score. The 6x10 scores end at x42; right of them, the clock
   (4x6) over the period, ``T/O`` over the team's code while a timeout lasts, a break's words, or a big ``F`` at a
@@ -925,7 +926,7 @@ def _stack_bottom(canvas: Canvas, context: RenderContext, card: _Card) -> None:
     bottom = card.payload.bottom
     run = _run_lines(card)
     if card.state.phase is BasketballPhase.FINAL:
-        _stack_best(canvas, card)
+        _stack_best(canvas, context, card)
     elif isinstance(bottom, CaptionPanel):
         _stack_caption(canvas, context, card, bottom)
     elif run is not None:
@@ -940,7 +941,7 @@ def _stack_bottom(canvas: Canvas, context: RenderContext, card: _Card) -> None:
         # One player a half, away first, as the tiles above sit: the name and plus-minus, then points and shooting.
         line = bottom.players[HomeAway.AWAY if card.half is TurnHalf.FIRST else HomeAway.HOME]
         if line is not None:
-            _stack_name_line(canvas, first, line)
+            _stack_name_line(canvas, context, first, line)
             stats = f"{_stat(line.points, 'PTS')} {_stat(f'{line.fg_made}/{line.fg_attempted}', 'FG')}"
             draw_centered(canvas, 0, 64, second, stats, _STATS_TEAL, "4x6")
     else:
@@ -998,15 +999,25 @@ def _stack_named_stat(canvas: Canvas, context: RenderContext, y: int, line: Play
     draw_right_aligned(canvas, 64, y, stat, _STATS_TEAL, "4x6")
 
 
-def _stack_name_line(canvas: Canvas, y: int, line: PlayerLine) -> None:
-    """A player's name (white) and plus-minus (in its sign's color), centered."""
-    name, plus_minus = f"{line.name} ", _plus_minus_text(line)
-    x = (64 - text_width(name + plus_minus, "4x6")) // 2
-    canvas.text(x, y, name, _WHITE, font="4x6")
-    canvas.text(x + text_width(name, "4x6"), y, plus_minus, _plus_minus_color(line), font="4x6")
+def _stack_name_line(canvas: Canvas, context: RenderContext, y: int, line: PlayerLine) -> None:
+    """A player's name (white) and plus-minus (in its sign's color), centered; a name too long for the line with its
+    plus-minus scrolls in the room left of it, the plus-minus held at the right edge, as the quad's player rows keep
+    theirs."""
+    name, plus_minus, color = f"{line.name} ", _plus_minus_text(line), _plus_minus_color(line)
+    width = text_width(name + plus_minus, "4x6")
+    if width <= 64:
+        x = (64 - width) // 2
+        canvas.text(x, y, name, _WHITE, font="4x6")
+        canvas.text(x + text_width(name, "4x6"), y, plus_minus, color, font="4x6")
+        return
+    room = 64 - text_width(plus_minus, "4x6") - text_width(" ", "4x6")
+    marquee = context.marquee
+    lane = TextLane(x=0, y=y, width=room, font="4x6", style=marquee.style)
+    draw_text_lane(canvas, lane, line.name, _WHITE, now=context.now, clock=marquee.clock)
+    draw_right_aligned(canvas, 64, y, plus_minus, color, "4x6")
 
 
-def _stack_best(canvas: Canvas, card: _Card) -> None:
+def _stack_best(canvas: Canvas, context: RenderContext, card: _Card) -> None:
     """A final's bottom panel: the winner's best player in the first half, the loser's in the second.
 
     The name and plus-minus fill the first line; the points and then the line's biggest other numbers follow on
@@ -1021,7 +1032,7 @@ def _stack_best(canvas: Canvas, card: _Card) -> None:
     if line is None:
         return
     first, second = _S_LINES_Y
-    _stack_name_line(canvas, first, line)
+    _stack_name_line(canvas, context, first, line)
     text = _stat(line.points, "PTS")
     for item in _counting(line):
         trial = f"{text} {item}"
