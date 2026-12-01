@@ -9,7 +9,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 **Where things stand:**
 - **`main`** @ `5a78289`: PRs #1–#149 are merged.
 - **Gates:** 4,898 tests; `omni/` and `cloud.market_service` at 100% line and branch (`fail_under = 100`); mypy strict and black clean.
-- **External review:** rounds 1–9 are done. Round 9 (2026-11-28) designed the family service (ratified in #145) and set a safety batch, now merged (#147–#149). Its second follow-up, on the RESET button, paper-free setup and the Danger Zone, is out.
+- **External review:** rounds 1–9 are done. Round 9 (2026-11-28) designed the family service (ratified in #145) and set a safety batch, now merged (#147–#149). Its second follow-up, on the RESET button, paper-free setup and the Danger Zone, is settled (2026-11-30).
 
 ### What runs
 
@@ -73,7 +73,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 - **Family boards: decided 2026-11-28** (review round 9, ratified).
   - A central AWS collector holds the keys and releases each board's state after that board's delay. Boards keep the director, rotation and rendering.
   - The lanes are NFL and NBA first, within a $20 a month AWS envelope.
-  - The design is `docs/design/family-service-2026-11.md`. Setup is QR-first, assigned at handoff, with authorized browsers (2026-11-29). Then the owner pivoted the same day: a hard RESET button, no paper setup card, and a passkey only for the Danger Zone (Wi-Fi and networking, hardware admin, identity). The button's behavior and the paper-free Wi-Fi handoff are with review round 9's second follow-up.
+  - The design is `docs/design/family-service-2026-11.md`. Setup is QR-first, assigned at handoff, with authorized browsers (2026-11-29). Then the owner pivoted the same day: a hard RESET button, no paper setup card, and a passkey only for the Danger Zone (Wi-Fi and networking, hardware admin, identity). The button's behavior and the paper-free Wi-Fi handoff are settled (2026-11-30, review round 9's second follow-up) and in the design record.
 - **On the device:**
   - `MatrixDisplaySink`/`MatrixCanvas` set pixels one at a time from Python; render into `PillowCanvas` and push one `SetImage`.
   - The app doesn't run on the Pi yet. Prototype parts were ordered on 2026-11-28: a Zero 2 W and two Triple Bonnets (`HARDWARE.md`).

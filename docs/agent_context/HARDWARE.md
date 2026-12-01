@@ -7,6 +7,7 @@ _Scouted 2026-11-25 for the production run of family boards; Pi stock and prices
 The reference board is a Raspberry Pi 3 Model A+ (512 MB, `isolcpus` on core 3), driving four 64x32 panels in a U (`quad_128x64`) through an Adafruit HAT with the GPIO 4–18 PWM mod (`adafruit-hat-pwm`).
 - **Today:** it runs only the display process (`tools/board_frame_sink.py`); the app renders on a dev machine.
 - **The panels:** the original Adafruit panels are no longer sold.
+- **No RESET button:** its `adafruit-hat-pwm` mapping drives GPIO26, the button's pin, as row address B (below).
 
 ## Panels
 
@@ -64,16 +65,28 @@ The reference board is a Raspberry Pi 3 Model A+ (512 MB, `isolcpus` on core 3),
 **Adapter:** the Adafruit Triple LED Matrix Bonnet (#6358), $9.95.
 - It has three chains and works on Pi 0–5, but has no onboard power.
 - Its regular and `active3` pinouts put OE on GPIO 18, so hardware pulses need no jumper.
-- A three-chain build needs `--parallel` and the `regular` GPIO mapping in the sink, which doesn't pass them yet.
+- **Family boards use two of its three ports.** Port 3 is reserved, to free GPIO26 for the RESET button (below).
+- The sink takes the `regular` mapping as `--gpio-mapping regular`. A two-chain build also needs a parallel setting, which the sink fixes at 1 today.
 
 **Drivers:**
 - hzeller's rpi-rgb-led-matrix supports Pi 1–5. The Pi 5 uses the RP1's RIO or PIO backends; the README's own status note on it is inconsistent.
 - Adafruit's Piomatter, for the Pi 5, is alpha.
 - `requirements.rpi.txt` pins hzeller at 41809e4. Upstream moved to 39e03bc in 2026-11, so take that bump when setting up the family boards, and smoke-test the sink on it.
 
+## The RESET button
+
+_Settled 2026-11-30. Its gestures, the reset sequence and the service are in `docs/design/family-service-2026-11.md` ("The RESET button")._
+
+- **The switch:** one recessed, normally open momentary switch on the enclosure, labeled **RESET / HOLD 10s**. The enclosure (M5-005) needs a recessed opening for it.
+- **The pin:** BCM26, physical pin 37, active low. The switch pulls it to ground (pin 39 is beside it) against a pull-up to 3.3 V of about 10 kΩ, with an optional 1 kΩ series resistor on the switch. These are prototype values; wire it at a verified header or breakout point.
+- **Port 3 of the Triple Bonnet is reserved.** With all three chains, the Bonnet uses BCM2–27, and in hzeller's `regular` mapping BCM26 drives port 3's second red (R2). So port 3 stays disconnected and marked, and a board runs at most two chains (parallel ≤ 2), which covers all three profiles. A future board that needs all three ports takes a separate input, such as a USB GPIO controller. ([Triple Bonnet pinout](https://learn.adafruit.com/adafruit-triple-led-matrix-bonnet-for-raspberry-pi-with-hub75/pinouts), [hzeller's wiring table](https://github.com/hzeller/rpi-rgb-led-matrix/blob/master/wiring.md))
+- **Not with `adafruit-hat-pwm`.** That mapping, the sink's default (`tools/board_frame_sink.py --gpio-mapping`), drives GPIO26 as row address B. So the reference board gets no button.
+- **The reader** is a small libgpiod service at normal priority, off the refresh core if one is isolated. It never runs on, or blocks, hzeller's refresh thread.
+
 ## Leading choice (to confirm with a prototype)
 
-- **The board:** a Pi Zero 2 W plus the Triple Bonnet plus Waveshare P4 panels, with a 5 V supply sized to the panel count.
+- **The board:** a Pi Zero 2 W plus the Triple Bonnet (two ports) plus Waveshare P4 panels, with a 5 V supply sized to the panel count, and a RESET button.
 - **The prototype:** one Zero 2 W and one bonnet, to bring up the app on the device (STATUS, Next 2), measure its render cost natively (its fit is projected from the 3A+ until then), and settle the panel type.
   - **Ordered 2026-11-28:** a new Zero 2 W (eBay) and two Triple Bonnets (Adafruit).
   - The bonnet plugs onto the Pi's 40-pin header. A bare Zero 2 W needs one soldered on.
+  - **The button's parts:** a recessed, normally open momentary switch, a resistor of about 10 kΩ for the pull-up, an optional 1 kΩ series resistor, and hookup wire to pins 37 and 39.

@@ -219,6 +219,7 @@ milestones:
         labels: [setup, wifi, p0]
         notes:
           - "2026-11-28: part of the family service (docs/design/family-service-2026-11.md). The local portal does Wi-Fi only; the claim and the settings are in the dashboard. QR-first with no button, assigned at handoff, authorized browsers (passkeys); settled 2026-11-29."
+          - "2026-11-30: paperless, settled by review round 9's second follow-up (the design reference's 'Setup and claim'). There's no printed card. A fresh or reset board opens a 10-minute WPA2 setup AP with a new random SSID suffix and password for each window, shown on the panel. The stack and quad open with a Wi-Fi join QR (v3-M, 37x37), and the single with the guide QR and the credentials as text. A linked board opens the AP only from the RESET button's Wi-Fi repair gesture (M5-004), which keeps its settings."
       - id: M5-007
         title: "Family service: AWS collector and release API, control API, invite-only dashboard"
         labels: [cloud, setup, secrets, p0]
@@ -249,6 +250,8 @@ milestones:
       - id: M5-004
         title: "GPIO physical switch/button support"
         labels: [hardware, gpio, p1]
+        notes:
+          - "2026-11-30: settled as the RESET button (docs/design/family-service-2026-11.md, 'The RESET button'; the wiring is in HARDWARE.md). A recessed switch labeled RESET / HOLD 10s on BCM26 (pin 37), active low, with Triple Bonnet port 3 reserved; the reference board's adafruit-hat-pwm mapping drives GPIO26, so it gets none. A release under 1 s shows status, at 3-6 s repairs Wi-Fi and keeps the settings, and 1-3 s or 6-10 s cancels; a 10 s hold commits a factory reset (erase, self-recovery, setup, an update check once online, then relink with restore or start fresh). A libgpiod service, off the refresh thread. This replaces the roadmap's sketch (a display toggle, setup mode, safe shutdown)."
       - id: M5-005
         title: "1x1/2x1/2x2 case-design notes and BOM"
         labels: [hardware, case, p2]
