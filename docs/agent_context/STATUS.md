@@ -7,7 +7,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 ## Now (2026-11-29)
 
 **Where things stand:**
-- **`main`** @ `5a78289`: PRs #1–#149 are merged.
+- **`main`** @ `46bc7be`: PRs #1–#150 are merged.
 - **Gates:** 4,898 tests; `omni/` and `cloud.market_service` at 100% line and branch (`fail_under = 100`); mypy strict and black clean.
 - **External review:** rounds 1–9 are done. Round 9 (2026-11-28) designed the family service (ratified in #145) and set a safety batch, now merged (#147–#149). Its second follow-up, on the RESET button, paper-free setup and the Danger Zone, is settled (2026-11-30).
 
