@@ -660,6 +660,14 @@ Plays travel with each game's feed, not in `ProviderUpdate`.
   play as caption). A view that no longer carries an offer withdraws it; a story that aired is never promoted
   again. An unseen decisive event or feat is kept as a `ResultSummary` (`omni/tower/summary.py`) and leads its
   final as an 8 s still, fresh for 5 minutes after the final is eligible.
+- **Policy 5 in shadow** (`omni/tower/shadow.py`, `omni/policy/red_zone.py`): the red-zone factor as a layer over
+  the board's own policy's weights (`v5_rules`, `DirectorPolicy.base`: /4 on the owner's board, or /3), run by a
+  `ShadowLane`: a second `BoardSession` that follows the board's published input (`BoardSession.follow`,
+  `InterleavedCardQueue.adopt`) with its own queue and simulated receipts, and catches up on its own deadlines. A
+  director runs its settings' policy or a layer over it (`DirectorPolicy.basis`, whose primetime ranking it keeps),
+  so the shadow differs from the board by the factor alone. NFL's pipeline measures each released state (`RedZoneLens` →
+  `GameFacts.red_zone`); the director's `RedZoneGate` applies freshness, drawability, breaks and gaps; `PoolEntry`
+  and `GameWeight` carry the factor and both weights. `PolicySettings` refuses a shadow-only policy.
 - **Leases at the physical start:** a lease is anchored at its evidence's pinned release less the age the break
   had when it was detected; a guest's grant (`LeaseGrant`) is stamped at hand-off and checked again when its
   first frame lands (`PolicyDirector.grant_refusal`); a lapsed one is booked as an accidental display.
@@ -668,9 +676,9 @@ Plays travel with each game's feed, not in `ProviderUpdate`.
 
 `docs/agent_context/BOARD_POLICY.md` §2 is the spec. The pieces:
 
-- **States** (`states.py`): a model reads a `ReleasedFootball` (the contest, its release generation, the state, and
-  the second half's receiver with its provenance) or a `HypotheticalFootball`, a branch that names its anchor and
-  scenario and is never a released snapshot.
+- **States** (`states.py`): a model reads a `ReleasedFootball` (the contest, its release generation, the state, the
+  second half's receiver with its provenance, and a `VenueFact` from the schedule release) or a
+  `HypotheticalFootball`, a branch that names its anchor and scenario and is never a released snapshot.
 - **Results** (`results.py`): every answer is a `Result`, either an `Estimate` or `Unavailable` with a typed
   reason. An estimate records its subject, model, artifact digest, rule table, coverage and the model's
   capability. A `WinMeasure` is from the home team's view and says whether it's given a winner or a final's
@@ -681,8 +689,12 @@ Plays travel with each game's feed, not in `ProviderUpdate`.
 - **The evaluator** (`flat_forest.py`): XGBoost's numeric trees packed flat (`omni-xgb-flat/1`), evaluated in pure
   Python with XGBoost's float32 treatment.
 - **NFL win probability** (`nfl_wp.py`): the feature adapter and `NflWinProbability`, the pinned nflfastR model,
-  compiled by `tools/models/build_nfl_wp.py` into `omni/models/assets/`. It's a candidate, and nothing decides
-  with it. `tools/models/bench_nfl_wp.py` times it for a Pi.
+  compiled by `tools/models/build_nfl_wp.py` into `omni/models/assets/`. It's in shadow with the touchdown
+  reference's grant alone, and nothing the board shows decides with it. `tools/models/bench_nfl_wp.py` times it for
+  a Pi.
+- **The touchdown reference** (`touchdown.py`): `StandardTouchdown` (`td-ref/1`) builds the hypothetical after a
+  touchdown on this snap (seven points, the other team's first-and-10 at its own 35, six seconds later) and scores
+  both states from the offense's view. `tools/models/red_zone_history.py` checks it against actual restarts.
 
 ## Output and interruptions
 

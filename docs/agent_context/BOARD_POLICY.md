@@ -15,6 +15,8 @@ this document is `/3`'s, which `/4` keeps.
   as 3, and says so at startup and in the versions line. The default stays `--board-policy 1`, the scheduler's
   old bands (`omni/queue/scheduler.py`), until the policy's live path passes its gates (`STATUS.md`), and the NFL
   single-game runner keeps its own focus as the rollback.
+- **In shadow:** `omni-board-policy/5`, `/4` plus the red-zone factor (§3.6): a layer over the board's own policy.
+  It runs beside the board with `--shadow-policy 5`, for the trace alone, and no setting can choose it.
 - **Not yet built:**
   - **leverage models:** every league runs the labeled proxy (§3.1), so no action interrupt can qualify
     from leverage; only verified feats do (§4);
@@ -77,7 +79,7 @@ on-device or downloaded automatically. Each needs a model registry entry (below)
 | League | Win-probability base | Leverage | Until it passes validation |
 |---|---|---|---|
 | MLB | an original WP table from Retrosheet transitions: fit 2023–24, hold out 2025; rule modes for the automatic runner and postseason extras | a WP/LI lookup table, about 0.45 MiB | `PROXY` |
-| NFL | the pinned nflfastR non-spread WP, fastrmodels 2.1.0 `wp_model` (MIT), **built** (2026-11-30): compiled to a flat artifact and a pure-Python evaluator (`omni/models/`), registered as a **candidate** with no grants | a fitted `\|ΔWP\|` estimator on nflverse history (CC BY 4.0; **no FTN columns**, which are share-alike), not built yet. **Never trained on NFLMeta** (its terms bar it) | `PROXY`; no action interrupts from it |
+| NFL | the pinned nflfastR non-spread WP, fastrmodels 2.1.0 `wp_model` (MIT), **built** (2026-11-30): compiled to a flat artifact and a pure-Python evaluator (`omni/models/`), in **shadow** with one grant, the touchdown reference's (§3.6; 2026-12-07) | a fitted `\|ΔWP\|` estimator on nflverse history (CC BY 4.0; **no FTN columns**, which are share-alike), not built yet. **Never trained on NFLMeta** (its terms bar it) | `PROXY`; no action interrupts from it |
 | NBA | an original WP table fitted on the BALLDONTLIE sampled-state archive (its terms allow it) | a 24 s game-clock horizon, no possession (Free has none) | `PROXY`. No displayed WP; close-game snapshots only (§6; designed, not built) |
 | NHL | later: a goal and manpower model | a 30 s horizon | n/a |
 
@@ -90,11 +92,16 @@ on-device or downloaded automatically. Each needs a model registry entry (below)
 - **Its inputs:** nflfastR's 11, from a released state. Only a regular-season regulation scrimmage snap at a home
   site, in seasons 2025–26, with every input known. A first-half state also needs who receives the second half's
   kickoff. Anything else is `Unavailable` with a typed reason, never a stand-in.
-- **A receiver guessed from the opening kickoff** marks the estimate reduced.
+- **The site** is a released venue fact: nflverse's schedule `location` (Home or Neutral) for the game matched by
+  the records' typed identity, with the snapshot it came from. NFLMeta never says. A game either source calls
+  neutral is out; one neither speaks for is unknown, and out too.
+- **The second half's receiver** is the opening kickoff's, released with the state once the play feed has been read
+  through. No feed reports the toss, so it's always a guess, and a guessed receiver marks the estimate reduced: no
+  first-half estimate is complete today.
 - **Its figure:** the home team's chance to win *given a winner*, never an unconditional win probability. A final
   is its result: 1 or 0, and 0.5 for a tie.
 - **Not built yet:** next outcomes, drive outcomes, expected swing and LI are unavailable until their models exist.
-  So is the touchdown reference branch's builder, with `/4`.
+  The touchdown reference branch is built, for `/5` (§3.6).
 
 **The registry** (`omni/models/registry.py`):
 - **An entry** is immutable and ships with the app. It holds identity, artifact pins, evidence, permission, and
@@ -107,8 +114,8 @@ on-device or downloaded automatically. Each needs a model registry entry (below)
   it may do. Only a validated reading its own model granted the competitive-promotion use, approved for live
   decisions, can let an event cut into a favorite's action.
 - **The versions line** names each model a run loaded, with its artifact digest and effective capability:
-  `models NFL wp-fastr-2.1.0@f833d26ff10b [candidate] manifest cd285638f9a4`. A model loads only with
-  `--shadow-model`, and nothing reads it yet. Without the flag the line reads `models none`.
+  `models NFL wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4`. A model loads only with
+  `--shadow-model`, and only policy 5 in shadow reads it. Without the flag the line reads `models none`.
 
 **Attribution:**
 - Retrosheet's notice ships with the MLB asset and in About.
@@ -284,6 +291,90 @@ Then:
 - A reserved base recovery finishes its full turn.
 - Then selection runs again.
 - A correction, a hard expiry, a mute or a device blank clears at once.
+
+### 3.6 The red-zone factor (`omni-board-policy/5`): shadow; not selectable
+
+**Status.** Built 2026-12-07 from review round 10's design; the factor's form was ratified by the user on 2026-12-01
+(G105). It runs only in shadow, for the trace: `--shadow-policy 5` (with `--board-policy 4` or `3` and
+`--shadow-model wp-fastr-2.1.0`) puts a second director beside the board, over the board's own input, with its own
+queue, ledger and simulated receipts (`omni/tower/shadow.py`). No setting chooses it, and nothing it decides reaches
+the board, its credit or its requests.
+- **A layer:** /5 is `/4` plus the red-zone factor: the factor over the board's own policy's weights
+  (`DirectorPolicy.base`), primetime ranked exactly as `/4` ranks it (§3.2), the factor multiplying that weight.
+- **Its base is the board's policy:** with `--board-policy 4` the shadow is `/4` plus the factor; on a board rolled
+  back to `/3` it's `/3` plus the factor, so the shadow always differs from the board by the factor alone. A
+  director refuses rules that are neither its settings' policy nor a layer over it. The versions line and the trace
+  name the base. The candidate that may drive the board is `/4` plus the factor; a shadow over `/3` is a comparison.
+- **Before it may drive the owner's board:** the model's holdout and calibration gates (§2), the Pi budget, physical
+  receipts, and the owner's acceptance of the differences in confirmed cards. The fleet waits for the owner canary.
+
+**The measure** (`omni/policy/red_zone.py`; the branch in `omni/models/touchdown.py`):
+
+```text
+S  = max(0, W_offense(reference touchdown) - W_offense(now))
+RZ = 1 + min(0.40, 2 * S)
+```
+
+- **The reference touchdown** (`td-ref/1`): the team with the ball scores on this snap and makes the kick, and the
+  other team has first-and-10 at its own 35, six game seconds later, with the timeouts both had before the snap.
+  It's a typed hypothetical that names its anchor, never a released state.
+- **Both figures** are the pinned model's (§2), from the original offense's view: the payoff *given* the touchdown,
+  not its chance. The raw signed gain stays in the trace; the factor floors it at zero.
+
+**Eligibility.** NFL's pipeline measures each newest released state (`RedZoneLens`); the director applies what only a
+decision knows (`RedZoneGate`). The factor is 1, with a typed reason (`RedZoneMask`), unless the game has:
+- a released, fresh, drawable next scrimmage snap in regular-season regulation, with known possession, a valid down
+  and distance, and 1 to 20 yards to the goal (`in_red_zone` alone doesn't check the down or the interval);
+- complete inputs in both states (a known site, counted timeouts, and in the first half a receiver no one guessed),
+  and the model's `td-ref` grant;
+- no set piece, interval, break, timeout or review: no open lease, and no released break evidence that later action
+  hasn't closed;
+- more than 30 s left in its quarter, and not Q4's last 2:00 with the scorer still behind after seven.
+
+**No reset surprises.** A break, staleness, an outage or an interruption holds the factor at 1 until a newer released
+state arrives (each game counts its released states). A lease running out doesn't bring it back.
+
+**Allocation** (§3.2 to §3.4, with the factor):
+
+```text
+b0_g      = (1 + 1.50 G_g) * T_g * F_g
+b_turn_g  = b0_g * RZ_g                          # within its league, in full
+b_mass_g  = b0_g * (1 + 0.25 * (RZ_g - 1))       # in its league's mass, a quarter of the increment
+mass_l    = u_l * s_l * sum(b_mass_g in l)
+q_l       = 0.80 * mass_l / sum(mass) + 0.20 / L
+q_g       = q_l * b_turn_g / sum(b_turn in l)
+q'_g      = the favorite floor's projection (§3.4)
+```
+
+- **The cap** moves a league's mass by a tenth at most: about 1.9 points of its share before the floor. Two equal NFL
+  games at 1.40 and 1.00 go from 50/50 to about 58/42 within the league.
+- **A binding floor** can absorb some or all of the bump. A primetime game under `/4` is a favorite itself, so its
+  bump moves share within the floor instead.
+- **No promotion, reminder or interrupt** reads the factor.
+
+**Traces.** The versions line ends `| shadow omni-board-policy/5 over omni-board-policy/4`, and each shadow line is
+marked `shadow`, once named with its base. A /5 base line adds its game's `RZ`, `b0`, `b_turn` and `b_mass`, and its
+league's target with every factor at 1. An `rz` line writes each change in a game's factor: why it's 1 if it is,
+`W_now`, `W_reference`, the signed and clamped points, the model, the branch and the release generation, both `b`
+values, and the game's and its league's shares with and without the factor, before and after the floor.
+
+**The evidence so far:**
+- **The shadow packet** (`tools/red_zone_packet.py`; `tests/fixtures/replay/red-zone-packet.md`): /4 and /5 over
+  it as shadows of one board, on the committed mixed days and eleven synthetic pathologies. Over /4 the guard holds:
+  with a factor above 1 in the pool, the per-league target change after the floor is p95 1.72 points and at most
+  1.75, and no game waits longer by more than a turn. 66 of 73 released red-zone moments qualify; the mixed days' NFL
+  games have no season stage, so none of theirs do, and there the two policies turn alike to the second. Their
+  afternoon games aren't primetime, so those runs are the same over /3.
+- **A primetime night** (the owner's Monday, Thursday and Sunday nights): a primetime game, tied late with a
+  red-zone drive each way, while CHA plays. Under /4 the two share the floor, so the bump moves 0.67 to 1.13 points
+  of target from CHA to the primetime game, and the rest of the slate keeps its share; in confirmed turns the game
+  gets one more of 75. Over /3, where CHA holds the floor alone, the bump takes 0.04 to 0.10 points from each other
+  NBA game, and no game's airtime changes, but one game's longest wait grows by two turns (384 to 408 s), which the
+  starvation check counts as a failure. That comparison isn't the candidate: /5 is /4 plus the factor.
+- **The historical check** (`tools/models/red_zone_history.py`; `docs/research/red-zone-history-2026-12-07.md`):
+  on held-out nflverse games (2025 weeks 15–18 and 2026 through week 13), the reference after-state against the
+  actual restart of 725 conventional touchdowns in 226 games: bias −0.78 points, mean absolute difference 1.07; every
+  material cohort by score and clock within ±1.2 points. It passes the round's ≤5-point and ±3-point limits.
 
 ## 4. Interrupts
 

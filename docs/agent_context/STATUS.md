@@ -56,6 +56,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
   - **The favorite floor** is `0.60 + 0.30·max(G)` (60% in a blowout, 90% close and late).
   - **Leverage** is a labeled proxy in every league until a model passes validation.
 - **Policy 4** (`omni-board-policy/4`, 2026-12-07): policy 3 plus primetime, `--board-policy 4`, the user's launch. An NFL game kicking off at 6:00 PM Eastern or later counts as a second favorite, so it shares the floor with a favorite about evenly (MNF 39% beside CHA's 33% at equal leverage, against 8% beside 72% under /3). NFL only: the NBA has no national-TV data. Policy 3 stays selectable for rollback.
+- **Policy 5** (`omni-board-policy/5`, `BOARD_POLICY.md` §3.6): /4 plus the red-zone factor, in shadow only (`--shadow-policy 5` with `--shadow-model wp-fastr-2.1.0`, over whichever of /4 or /3 the board runs). It decides nothing the board shows. Its packet (with /4 as the control, a primetime night with CHA among its runs) and its historical check pass. On a primetime night the bump comes out of CHA's share, up to about 1.1 points. The owner canary waits on the model's holdout gates, the Pi budget and physical receipts.
 - **Clash:** two tile colors clash under CIE76 < 25 or CIEDE2000 < 20 (#124). Home keeps its primary, and away switches.
 - **Meters** are lifted to WCAG 4.5:1 against black (#133). Charlotte shows a teal hornet on purple, with a teal meter.
 - **Marquees** only scroll forward: they hold at the head, travel, hold at the tail, then jump back (#137).
