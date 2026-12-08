@@ -19,7 +19,8 @@ the league is off and why, and runs the others. NFL's games are held back by ``-
 account. ``--balldontlie-plan`` names the BALLDONTLIE tier the key is on, free unless you say otherwise: Free reads
 the day's games alone, so NBA's cards have no captions, stat panels or foul counts; ALL-STAR adds the players' lines.
 ``--nba-period`` is how NBA's cards name the period beside the clock: ``ordinal`` (``1st`` to ``4th``, then ``OT``),
-the default, or ``pips`` (four quarter pips).
+the default, or ``pips`` (four quarter pips). Each live NBA game's foul count is kept under ``--state-dir``
+(`omni.app.nba_fouls_store`), so a restart takes it up again instead of leaving the period's fouls blank.
 
 The board policy's settings (`omni.policy.settings.PolicySettings`): ``--board-policy`` picks the policy
 (``1``, `omni-board-policy/1`, unless you say ``3``: policy 3 is opt-in until its live path has passed a staffed
@@ -254,7 +255,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--state-dir",
         type=Path,
         default=None,
-        help="where the month's quota usage is kept (default $XDG_STATE_HOME/omni, else ~/.local/state/omni)",
+        help="where the month's quota usage, nflverse's schedule and NBA's live foul counts are kept"
+        " (default $XDG_STATE_HOME/omni, else ~/.local/state/omni)",
     )
     parser.add_argument(
         "--shadow-model",
@@ -441,6 +443,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
 
     # Lazy imports keep the network libraries and emulator out of import time and tests.
     from omni.app.football import NflMetaHttp
+    from omni.app.nba_fouls_store import FOULS_FILE, FoulKeeper, FoulsFile
     from omni.providers.nflverse_schedules import NflverseHttp, ScheduleCache
     from omni.app.planned_mlb import PlannedMlb
     from omni.app.poller import Poller
@@ -500,6 +503,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
             ),
         )
     nba = None
+    nba_fouls = None
     if League.NBA in leagues:
         from omni.providers.balldontlie import BalldontlieHttp
 
@@ -515,7 +519,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
             market=_public_quotes(clock, ledger) if args.meter else None,
             log=lambda line: print(line, flush=True),
         )
-        nba = NbaSource.of(planned_nba)
+        nba_fouls = FoulKeeper(FoulsFile(state_dir / FOULS_FILE, log=lambda line: print(line, flush=True)))
+        nba = NbaSource.of(planned_nba, fouls=nba_fouls)
 
     board: StreamDisplay | None = None
     sink: MatrixDisplaySink | StreamDisplaySink
@@ -583,6 +588,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
         if board is not None:
             board.stop()  # the receiver blanks the panel as its input ends
         ledger.save(clock.read(), force=True)  # the month's usage, for the next run
+        if nba_fouls is not None:
+            nba_fouls.flush(clock.read())  # each live NBA game's foul count, for the next run to take up
         sweeper.stop()
     return 0
 

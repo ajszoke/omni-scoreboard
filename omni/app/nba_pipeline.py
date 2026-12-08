@@ -16,7 +16,9 @@ each once and in arrival order, through the game's own `BasketballFeedDeriver`, 
   bottom panel (`omni.app.nba_panel`):
   the play queue and the stat rotation, its stat panels from the newest players' lines to have cleared the delay; and
   each team's fouls in the period on the card (`omni.app.nba_fouls`), counted from the deriver's personal fouls as each
-  lines read is taken in, and released with that read.
+  lines read is taken in, and released with that read. Each game's count is kept while it's live
+  (`omni.app.nba_fouls_store`), so a restart takes it up again from its first lines read, when that read agrees with
+  it, as a host's gap does.
   - **The captions** come from the deriver, each held through the delay from the arrival of the read that told it, then
     staged on the panel with its bounds and its players' lines as that read had them. They start only when a frame
     carrying them is confirmed shown (`presented`), and are dropped, never shown late, past their latest start; the
@@ -74,7 +76,8 @@ from types import MappingProxyType
 from typing import Any, Generic, TypeVar
 
 from omni.app.nba_feeds import NbaFeeds, NbaReading
-from omni.app.nba_fouls import FoulTally, TeamFouls
+from omni.app.nba_fouls import FoulTally, TallyState, TeamFouls
+from omni.app.nba_fouls_store import FoulKeeper
 from omni.app.nba_panel import BottomPanelQueue, PanelPolicy, PanelView, QueuedCaption
 from omni.app.pipeline import STALE_FOR, GameMeter, PipelineResult
 from omni.app.policy_facts import ReleasedBreaks
@@ -259,8 +262,10 @@ class LiveBasketballPipeline:
         favorites: Favorites = Favorites(),
         policy: NbaCardPolicy = NbaCardPolicy(),
         registry: NbaTeamRegistry | None = None,
+        fouls: FoulKeeper | None = None,
     ) -> None:
         self._feeds = feeds
+        self._kept_fouls = fouls  # each live game's foul count, kept across a restart
         self._guard = ReleaseGuard(delay_policy)
         self._queue = queue
         self._favorites = favorites
@@ -293,6 +298,7 @@ class LiveBasketballPipeline:
             elif row.read is not None or game.id in self._live or game.id in self._finals:
                 self._card(game, row, self._feeds.take(game), at, out)
         removed = self._drop(out)
+        self._keep_fouls(at)
         return PipelineResult(
             pregames=tuple(out.pregames),
             statuses=(),
@@ -353,8 +359,9 @@ class LiveBasketballPipeline:
     def interrupted(self, interruption: Interruption) -> None:
         """The host slept or stalled: what the pipeline held from before the gap is history (`BOARD_POLICY.md` §6,
         "Wake or output loss": a complete fresh reading is required). Each live game's reads still in the delay go,
-        with its deriver's memory (its next lines read is a fresh baseline) and its foul count (the fouls in the gap
-        went untold, so none shows until the new baseline's count clears), its panel's waiting captions, its open
+        with its deriver's memory (its next lines read is a fresh baseline) and the foul counts held with them (none
+        shows until the new baseline's count clears, which takes up the count from before the gap when that read
+        agrees with it, as after a restart, and starts afresh when not), its panel's waiting captions, its open
         timeouts and its run; the state its card shows, released before the gap, is drawn stale from the gap's end
         until a state read after it clears the delay.
 
@@ -384,7 +391,7 @@ class LiveBasketballPipeline:
             live.breaks, live.detector = ReleasedBreaks(self._guard), NbaBreaks(game_id)
             live.samples = _Holding(self._guard)
             live.run.outage()
-            live.deriver, live.tally, live.shown_fouls = BasketballFeedDeriver(), FoulTally(), None
+            live.deriver, live.tally, live.shown_fouls = BasketballFeedDeriver(), FoulTally(live.tally.state()), None
             live.panel.reset()
             live.open.clear()
             self._woken[game_id] = live.shown
@@ -482,6 +489,7 @@ class LiveBasketballPipeline:
                 GameMeter(self._guard.policy.broadcast_lag.as_timedelta() + self._policy.meter_expiry),
                 _Holding(self._guard),
                 ScoringRunTracker(self._policy.run),
+                tally=FoulTally(self._kept_fouls.take(game.id) if self._kept_fouls is not None else None),
                 panel=BottomPanelQueue(self._policy.panel),
             )
         live.game = game
@@ -518,7 +526,7 @@ class LiveBasketballPipeline:
         read = reading.read
         update = live.deriver.read(read, catch_up=catching_up)
         arrival = Arrival(received=reading.arrived)
-        fouls = live.tally.read(read, update)
+        fouls = live.tally.read(read, update, arrived=reading.arrived.utc)
         if fouls is not None:
             live.fouls.push(fouls, arrival, at)
         shown = live.detector.read(read, replace(update, timeouts=()) if catching_up else update, reading.arrived)
@@ -845,6 +853,17 @@ class LiveBasketballPipeline:
         for game_id in set(self._current_until) - out.carding:
             del self._current_until[game_id]
         return tuple(sorted(removed, key=str))
+
+    def _keep_fouls(self, at: ClockReading) -> None:
+        """Hand each game still live (not over by its slate) its foul count to keep, for a restart to take up."""
+        if self._kept_fouls is None:
+            return
+        tallies: dict[LeagueScopedId, TallyState] = {}
+        for game_id, live in self._live.items():
+            state = live.tally.state()
+            if state is not None and game_id not in self._finals:
+                tallies[game_id] = state
+        self._kept_fouls.keep(tallies, at)
 
     # --- what the board's policy reads ------------------------------------------------------------------------
 
