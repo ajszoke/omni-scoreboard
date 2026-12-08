@@ -44,7 +44,10 @@ without NFL's source.
   drops it), and the ids it added and removed;
 - ``health``: a league's health changed: fresh, stale, offline or never loaded, and why;
 - under the board policy's settings (`omni-board-policy/3`), what the policy decided and why, after the board's own
-  lines of the same step (`omni.replay.policy_lines`).
+  lines of the same step (`omni.replay.policy_lines`);
+- beside shadows (``shadows``: each a policy's rules, `omni.tower.shadow`), what each would have put up and taken
+  down and what it decided, each line marked ``shadow``, after the board's. NFL's red-zone lens (``red_zone``) measures
+  each live NFL game for them, from the same released states.
 
 **What a run measures** (`MixedRun`): every request each source got; what each account spent of its month, as the
 quota ledger counts it (`QuotaLedger.charge`: one request each, and for NFLMeta the rows its billing model bills: one
@@ -57,7 +60,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -67,6 +70,7 @@ from omni.app.contest_store import ContestStore, ProviderStatus
 from omni.app.loop import AppLoop, Painted, Refresh
 from omni.app.nfl_feeds import NflReading
 from omni.app.nfl_pipeline import LiveFootballPipeline
+from omni.app.nfl_red_zone import RedZoneLens
 from omni.app.pipeline import LiveBaseballPipeline, MeterReading
 from omni.app.planned_mlb import MLB_POLICIES, PlannedMlb
 from omni.app.poll_plan import PollKey, PollPlan, PollPriority, PollSource
@@ -87,6 +91,7 @@ from omni.domain.contest import TeamGame
 from omni.domain.football import FootballGameState
 from omni.events.baseball import LiveBaseballFeed
 from omni.events.football import FootballEvent
+from omni.models.states import HalfReceiver
 from omni.policy.settings import PolicySettings
 from omni.preferences.favorites import Favorites
 from omni.providers.base import (
@@ -108,6 +113,8 @@ from omni.renderers.context import RenderContext
 from omni.renderers.registry import RendererRegistry, default_registry
 from omni.replay.harness import _describe, _Discarding, replay_versions
 from omni.replay.policy_lines import policy_line
+from omni.tower.director import DirectorPolicy
+from omni.tower.shadow import ShadowLane
 from omni.replay.timeline import GameFrame, Timeline
 
 __all__ = [
@@ -158,6 +165,7 @@ class SlateFrame:
     state: FootballGameState | None = None
     plays: tuple[FootballEvent, ...] = ()
     break_ends_at: datetime | None = None
+    receiver: HalfReceiver | None = None  # who receives the second half's kickoff, as its answer vouches
 
     def __post_init__(self) -> None:
         if self.at.tzinfo is None:
@@ -432,13 +440,16 @@ def run_mixed(
     nfl_lag: DurationSeconds | None = None,
     watch: Callable[[MixedStep], None] | None = None,
     settings: PolicySettings | None = None,
+    shadows: Sequence[DirectorPolicy] = (),
+    red_zone: RedZoneLens | None = None,
 ) -> MixedRun:
     """Run the board through ``timeline`` from its start to its end, and say what it decided and measured.
 
     ``favorites`` feeds the scorers and the plan's priorities, ``broadcast_lag`` is MLB's TV delay and ``nfl_lag``
     NFL's (MLB's unless given), and ``nfl=False`` leaves NFL's source and cards off the board. ``settings`` are the
     board policy's user settings: without them the board decides by the queue's bands (`omni-board-policy/1`).
-    ``watch`` hears every step. Pure and deterministic: no real time, no I/O.
+    ``shadows``, with ``settings``, runs each of those rules beside the board, and ``red_zone`` measures NFL's live
+    games for them. ``watch`` hears every step. Pure and deterministic: no real time, no I/O.
     """
     clock = FakeClock(timeline.start, suspend_inclusive=MonotonicTime(0.0))
     world = _World(timeline.start, clock)
@@ -453,9 +464,18 @@ def run_mixed(
     football = None
     if feeds is not None:
         football = LiveFootballPipeline(
-            feeds=feeds, delay_policy=DelayPolicy(broadcast_lag=nfl_lag), queue=queue, favorites=favorites
+            feeds=feeds,
+            delay_policy=DelayPolicy(broadcast_lag=nfl_lag),
+            queue=queue,
+            favorites=favorites,
+            red_zone=red_zone,
         )
     store = ContestStore()
+    if shadows and settings is None:
+        raise ValueError("a shadow runs beside the board policy's own settings")
+    lanes = tuple(
+        ShadowLane(profile, settings, favorites=favorites, rules=rules) for rules in shadows if settings is not None
+    )
     loop = AppLoop(
         schedules=schedules,
         store=store,
@@ -475,6 +495,7 @@ def run_mixed(
         settings=settings,
         favorites=favorites,
         interruptions=InterruptionPolicy(),
+        shadows=lanes,
     )
     poller = Poller(plan, clock)
     steps = timeline.clock_steps()
@@ -750,6 +771,7 @@ class _ReplayNfl:
             observed_at=world,
             poll_every=DEFAULT_POLL,
             settled=final,
+            receiver=frame.receiver,
         )
         reading = NflReading(snapshot, at, current_for=NFL_FEED_EVERY * 2)
         self._waiting.setdefault(game_id, []).append(reading)
@@ -831,6 +853,11 @@ def _lines(step: MixedStep, seen: _Seen, zone: ZoneInfo) -> list[str]:
         lines.append(f"{seconds}  stale   {stale}")
     seen.stale = stale
     lines.extend(f"{seconds}  {policy_line(decision)}" for decision in painted.decisions)
+    for shadow in painted.shadows:
+        lines.extend(
+            f"{seconds}  shadow  {line}" for line in (_describe(change, None) for change in shadow.changes) if line
+        )
+        lines.extend(f"{seconds}  shadow  {policy_line(decision)}" for decision in shadow.decisions)
     return lines
 
 
