@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import math
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -89,17 +90,27 @@ def _context(spec: Specimen, profile: PanelProfile, lanes: LaneFrame) -> RenderC
     )
 
 
+def _ticks(spec: Specimen, moment: float) -> list[float]:
+    """The seconds a board draws a specimen's card at, every tick, after it went up and before ``moment``; none for a
+    specimen without a tick."""
+    if spec.tick is None:
+        return []
+    count = math.ceil((moment - spec.up_at) / spec.tick) - 1
+    return [spec.up_at + i * spec.tick for i in range(1, count + 1)]
+
+
 def draw_frames(spec: Specimen, profile: PanelProfile) -> list[tuple[str, Image.Image]]:
     """Each of a specimen's frames on ``profile``, named as its golden is, 1 LED = 1 px.
 
-    For each moment, a fresh lane clock takes the turn's earlier cards and this one as they went up, then the frame
-    is drawn at the moment.
+    For each moment, a fresh lane clock takes the turn's earlier cards and this one as they went up, and the card
+    every tick on the way for a specimen that names one, then the frame is drawn at the moment.
     """
     width, height = geometry_for(profile).size
     frames = []
     for name, moment in spec.frames():
         clock = LaneClock()
-        for card, at in (*spec.earlier, (spec.card, spec.up_at)):
+        on_the_way = [(spec.card, at) for at in _ticks(spec, moment)]
+        for card, at in (*spec.earlier, (spec.card, spec.up_at), *on_the_way):
             lanes = clock.frame(_PRESENTATION, _START + timedelta(seconds=at))
             _render(card, _context(spec, profile, lanes), RecordingCanvas(width, height))
             lanes.commit()
@@ -818,6 +829,62 @@ def test_a_finals_best_player_line_takes_as_many_numbers_as_fit() -> None:
     assert _bottom(named)[-1] == _thin("8·PTS 1·REB")
     assert _bottom(named, up=7.0) == []  # the loser has no line
     assert _bottom(_final()) == []  # no best players named
+
+
+def _name_rows(payload: BasketballGameCardPayload, *, step: float = 0.25) -> list[tuple[float, list[DrawOp]]]:
+    """The stack's card drawn every ``step`` seconds through a whole turn and one frame on, through one lane clock as
+    a board draws it: each frame's moment and what it draws on the line under the divider that names a player."""
+    clock = LaneClock()
+    rows = []
+    for i in range(int(12 / step) + 1):
+        lanes = clock.frame(_PRESENTATION, _START + timedelta(seconds=i * step))
+        canvas = RecordingCanvas(64, 64)
+        context = RenderContext(profile=STACK, now=T, timezone=ZONE, marquee=Marquee(clock=lanes))
+        LiveBasketballRenderer().render(game_card(payload), context, canvas)
+        lanes.commit()
+        rows.append((i * step, [op for op in canvas.texts() if op.y == 52]))
+    return rows
+
+
+_GIANNIS = player("G.Antetokounmpo", 4, 11, 19, 1, 3, 8, 11, 3, 9, 6, 1, 1, 3, 3)  # 15 letters, one digit
+_SGA = player("S.Gilgeous-Alexander", 12, 12, 21, 2, 5, 9, 10, 0, 5, 7, 2, 1, 2, 2)  # 20, two digits
+_DFS = player("D.Finney-Smith", 0, 3, 7, 3, 6, 0, 0, 0, 4, 1, 1, 0, 0, 2)  # 14, even
+# Each stack line that names a player beside his plus-minus, with a long name in each half: the player lines away
+# then home (their signs as wide, so one name gives way to the other through the lane's beat), and a final's winner
+# (home) then loser.
+_LONG_NAMED = {
+    "player-lines": (_live(bottom=PlayerLinesPanel(rank=0, players=BySide(_GIANNIS, _DFS))), (_GIANNIS, _DFS)),
+    "final-best": (dataclasses.replace(_final(), best=BestPlayers(players=BySide(_DFS, _SGA))), (_SGA, _DFS)),
+}
+
+
+@pytest.mark.parametrize("place", list(_LONG_NAMED))
+def test_a_long_name_on_the_stack_scrolls_left_of_its_plus_minus_which_holds_whole_at_the_right_edge(
+    place: str,
+) -> None:
+    payload, halves = _LONG_NAMED[place]
+    seen: dict[str, set[tuple[str, int]]] = {line.name: set() for line in halves}
+    for second, ops in _name_rows(payload):
+        line = halves[int(second // 6) % 2]
+        sign = f"{line.plus_minus:+d}" if line.plus_minus else "±0"
+        *name, plus_minus = ops
+        assert (plus_minus.text, plus_minus.color) == (sign, {4: GREEN, 12: GREEN, 0: SECONDARY}[line.plus_minus])
+        assert plus_minus.x == 64 - text_width(sign, "4x6"), second  # every glyph of it on the board
+        for op in name:  # none in the beat between one scrolling name and the next
+            assert op.text in line.name and op.color == WHITE, second
+            assert 0 <= op.x and op.x + text_width(f"{op.text} ", "4x6") <= plus_minus.x, second  # a space before it
+            seen[line.name].add((op.text, op.x))
+    assert all(len(phases) > 3 for phases in seen.values())  # each name scrolls
+
+
+def test_a_name_that_fits_beside_its_plus_minus_holds_still_and_centered_on_the_stack() -> None:
+    widest = dataclasses.replace(_DFS, name="J.Valanciunas")  # 13 letters: with ±0, the line's 64 columns
+    for line in (_EVEN, widest):
+        payload = _live(bottom=PlayerLinesPanel(rank=0, players=BySide(line, None)))
+        first_half = {tuple((op.text, op.x) for op in ops) for second, ops in _name_rows(payload) if second < 6}
+        ((name, plus_minus),) = first_half
+        width = text_width(name[0] + plus_minus[0], "4x6")
+        assert name[1] == (64 - width) // 2 and plus_minus[1] == name[1] + text_width(name[0], "4x6")
 
 
 # --- every board's scores ------------------------------------------------------------------------------------
