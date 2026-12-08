@@ -7,7 +7,10 @@ should get. It's pure: the same pool and settings always give the same targets. 
 
 A game's weight is ``b = (1 + 1.5*G) * T * F``: its leverage ``G``, its stakes ``T`` and, for a favorite in
 action, its rank ``F``. Each league's mass is its games' weights, boosted a little for a short season and
-scaled by the user's league weight. A league's share blends its mass with an even split (80/20); a game takes
+scaled by the user's league weight. Under `omni-board-policy/5` a game's red-zone factor ``RZ`` (§3.6,
+`omni.policy.red_zone`) multiplies its weight in full within its league, and a quarter of its increment in its
+league's mass: ``b_turn = b * RZ``, ``b_mass = b * (1 + 0.25*(RZ - 1))``; policies 3 and 4 have no factor, and their
+weights are exactly as they were. A league's share blends its mass with an even split (80/20); a game takes
 its league's share in proportion to its weight. When favorites act, their combined share has a floor that
 rises with the leverage of the most important one, from 60% in a blowout to 90% close and late.
 
@@ -19,7 +22,7 @@ shown only when nothing fresh is.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from enum import Enum
 
@@ -27,6 +30,7 @@ from omni.core.enum import League, StrEnumMixin
 from omni.core.ids import LeagueScopedId
 from omni.policy.leverage import LeveragePolicy, ModelStatus
 from omni.policy.pool import MatchupRecords, PoolEntry, Stakes, TeamRecord
+from omni.policy.red_zone import RedZoneFactor, RedZoneWeights
 
 __all__ = [
     "AllocationPolicy",
@@ -74,6 +78,8 @@ class AllocationPolicy:
     national_weight: float = 0.03
     # b = (1 + leverage_gain*G) * T * F.
     leverage_gain: float = 1.50
+    # §3.6, policy 5 only: the red-zone factor's weights. None (policies 3 and 4) leaves every weight as it was.
+    red_zone: RedZoneWeights | None = None
     # §3.3: s_l = (reference_season / N_l) ** season_exponent; q_l = blend*mass share + (1 - blend)/L.
     season_games: tuple[tuple[League, int], ...] = ((League.MLB, 162), (League.NFL, 17), (League.NBA, 82))
     reference_season: int = 162
@@ -178,7 +184,11 @@ def stakes_factor(stakes: Stakes, quality: float, *, policy: AllocationPolicy = 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class GameWeight:
-    """A game's weight and the factors behind it, for the trace: ``b = (1 + 1.5*g) * t * f``."""
+    """A game's weight and the factors behind it, for the trace: ``b = (1 + 1.5*g) * t * f``.
+
+    Under policy 5, ``b`` is its weight within its league with its red-zone factor in full (``b0 * RZ``), ``b0`` the
+    weight before the factor, ``mass`` what its league's mass counts of it, and ``red_zone`` the factor; under policy
+    3 or 4 they're None, and ``b`` counts for both."""
 
     g: float
     status: ModelStatus  # what ``g`` rests on
@@ -189,6 +199,14 @@ class GameWeight:
     b: float
     favorite_rank: int | None
     acting_favorite: bool
+    b0: float | None = None
+    mass: float | None = None
+    red_zone: RedZoneFactor | None = None
+
+    @property
+    def league_mass(self) -> float:
+        """What its league's mass counts of it."""
+        return self.b if self.mass is None else self.mass
 
 
 def weigh(entry: PoolEntry, *, policy: AllocationPolicy = _POLICY) -> GameWeight:
@@ -198,17 +216,23 @@ def weigh(entry: PoolEntry, *, policy: AllocationPolicy = _POLICY) -> GameWeight
     q = rotation_quality(entry.records, policy=policy)
     t = stakes_factor(entry.stakes, q, policy=policy)
     g = entry.leverage.g
-    return GameWeight(
+    b = (1.0 + policy.leverage_gain * g) * t * f
+    weight = GameWeight(
         g=g,
         status=entry.leverage.status,
         f=f,
         primetime=acting and entry.primetime,
         q=q,
         t=t,
-        b=(1.0 + policy.leverage_gain * g) * t * f,
+        b=b,
         favorite_rank=entry.favorite_rank,
         acting_favorite=acting,
     )
+    red_zone = policy.red_zone
+    if red_zone is None:
+        return weight
+    factor = entry.red_zone.value if entry.red_zone is not None else 1.0
+    return replace(weight, b=b * factor, b0=b, mass=b * red_zone.mass(factor), red_zone=entry.red_zone)
 
 
 class SetAsideReason(StrEnumMixin, str, Enum):
@@ -319,7 +343,10 @@ def targets(
     weights = [(entry, weigh(entry, policy=policy)) for entry in candidates]
     leagues = sorted({entry.league for entry in candidates}, key=_LEAGUE_ORDER.__getitem__)
     league_b = {league: sum(weight.b for entry, weight in weights if entry.league is league) for league in leagues}
-    masses = {league: settings.weight(league) * policy.season_boost(league) * league_b[league] for league in leagues}
+    league_mass = {
+        league: sum(weight.league_mass for entry, weight in weights if entry.league is league) for league in leagues
+    }
+    masses = {league: settings.weight(league) * policy.season_boost(league) * league_mass[league] for league in leagues}
     total = sum(masses.values())
     blended = {
         league: policy.blend * masses[league] / total + (1.0 - policy.blend) / len(leagues) for league in leagues

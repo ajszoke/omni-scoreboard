@@ -33,7 +33,7 @@ from typing import Any
 from omni.core.enum import League, SeasonStage, StrEnumMixin
 from omni.domain.rules import RULES, RulesVersion
 from omni.models.flat_forest import FLAT_FORMAT, FlatForest, ForestShape, Link, MalformedForest, NonFinite, unpack
-from omni.models.permissions import Capability, ModelId, ModelLifecycle, Sha256
+from omni.models.permissions import Capability, ModelId, ModelLifecycle, ModelUse, Sha256
 from omni.models.results import Coverage, UnavailableReason
 from omni.models.states import Venue
 from omni.providers.rights import MANIFEST as RIGHTS
@@ -329,7 +329,9 @@ NFL_WP = RegistryEntry(
             }
         ),
     ),
-    permission=Capability(lifecycle=ModelLifecycle.CANDIDATE),
+    # In shadow for the red-zone touchdown reference alone (`omni-board-policy/5`, ratified 2026-12-01): its grant
+    # reaches the shadow's trace, never a live decision. Rotation, promotion and display wait on validation.
+    permission=Capability(lifecycle=ModelLifecycle.SHADOW, grants=frozenset({ModelUse.TD_REFERENCE})),
     provenance=ModelProvenance(
         license="MIT",
         notice="Copyright (c) 2021 Sebastian Carl,Ben Baldwin",

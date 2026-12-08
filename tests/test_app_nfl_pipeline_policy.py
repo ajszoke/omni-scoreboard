@@ -7,23 +7,32 @@ synthetic.
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import timedelta
 from typing import Any
 
 import pytest
 
+from omni.app.nfl_red_zone import RedZoneLens
 from omni.app.pipeline import MeterReading
 from omni.cards.base import DedupeKey
 from omni.core.clock import ClockReading, MonotonicTime
+from omni.core.enum import HomeAway, SeasonStage
 from omni.domain.baseball import WinProbability
 from omni.domain.breaks import BreakEvidence, BreakKind
-from omni.domain.football import FootballGameState, FootballInterval, PlaySummary, PlayTone
+from omni.domain.football import FootballGameState, FootballInterval, PlaySummary, PlayTone, TeamTimeouts
 from omni.events.football import FootballEvent, FootballEventKind
+from omni.models.nfl_wp import NflWinProbability, open_nfl_wp
+from omni.models.permissions import ModelId
+from omni.models.results import UnavailableReason
+from omni.models.states import HalfReceiver, ReceiverBasis, Venue, VenueFact
 from omni.policy.interrupts import InterruptClass, LeverageBasis, Stakes, interrupt_value
 from omni.policy.leverage import football_proxy
 from omni.policy.promotion import PromotionCandidate, PromotionKey, PromotionKind
+from omni.policy.red_zone import RedZoneMask
 from omni.policy.view import GameFacts, PolicyView
 from omni.providers.nflmeta import NflPhase
+from omni.providers.nflverse_schedules import NFLVERSE_SOURCE
 from tests.test_app_nfl_pipeline import T, Board, drive, nfl_game
 
 GAME = nfl_game()
@@ -276,3 +285,71 @@ def test_a_swing_in_an_outage_s_catch_up_is_never_offered() -> None:
     _quote(board, 35, 80.0)
     _answer(board, 60, SECOND, _row(57, 55, major=True))  # 30 points across it, but history
     assert _view(board, 60).offers == () and _view(board, 70).offers == ()
+
+
+# --- the red-zone measurement (policy 5, in shadow) --------------------------------------------------------------
+
+
+class _Venues:
+    """The schedule's word on each venue: every game at its home team's site."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    def venue(self, game: Any) -> VenueFact | None:
+        self.asked.append(game.id.raw)
+        return VenueFact(venue=Venue.HOME_SITE, source=NFLVERSE_SOURCE, revision="r", scheduled=f"2026_{game.id.raw}")
+
+
+def _lens(venues: _Venues | None = None) -> RedZoneLens:
+    model = open_nfl_wp()
+    assert isinstance(model, NflWinProbability)
+    return RedZoneLens(model, venues=venues)
+
+
+def _red(clock: int, to_go: int = 15) -> FootballGameState:
+    """Q4 tied 21-21, the away team first-and-10 ``to_go`` out, two timeouts each."""
+    return dataclasses.replace(drive(21, 21, period=4, clock=clock, to_go=to_go), timeouts=TeamTimeouts(away=2, home=2))
+
+
+def test_without_a_lens_nothing_is_measured() -> None:
+    board = Board(lag=0)
+    board.answer(GAME, drive(period=4, to_go=15))
+    facts = board.refresh(GAME).policy.facts(GAME.id)
+    assert facts is not None and facts.red_zone is None
+
+
+def test_each_new_released_state_is_measured_with_its_generation_receiver_and_venue() -> None:
+    venues = _Venues()
+    game = dataclasses.replace(GAME, stage=SeasonStage.REGULAR)
+    board = Board(lag=0, red_zone=_lens(venues))
+    receiver = HalfReceiver(side=HomeAway.HOME, basis=ReceiverBasis.OPENING_KICKOFF)
+    board.answer(game, _red(300), receiver=receiver)
+    first = board.refresh(game).policy.facts(game.id)
+    assert first is not None and first.red_zone is not None
+    assert first.red_zone.generation == 1 and first.red_zone.qualifies  # the fourth quarter: no receiver needed
+    assert venues.asked == [game.id.raw]
+    board.to(10)
+    board.answer(game, _red(300), receiver=receiver)  # a repeat of the same state: no new action
+    repeat = board.refresh(game).policy.facts(game.id)
+    assert repeat is not None and repeat.red_zone is not None and repeat.red_zone.generation == 1
+    board.to(20)
+    board.answer(game, _red(280, to_go=40))
+    moved = board.refresh(game).policy.facts(game.id)
+    assert moved is not None and moved.red_zone is not None
+    assert (moved.red_zone.generation, moved.red_zone.mask) == (2, RedZoneMask.OUTSIDE_RED_ZONE)
+    board.to(30)
+    first_half = dataclasses.replace(_red(300), period=2)
+    board.answer(game, first_half, receiver=receiver)  # its receiver rides with it: guessed, so reduced
+    reduced = board.refresh(game).policy.facts(game.id)
+    assert reduced is not None and reduced.red_zone is not None and reduced.red_zone.mask is RedZoneMask.REDUCED
+
+
+def test_a_game_with_no_venue_source_is_measured_unknown() -> None:
+    game = dataclasses.replace(GAME, stage=SeasonStage.REGULAR)
+    board = Board(lag=0, red_zone=_lens())
+    board.answer(game, _red(300))
+    facts = board.refresh(game).policy.facts(game.id)
+    assert facts is not None and facts.red_zone is not None
+    assert facts.red_zone.detail is UnavailableReason.VENUE_UNKNOWN  # NFLMeta never says where a game is played
+    assert _lens().model is ModelId.NFL_WP_FASTR_2_1_0

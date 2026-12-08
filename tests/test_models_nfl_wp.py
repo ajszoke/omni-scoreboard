@@ -322,7 +322,7 @@ def test_a_win_figure_is_the_home_team_s_given_a_winner_with_its_provenance() ->
     assert estimate.subject == Subject(contest=GAME.id, generation=7)
     assert estimate.model is ModelId.NFL_WP_FASTR_2_1_0 and estimate.artifact == NFL_WP.artifact.sha256
     assert estimate.rules is RULES and estimate.coverage is Coverage.COMPLETE
-    assert estimate.capability == Capability(lifecycle=ModelLifecycle.CANDIDATE)  # no use granted
+    assert estimate.capability == NFL_WP.permission  # its model's lifecycle and grants, on every estimate
 
 
 def test_swapping_the_ball_reads_the_raw_figure_from_the_new_offense_s_side() -> None:

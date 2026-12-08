@@ -42,11 +42,15 @@ def _sha(data: bytes) -> Sha256:
 # --- the NFL entry ------------------------------------------------------------------------------------------------
 
 
-def test_the_nfl_win_probability_entry_is_a_candidate_with_no_grants() -> None:
+def test_the_nfl_win_probability_entry_is_in_shadow_for_the_touchdown_reference_alone() -> None:
     assert REGISTRY == {ModelId.NFL_WP_FASTR_2_1_0: NFL_WP}
-    assert NFL_WP.permission == Capability(lifecycle=ModelLifecycle.CANDIDATE)
-    assert str(NFL_WP.permission) == "candidate"
-    assert all(NFL_WP.permission.grant(ModelId.NFL_WP_FASTR_2_1_0, use) is None for use in ModelUse)
+    permission = NFL_WP.permission
+    assert permission == Capability(lifecycle=ModelLifecycle.SHADOW, grants=frozenset({ModelUse.TD_REFERENCE}))
+    assert str(permission) == "shadow:td-ref"
+    model = ModelId.NFL_WP_FASTR_2_1_0
+    assert [use for use in ModelUse if permission.grant(model, use) is not None] == [ModelUse.TD_REFERENCE]
+    grant = permission.grant(model, ModelUse.TD_REFERENCE)
+    assert grant is not None and not grant.permits(model=model, use=ModelUse.TD_REFERENCE)  # never a live decision
     identity = NFL_WP.identity
     assert identity.league is League.NFL and identity.stages == {SeasonStage.REGULAR}
     assert identity.seasons == (2025, 2026) and RULES in identity.rules

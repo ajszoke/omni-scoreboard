@@ -75,6 +75,10 @@ released state only (`omni.app.policy_facts`):
   its card is current, and the break and action evidence the detectors (`omni.events.nfl_breaks`) found in each
   answer, held through the delay with that answer's state. A stoppage row shows on one look only, so it's remembered
   until a later snap supersedes it. Its records are unknown: the pregame card's are for the card alone.
+- **its red-zone measurement**, given a model to measure with (`omni.app.nfl_red_zone.RedZoneLens`, for
+  `omni-board-policy/5` in shadow): the newest released state, its release generation (a count of the game's released
+  states, so a repeat of the same one isn't new action), the second half's receiver its answer carried, and the
+  game's venue from the schedule. Without one it's None.
 - **offers:** a released play whose class scores (`classify_football_event`, on the released states either side of
   it) is offered once the state after it has cleared the delay too. Each names a card of its own, fixed for that
   play's revision: the field its answer showed, with the play as its caption (a `BIG_PLAY` card the live football
@@ -115,6 +119,7 @@ from omni.app.football_board import (
     ROUTINE_START_WITHIN,
 )
 from omni.app.nfl_feeds import NflFeeds, NflReading
+from omni.app.nfl_red_zone import RedZoneLens
 from omni.app.nfl_records import NflRecords
 from omni.app.pipeline import CONFIRM_WITHIN, STALE_FOR, GameMeter, PipelineResult
 from omni.app.policy_facts import (
@@ -154,6 +159,7 @@ from omni.domain.football import FootballGameState
 from omni.domain.football_records import RegularSeasonRecords
 from omni.events.football import FootballEvent, FootballEventKind
 from omni.events.nfl_breaks import nfl_break_evidence, nfl_latest_action
+from omni.models.states import HalfReceiver
 from omni.policy.interrupts import SWING_KINDS, InterruptClass, classify_football_event, win_swing
 from omni.policy.ladder import CardTimingPolicy
 from omni.policy.leverage import football_proxy
@@ -235,10 +241,12 @@ class NflCardPolicy:
 
 @dataclass(frozen=True, slots=True)
 class _Field:
-    """What a live answer puts on the card: the game's state, and when the break it's in ends, if it says."""
+    """What a live answer puts on the card: the game's state, and when the break it's in ends, if it says; and who
+    receives the second half's kickoff, as the answer vouched for it (released with the state, for a model)."""
 
     state: FootballGameState
     break_ends_at: datetime | None
+    receiver: HalfReceiver | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -315,6 +323,8 @@ class _Live:
     released: dict[str, int] = field(default_factory=dict)  # each play's newest revision released, by its moment
     cards: dict[str, _PlayCard] = field(default_factory=dict)  # each offered play's own card, by its moment
     ended: datetime | None = None  # when its final was first answered, for one a host's gap left unshown
+    generation: int = 0  # its released states so far: a new one counts, a repeat of the newest doesn't
+    counted: FootballGameState | None = None  # the newest released state counted
 
 
 @dataclass(slots=True)
@@ -368,6 +378,7 @@ class LiveFootballPipeline:
         favorites: Favorites = Favorites(),
         policy: NflCardPolicy = NflCardPolicy(),
         records: NflRecords | None = None,
+        red_zone: RedZoneLens | None = None,
     ) -> None:
         self._feeds = feeds
         self._guard = ReleaseGuard(delay_policy)
@@ -375,6 +386,7 @@ class LiveFootballPipeline:
         self._favorites = favorites
         self._policy = policy
         self._records = records  # the pregame card's records; None leaves them unknown
+        self._red_zone = red_zone  # what measures each live game for the red-zone factor; None measures nothing
         self._pregames: dict[LeagueScopedId, _Pregame] = {}  # each upcoming game's pregame card, as staged
         self._frozen: dict[LeagueScopedId, RegularSeasonRecords] = {}  # its records, once its window has opened
         self._live: dict[LeagueScopedId, _Live] = {}  # games carded live, or holding their live card for a final
@@ -580,7 +592,7 @@ class LiveFootballPipeline:
         elif game.id not in self._finals:
             # A final's plays are read against the last live state; the next answer's read the market from its arrival.
             live.last, live.last_arrived = state, reading.arrived
-            live.states.push(_Field(state, snapshot.break_ends_at), arrival, at)
+            live.states.push(_Field(state, snapshot.break_ends_at, snapshot.receiver), arrival, at)
             evidence = nfl_break_evidence(snapshot, reading.arrived)
             live.breaks.push(evidence, nfl_latest_action(snapshot, reading.arrived), arrival, at)
 
@@ -689,6 +701,8 @@ class LiveFootballPipeline:
         safe = live.states.latest_eligible(at)
         if safe is not None:
             live.shown = safe
+            if safe.value.state != live.counted:  # a new state released, not a repeat of the newest
+                live.generation, live.counted = live.generation + 1, safe.value.state
         else:
             release = live.states.next_eligible(at)
             if release is not None:
@@ -998,12 +1012,19 @@ class LiveFootballPipeline:
             if live.card is None:
                 continue
             assert live.shown is not None  # a staged card shows the newest released state
+            shown = live.shown.value
+            red_zone = None
+            if self._red_zone is not None:
+                red_zone = self._red_zone.measure(
+                    live.game, generation=live.generation, state=shown.state, receiver=shown.receiver
+                )
             games[game_id] = GameFacts(
                 game=live.game,
-                leverage=football_proxy(live.shown.value.state),
+                leverage=football_proxy(shown.state),
                 fresh=game_id not in self._stale,
                 breaks=live.breaks.breaks,
                 action=live.breaks.action,
+                red_zone=red_zone,
             )
         offers = self._offers.current(at.monotonic, lambda card: self._queue.card(card.raw) is not None)
         return PolicyView(MappingProxyType(games), offers)

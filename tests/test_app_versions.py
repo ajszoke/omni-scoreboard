@@ -16,13 +16,14 @@ from omni.app.quota import BalldontliePlan
 from omni.app import __main__ as mlb_app
 from omni.app import football as nfl_app
 from omni.app.trace import DecisionTracer
-from omni.models.permissions import Capability, ModelId, ModelLifecycle, ModelUse
+from omni.models.permissions import Capability, ModelId, ModelLifecycle
 from omni.models.registry import LoadedModel, LoadRefused, Refusal, load
 from omni.app.versions import (
     CONFIG_SCHEMA,
     DecisionConfig,
     ModelVersion,
     PolicyName,
+    ShadowVersion,
     SourceRevision,
     Versions,
     read_source_revision,
@@ -34,6 +35,7 @@ from omni.policy.settings import BOARD_POLICIES
 from omni.preferences.favorites import AppliedMigration, ConfigMigration, Favorites
 from omni.providers.nflmeta import PlayFeedPace
 from omni.renderers.text_lane import ScrollSpeed
+from omni.tower.director import v5_rules
 
 COMMIT = SourceRevision("7518dd6")
 MLB_BASE = ["--profile", "quad_128x64", "--emulated", "--favorite", "mlb:ATL", "--favorite", "mlb:COL"]
@@ -244,10 +246,8 @@ def _loaded_nfl_wp() -> ModelVersion:
 
 
 def test_a_replay_s_header_leaves_out_the_commit_and_the_migrations_and_names_each_model() -> None:
-    candidate = _loaded_nfl_wp()
-    shadow = dataclasses.replace(
-        candidate, capability=Capability(lifecycle=ModelLifecycle.SHADOW, grants=frozenset({ModelUse.TD_REFERENCE}))
-    )
+    shadow = _loaded_nfl_wp()
+    candidate = dataclasses.replace(shadow, capability=Capability(lifecycle=ModelLifecycle.CANDIDATE))
     versions = Versions(
         policy=PolicyName.BOARD_V1,
         config=DecisionConfig(profile=PanelProfile.QUAD_128X64, delay=timedelta(0)),
@@ -270,11 +270,12 @@ def test_a_shadow_model_is_checked_and_named_in_the_versions_line_and_changes_no
     models = mlb_app._shadow_models(args.shadow_model, say=said.append)
     assert models == (_loaded_nfl_wp(),)  # named once, however often it's asked for
     assert said == [
-        "omni.app: model NFL wp-fastr-2.1.0@f833d26ff10b [candidate] manifest cd285638f9a4 checked, for shadow"
+        "omni.app: model NFL wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4 checked, for shadow"
         " traces only: it changes no decision"
     ]
     versions = mlb_app._versions(args, COMMIT, models)
-    assert versions.header().endswith(" | models NFL wp-fastr-2.1.0@f833d26ff10b [candidate] manifest cd285638f9a4")
+    shadowed = " | models NFL wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4"
+    assert versions.header().endswith(shadowed)
     assert versions.config == _mlb().config  # a shadow model isn't a setting that decides anything
     assert _mlb().header().endswith(" | models none")  # and without the flag, no model is named
 
@@ -327,3 +328,58 @@ def test_a_source_revision_git_can_t_give_is_unknown(error: Exception) -> None:
         raise error
 
     assert str(read_source_revision(Path("/repo"), run=git)) == "unknown"
+
+
+# --- a policy in shadow -----------------------------------------------------------------------------------------
+
+SHADOW_FLAGS = ["--shadow-model", "wp-fastr-2.1.0", "--shadow-policy", "5"]
+SHADOWED = [*MLB_BASE, "--board-policy", "4", *SHADOW_FLAGS]  # the owner's board, with the shadow beside it
+
+
+@pytest.mark.parametrize("board", ["4", "3"])
+def test_policy_5_runs_in_shadow_over_the_board_s_policy_and_the_header_names_it_and_its_base_last(board: str) -> None:
+    args = mlb_app._parse_args([*MLB_BASE, "--board-policy", board, *SHADOW_FLAGS])
+    said: list[str] = []
+    models = mlb_app._shadow_models(args.shadow_model, say=said.append)
+    shadow, lens = mlb_app._shadow_policy(args, models, None, say=said.append)
+    policy = PolicyName(f"omni-board-policy/{board}")
+    assert shadow == v5_rules(policy) and lens is not None and lens.model is ModelId.NFL_WP_FASTR_2_1_0
+    assert said[-1] == (
+        f"omni.app: omni-board-policy/5 runs in shadow over {policy}, beside the board, for the trace alone: it"
+        " decides nothing shown"
+    )
+    versions = mlb_app._versions(args, COMMIT, models, shadow)
+    assert versions.policy is policy  # the board's own, unchanged
+    assert versions.header().endswith(
+        f"[shadow:td-ref] manifest cd285638f9a4 | shadow omni-board-policy/5 over {policy}"
+    )
+    plain = mlb_app._parse_args([*MLB_BASE, "--board-policy", board])
+    assert versions.config == mlb_app._versions(plain, COMMIT).config  # a shadow isn't a setting the board decides by
+    assert mlb_app._shadow_policy(plain, (), None, say=pytest.fail) == (None, None)
+    assert " | shadow" not in mlb_app._versions(plain, COMMIT).header()
+    assert str(ShadowVersion(PolicyName.BOARD_V3)) == "omni-board-policy/3"
+
+
+def test_policy_5_s_shadow_is_off_when_its_model_didn_t_load() -> None:
+    args = mlb_app._parse_args(SHADOWED)
+    said: list[str] = []
+    assert mlb_app._shadow_policy(args, (), None, say=said.append) == (None, None)
+    assert said == ["omni.app: omni-board-policy/5 isn't running in shadow: its model didn't pass its checks"]
+
+
+@pytest.mark.parametrize(
+    "flags, error",
+    [
+        (["--board-policy", "5"], "invalid choice"),  # never a policy the board decides by
+        (["--shadow-model", "wp-fastr-2.1.0", "--shadow-policy", "5"], "beside --board-policy 4 or 3"),
+        (["--board-policy", "3", "--shadow-policy", "5"], "needs --shadow-model wp-fastr-2.1.0"),
+        (["--board-policy", "4", "--shadow-policy", "5"], "needs --shadow-model wp-fastr-2.1.0"),
+        (["--board-policy", "3", "--shadow-policy", "4"], "invalid choice"),  # primetime is the board's, not a shadow
+    ],
+)
+def test_policy_5_can_t_drive_the_board_and_runs_only_beside_policy_4_or_3_with_its_model(
+    flags: list[str], error: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        mlb_app._parse_args([*MLB_BASE, *flags])
+    assert error in capsys.readouterr().err
