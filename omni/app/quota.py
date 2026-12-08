@@ -114,6 +114,7 @@ class ProviderAccount(StrEnumMixin, str, Enum):
     POLYMARKET_US = "polymarket_us"
     BOVADA = "bovada"
     MARKET_SERVICE = "market_service"  # Omni's own market service (`cloud/`)
+    NFLVERSE = "nflverse"  # nflverse's public release files on GitHub
 
     @property
     def label(self) -> str:
@@ -128,6 +129,7 @@ _LABELS = {
     ProviderAccount.POLYMARKET_US: "Polymarket US",
     ProviderAccount.BOVADA: "Bovada",
     ProviderAccount.MARKET_SERVICE: "the market service",
+    ProviderAccount.NFLVERSE: "nflverse",
 }
 
 

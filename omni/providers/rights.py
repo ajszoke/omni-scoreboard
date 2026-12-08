@@ -361,7 +361,8 @@ _ENTRIES = (
     SourceRights(
         source=DataSource.NFLVERSE,
         terms_url="https://github.com/nflverse#licensing",
-        terms_read=date(2026, 11, 17),  # read 2026-11-17; SOURCES.md: the team table is CC BY 4.0
+        # read 2026-11-30: every nflverse-data release but FTN's is CC BY 4.0, the schedules release among them
+        terms_read=date(2026, 11, 30),
         display=Permission.ALLOWED,  # read 2026-11-17: CC BY 4.0, any use with attribution
         cache=Permission.ALLOWED,
         archive=Archive.KEEP,
@@ -370,7 +371,11 @@ _ENTRIES = (
         attribution="Data from nflverse (https://github.com/nflverse), CC BY 4.0.",
         on_termination=OnTermination.KEEP,
         key_shared=None,
-        notes="FTN's charting columns are CC BY-SA 4.0 (share-alike), so they're excluded; nothing here reads them.",
+        notes=(
+            "FTN's charting columns are CC BY-SA 4.0 (share-alike), so they're excluded; nothing here reads them. The"
+            " schedules release (Lee Sharpe's nfldata) gives NFL's pregame records, credited with"
+            " `omni.providers.nflverse_schedules.ATTRIBUTION`."
+        ),
         family_display=FamilyDisplay(
             allowed=True, basis=Basis.TERMS, why="CC BY 4.0 allows any use, with the attribution."
         ),
@@ -466,6 +471,7 @@ READS: Mapping[str, frozenset[DataSource]] = {
     "omni/providers/nfl_palette.py": frozenset({DataSource.NFLVERSE}),
     "omni/providers/nfl_teams.py": frozenset({DataSource.NFLVERSE}),
     "omni/providers/nflmeta.py": frozenset({DataSource.NFLMETA}),
+    "omni/providers/nflverse_schedules.py": frozenset({DataSource.NFLVERSE}),  # the schedule, for NFL's records
     "omni/providers/polymarket_us.py": frozenset({DataSource.POLYMARKET_US}),
     "omni/providers/rights.py": frozenset(),
     "cloud/market_service/__init__.py": frozenset(),
@@ -482,6 +488,7 @@ READS: Mapping[str, frozenset[DataSource]] = {
     "cloud/market_service/store.py": frozenset(),
     # Readers outside the provider packages.
     "omni/app/football.py": frozenset({DataSource.NFLMETA}),
+    "omni/app/nfl_records.py": frozenset({DataSource.NFLVERSE}),  # counts NFL's records from the schedule
     "tools/balldontlie_record.py": frozenset({DataSource.BALLDONTLIE}),
     "tools/fetch_mlb_logos.py": frozenset({DataSource.TEAM_LOGOS}),
     "tools/fetch_nba_logos.py": frozenset({DataSource.TEAM_LOGOS, DataSource.WIKIPEDIA_COLORS}),

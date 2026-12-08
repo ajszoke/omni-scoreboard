@@ -52,7 +52,13 @@ def test_eighteen_places_held_in_free_s_minute_leave_a_followed_poll_two_request
 
 
 def test_a_followed_poll_s_pages_are_each_charged_once_and_its_ask_s_place_is_its_first_request_s() -> None:
-    ledger = QuotaLedger({NFL: AccountLimits(per_minute=5), ProviderAccount.POLYMARKET_US: UNLIMITED})  # the meter's
+    ledger = QuotaLedger(  # the meter's and the records' accounts read nothing here
+        {
+            NFL: AccountLimits(per_minute=5),
+            ProviderAccount.POLYMARKET_US: UNLIMITED,
+            ProviderAccount.NFLVERSE: UNLIMITED,
+        }
+    )
     board = _board(EARLY - 60 * S, ledger=ledger)
     board.nflmeta.rows[101] = _row(*CAR_ATL, **LIVE)
     board.nflmeta.plays[101] = list(PAGES_150)

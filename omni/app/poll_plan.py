@@ -96,6 +96,7 @@ class PollSource(StrEnumMixin, str, Enum):
     SEASON_RESULTS = "season_results"  # a page of the season's finals, for the records and ranks
     PUBLIC_MARKET = "public_market"  # one game's price off an exchange's public quotes, for a league the service lacks
     PLAY_MARKET = "play_market"  # the same, read close enough beside each play to tell how far it moved the price
+    SCHEDULE_RELEASE = "schedule_release"  # a league's published schedule file: its season's games and finals
 
 
 class PollPriority(IntEnum):

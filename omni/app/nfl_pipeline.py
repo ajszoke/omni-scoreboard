@@ -5,8 +5,21 @@ the loop hands it the board's NFL games and a reading of the clock. It takes eac
 from its `NflFeeds`, each once and oldest first, so no play the feed delivered between two passes is lost, and cards
 the game for its phase:
 
-- **upcoming** — no card yet. No renderer draws an upcoming NFL game as it is: the pregame card is baseball's (it
-  counts down to a "first pitch"), and the football card's kickoff state is a game already under way.
+- **upcoming** — a `PREGAME` card (`FootballPregamePayload`, drawn by the football pregame renderer) for a game the
+  slate calls scheduled or pregame: its kickoff as NFLMeta schedules it, counted down, with the clubs'
+  regular-season records when a records source can verify them (`omni.app.nfl_records`). One card per game, under a
+  key of its own (``<game>:pregame``), so a reschedule updates that card and its window in place.
+  - **The window is on the card**, so the queue holds it to it whatever the board's policy: it may first show
+    `NflCardPolicy.pregame_lead` (90 minutes) before kickoff, and it expires at kickoff. Its turn is 8 s, its minimum
+    and its maximum alike, so a turn that starts before its latest start (8 s before kickoff, which the queue and the
+    board check again at the turn's first frame) ends by kickoff. It comes down on an earlier status that isn't
+    upcoming (live, delayed, suspended, postponed, canceled, final), or when the game leaves the slate. Once kickoff
+    has passed with no new one, it's done: it isn't staged again unless the schedule names a new kickoff, so a game
+    that's late to start shows no pregame past its time, and a card the queue let go (expired, or too late to start)
+    stays gone. A kickoff still to be set has no card.
+  - **The records** are counted at each pass until the card may first show, then frozen: the first records in hand
+    once its window opens are the card's until it's gone. A card whose window opened with none takes the first that
+    come before kickoff. They ride on the card alone; the policy's view never carries them.
 - **live** — a `LIVE_GAME` card drawn by the live football renderer, from the newest state to have cleared the TV
   delay, with when a halftime ends (delayed to the viewer's clock) so the break counts down.
   - **The win meter**, when the board reads one. The market moves on a play as it happens, while the feed reports it
@@ -61,7 +74,7 @@ released state only (`omni.app.policy_facts`):
 - **each game carded live:** its leverage (the labeled proxy) from the newest state to have cleared the delay, whether
   its card is current, and the break and action evidence the detectors (`omni.events.nfl_breaks`) found in each
   answer, held through the delay with that answer's state. A stoppage row shows on one look only, so it's remembered
-  until a later snap supersedes it. NFL has no records source yet: its records are unknown.
+  until a later snap supersedes it. Its records are unknown: the pregame card's are for the card alone.
 - **offers:** a released play whose class scores (`classify_football_event`, on the released states either side of
   it) is offered once the state after it has cleared the delay too. Each names a card of its own, fixed for that
   play's revision: the field its answer showed, with the play as its caption (a `BIG_PLAY` card the live football
@@ -80,8 +93,8 @@ how many, and which entry by our own label. The feed's own words go only to a lo
 the others are normal.
 
 A game that leaves the live and final phases has its live card and its plays' cards dropped; one that leaves the
-slate has its final dropped too. The pipeline reads only what the feeds already hold, so a refresh never waits on the
-network.
+slate has its final dropped too, and one no longer upcoming its pregame card. The pipeline reads only what the feeds
+already hold, so a refresh never waits on the network.
 """
 
 from __future__ import annotations
@@ -102,6 +115,7 @@ from omni.app.football_board import (
     ROUTINE_START_WITHIN,
 )
 from omni.app.nfl_feeds import NflFeeds, NflReading
+from omni.app.nfl_records import NflRecords
 from omni.app.pipeline import CONFIRM_WITHIN, STALE_FOR, GameMeter, PipelineResult
 from omni.app.policy_facts import (
     OFFER_LIFETIME,
@@ -123,7 +137,13 @@ from omni.cards.base import (
     LayoutSupport,
     ScoreboardCard,
 )
-from omni.cards.football import LiveFootballCardPayload, PlayRef, StagedCaption
+from omni.cards.football import (
+    FootballPregamePayload,
+    LiveFootballCardPayload,
+    PlayRef,
+    ScheduledKickoff,
+    StagedCaption,
+)
 from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.enum import DisplayPriority, GameStatus, PanelProfile, StrEnumMixin
 from omni.core.ids import LeagueScopedId
@@ -131,9 +151,11 @@ from omni.core.time import DurationSeconds
 from omni.domain.baseball import WinProbability
 from omni.domain.contest import TeamGame
 from omni.domain.football import FootballGameState
+from omni.domain.football_records import RegularSeasonRecords
 from omni.events.football import FootballEvent, FootballEventKind
 from omni.events.nfl_breaks import nfl_break_evidence, nfl_latest_action
 from omni.policy.interrupts import SWING_KINDS, InterruptClass, classify_football_event, win_swing
+from omni.policy.ladder import CardTimingPolicy
 from omni.policy.leverage import football_proxy
 from omni.policy.promotion import CandidateOrigin, PromotionKey
 from omni.policy.view import GameFacts, PolicyView
@@ -146,10 +168,20 @@ from omni.queue.scheduler import InterleavedCardQueue
 from omni.renderers.live_football import NO_STRIP_NOTE
 from omni.tower.interruption import Interruption
 
-__all__ = ["CaptionMiss", "LiveFootballPipeline", "NflCardPolicy"]
+__all__ = ["CaptionMiss", "LiveFootballPipeline", "NflCardPolicy", "PREGAME_LAYOUT"]
 
 # The live football renderer draws all three profiles; the stack and the single make do without the strip.
 _LAYOUT = LayoutSupport(profiles=frozenset(PanelProfile), compromise_notes=(NO_STRIP_NOTE,))
+PREGAME_LAYOUT = LayoutSupport(
+    profiles=frozenset(PanelProfile),
+    compromise_notes=(
+        "stack_64x64: no record week; KICK for KICKOFF, and a narrow space after it with a two-digit hour",
+        "single_64x32: color bars for the tiles, no record week, KICK for KICKOFF, and a one-letter meridiem (1:00P)",
+    ),
+)
+"""The NFL pregame card's boards and compromises."""
+_UPCOMING = frozenset({GameStatus.SCHEDULED, GameStatus.PREGAME})  # a slate's statuses a pregame card stands on
+_TIMING = CardTimingPolicy()
 _FAVORITE_SCORE = 30.0  # the scheduler's favorite weight, as baseball's scorer gives it
 _NORMAL = CardPriority(band=DisplayPriority.NORMAL, score=0.0)
 
@@ -171,6 +203,8 @@ class NflCardPolicy:
     live_max_display: DurationSeconds = DurationSeconds(30)
     final_min_display: DurationSeconds = DurationSeconds(8)
     final_max_display: DurationSeconds = DurationSeconds(20)
+    pregame_lead: timedelta = _TIMING.pregame_lead  # a pregame card may first show this long before kickoff
+    pregame_display: DurationSeconds = DurationSeconds(8)  # its turn: its minimum and maximum, so a whole turn fits
     play_min_display: DurationSeconds = DurationSeconds(8)  # a play's own card: a promoted major's airtime
     play_max_display: DurationSeconds = DurationSeconds(12)
     play_window: timedelta = OFFER_LIFETIME  # and it's staged as long as its offer stands
@@ -296,10 +330,19 @@ class _Final:
     decided: bool = False  # it names the play that decided it
 
 
+@dataclass(frozen=True, slots=True)
+class _Pregame:
+    """An upcoming game's pregame card, as staged: its key and its window."""
+
+    key: str
+    timing: DisplayTiming
+
+
 @dataclass(slots=True)
 class _Pass:
     """What one pass did, gathered as it goes."""
 
+    pregames: list[CardId] = field(default_factory=list)
     ingested: list[CardId] = field(default_factory=list)
     finals: list[CardId] = field(default_factory=list)
     ends: list[tuple[CardId, GameEnd]] = field(default_factory=list)
@@ -310,6 +353,7 @@ class _Pass:
     warnings: list[str] = field(default_factory=list)
     carding: set[LeagueScopedId] = field(default_factory=set)  # games whose live card is kept up this pass
     over: set[LeagueScopedId] = field(default_factory=set)  # games over by their schedule or their feed
+    upcoming: set[LeagueScopedId] = field(default_factory=set)  # games whose pregame card is kept this pass
 
 
 class LiveFootballPipeline:
@@ -323,12 +367,16 @@ class LiveFootballPipeline:
         queue: InterleavedCardQueue,
         favorites: Favorites = Favorites(),
         policy: NflCardPolicy = NflCardPolicy(),
+        records: NflRecords | None = None,
     ) -> None:
         self._feeds = feeds
         self._guard = ReleaseGuard(delay_policy)
         self._queue = queue
         self._favorites = favorites
         self._policy = policy
+        self._records = records  # the pregame card's records; None leaves them unknown
+        self._pregames: dict[LeagueScopedId, _Pregame] = {}  # each upcoming game's pregame card, as staged
+        self._frozen: dict[LeagueScopedId, RegularSeasonRecords] = {}  # its records, once its window has opened
         self._live: dict[LeagueScopedId, _Live] = {}  # games carded live, or holding their live card for a final
         self._finals: dict[LeagueScopedId, _Final] = {}  # games whose feed has said they're over
         self._unconfirmed: dict[LeagueScopedId, MonotonicTime] = {}  # final by the schedule, not yet the feed: since
@@ -356,9 +404,11 @@ class LiveFootballPipeline:
         for game in games:
             if game.status is GameStatus.LIVE or game.status is GameStatus.FINAL:
                 self._card(game, self._feeds.take(game), at, out)
+            elif game.status in _UPCOMING and game.id not in self._live and game.id not in self._finals:
+                self._surface_pregame(game, at, out)
         removed = self._drop(out)
         return PipelineResult(
-            pregames=(),
+            pregames=tuple(out.pregames),
             statuses=(),
             ingested=tuple(out.ingested),
             big_plays=(),
@@ -415,6 +465,56 @@ class LiveFootballPipeline:
             caption = final.caption if final is not None else None
             if caption is not None and caption.staged.play == play and shown < caption.staged.latest_start:
                 caption.started = True
+
+    # --- an upcoming game -----------------------------------------------------------------------------------------
+
+    def _surface_pregame(self, game: TeamGame, at: ClockReading, out: _Pass) -> None:
+        """An upcoming game's pregame card, its window from `NflCardPolicy.pregame_lead` before kickoff to kickoff. A
+        kickoff past, or still to be set, has none; and a card the queue let go isn't staged again for the same
+        kickoff."""
+        kickoff = game.scheduled_start
+        if game.start_tbd or at.utc >= kickoff:
+            return
+        timing = DisplayTiming(
+            available_at=kickoff - self._policy.pregame_lead,
+            min_display=self._policy.pregame_display,
+            max_display=self._policy.pregame_display,
+            expires_at=kickoff,
+        )
+        key = f"{game.id}:pregame"
+        out.upcoming.add(game.id)
+        staged = self._pregames.get(game.id)
+        current = self._queue.card(key)
+        if staged is not None and staged.timing == timing and current is None:
+            return  # its window ran out, or it was too late to start: only a new kickoff stages it again
+        payload = FootballPregamePayload(
+            kickoff=ScheduledKickoff(kickoff, game.id.source), records=self._pregame_records(game, timing, at)
+        )
+        card = ScoreboardCard(
+            id=CardId(key),
+            kind=CardKind.PREGAME,
+            contest=game,
+            timing=timing,
+            priority=self._priority(game),
+            layout_support=PREGAME_LAYOUT,
+            dedupe_key=DedupeKey(key),
+            payload=payload,
+        )
+        self._pregames[game.id] = _Pregame(key, timing)
+        if current != card:
+            self._queue.ingest(card, at)
+            out.pregames.append(card.id)
+
+    def _pregame_records(self, game: TeamGame, timing: DisplayTiming, at: ClockReading) -> RegularSeasonRecords | None:
+        """The records for a game's pregame card: counted afresh until its window opens, then the first in hand
+        once it has, kept until the card is gone."""
+        frozen = self._frozen.get(game.id)
+        if frozen is not None or self._records is None:
+            return frozen
+        records = self._records.records(game, at.utc)
+        if records is not None and at.utc >= timing.available_at:
+            self._frozen[game.id] = records
+        return records
 
     # --- one game -----------------------------------------------------------------------------------------------
 
@@ -848,10 +948,14 @@ class LiveFootballPipeline:
     def _drop(self, out: _Pass) -> tuple[LeagueScopedId, ...]:
         """Drop what the games this pass left behind; return the games whose live card came down.
 
-        A game no longer carded live (its final revealed, or it left the live and final phases) loses its live card
-        and what was kept for it; one that left with no final revealed loses its plays' own cards too. A game no
-        longer over by its schedule or its feed (it left the slate) loses its final too.
+        A game no longer upcoming loses its pregame card and its records. A game no longer carded live (its final
+        revealed, or it left the live and final phases) loses its live card and what was kept for it; one that left
+        with no final revealed loses its plays' own cards too. A game no longer over by its schedule or its feed (it
+        left the slate) loses its final too.
         """
+        for game_id in set(self._pregames) - out.upcoming:
+            self._queue.remove(self._pregames.pop(game_id).key)
+            self._frozen.pop(game_id, None)
         removed: list[LeagueScopedId] = []
         for game_id in set(self._live) - out.carding:
             live = self._live.pop(game_id)

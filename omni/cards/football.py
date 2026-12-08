@@ -1,5 +1,9 @@
 """Football card payloads; the teams come from the card's contest.
 
+A pregame card (`FootballPregamePayload`) names when the game is scheduled to kick off, and by whose schedule, with
+the clubs' regular-season records when they can be verified. The records are for the card alone: the board's policy
+never reads them.
+
 A caption names the play-feed entry it is (`StagedCaption`), with the bounds it airs within on the monotonic clock, so
 whatever draws a card can tell one entry from another, and when one may first go up. A final can name the entry that
 decided it (`LiveFootballCardPayload.decided_by`).
@@ -12,10 +16,20 @@ from datetime import datetime
 
 from omni.cards.base import ScoreboardCard
 from omni.core.clock import MonotonicTime
+from omni.core.ids import SourceRef
 from omni.domain.baseball import WinProbability
 from omni.domain.football import FootballGameState, PlaySummary
+from omni.domain.football_records import RegularSeasonRecords
 
-__all__ = ["LiveFootballCard", "LiveFootballCardPayload", "PlayRef", "StagedCaption"]
+__all__ = [
+    "FootballPregameCard",
+    "FootballPregamePayload",
+    "LiveFootballCard",
+    "LiveFootballCardPayload",
+    "PlayRef",
+    "ScheduledKickoff",
+    "StagedCaption",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,3 +65,27 @@ class LiveFootballCardPayload:
 
 
 LiveFootballCard = ScoreboardCard[LiveFootballCardPayload]
+
+
+@dataclass(frozen=True, slots=True)
+class ScheduledKickoff:
+    """When a game is scheduled to kick off, and whose schedule says so."""
+
+    at: datetime
+    source: SourceRef
+
+    def __post_init__(self) -> None:
+        if self.at.tzinfo is None:
+            raise ValueError("a kickoff must be timezone-aware")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FootballPregamePayload:
+    """A game not yet under way: its scheduled kickoff, and the clubs' regular-season records when they're verified
+    (None until then, or when they can't be). The records are frozen once the card may first show."""
+
+    kickoff: ScheduledKickoff
+    records: RegularSeasonRecords | None = None
+
+
+FootballPregameCard = ScoreboardCard[FootballPregamePayload]

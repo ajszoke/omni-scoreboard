@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timedelta, timezone
+import gzip
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from omni.app.__main__ import _leagues_on, _parse_args
 from omni.app.display import RecordingDisplaySink
+from omni.app.nfl_records import PlannedNflRecords
 from omni.app.pipeline import MeterReading
 from omni.app.planned_mlb import PlannedMlb, mlb_accounts
 from omni.app.poll_plan import PollSource
@@ -18,6 +21,7 @@ from omni.app.quota import BalldontliePlan, NflMetaPlan, ProviderAccount, QuotaL
 from omni.app.runner import _no_baseball, board_plan, build_loop, build_planned_loop, paint_frame, planned_nfl_source
 from omni.app.versions import PolicyName
 from omni.cards.base import ScoreboardCard
+from omni.cards.football import FootballPregamePayload
 from omni.core.clock import ClockReading, FakeClock, MonotonicTime
 from omni.core.enum import GameStatus, League, PanelProfile
 from omni.core.ids import LeagueScopedId, SourceRef
@@ -30,6 +34,7 @@ from omni.preferences.favorites import Favorites
 from omni.preferences.migrations import AppliedMigration, ConfigMigration
 from omni.providers.base import ProviderError, ProviderUpdate
 from omni.providers.nflmeta import NFLMETA_SOURCE
+from omni.providers.nflverse_schedules import GAMES_URL, TIMESTAMP_URL, ScheduleCache
 from omni.providers.mlb_teams import MlbTeamRegistry
 from omni.queue.scheduler import Pick
 from omni.renderers.canvas import Canvas, RecordingCanvas
@@ -41,6 +46,8 @@ from omni.renderers.text_lane import TextLane
 from omni.tower.lane import ChangeKind
 from tests.test_planned_mlb import _FakeMlb
 from tests.test_planned_nfl import SUNDAY, _et, _NflMeta, _row
+
+_EXCERPT = Path(__file__).parent / "fixtures" / "providers" / "nflverse" / "schedules-2026-excerpt.csv"
 
 _REG = MlbTeamRegistry.from_color_file()
 SOURCE = SourceRef("mlb_statsapi", "https://statsapi.mlb.com")
@@ -547,3 +554,41 @@ def test_the_board_s_receiver_is_driven_by_a_sink_command_and_the_emulator_stays
     with pytest.raises(SystemExit):
         _parse_args(["--profile", "quad_128x64", "--emulated", "--sink-command", command])
     assert "not allowed with argument" in capsys.readouterr().err
+
+
+def test_with_a_release_the_nfl_pregame_s_records_are_read_through_the_plan_on_nflverse_s_own_account(
+    tmp_path: Path,
+) -> None:
+    """An upcoming game's card counts its records from nflverse's schedule: read once through the board's plan, each
+    request on nflverse's account (never NFLMeta's), and kept for a restart."""
+    week13 = date(2026, 12, 6)
+    clock = FakeClock(_et(week13, 15, 0))
+    ledger = QuotaLedger(account_limits(NflMetaPlan.BUILDER))
+    plan = board_plan(ledger=ledger, mlb=None, nfl=True)
+    nflmeta = _NflMeta(clock)
+    nflmeta.rows[102] = _row(102, "CAR", "MIN", _et(week13, 16, 25), week=13)
+    asked: list[str] = []
+    excerpt = gzip.compress(_EXCERPT.read_bytes(), mtime=0)
+
+    def release(url: str) -> bytes:
+        asked.append(url)
+        return excerpt if url == GAMES_URL else b'{"last_updated":"2026-12-01 00:15:49 EST"}'
+
+    cache = ScheduleCache(tmp_path / "nflverse-schedules.json", log=pytest.fail)
+    nfl = planned_nfl_source(plan, clock, nflmeta, ledger=ledger, release=release, schedule_cache=cache)
+    assert isinstance(nfl.records, PlannedNflRecords)
+    loop = build_planned_loop(None, RecordingDisplaySink(PanelProfile.QUAD_128X64), nfl=nfl)
+    poller = Poller(plan, clock)
+    for _ in range(4):
+        loop.refresh(clock.read())
+        poller.run_due()
+        clock.advance(timedelta(seconds=5))
+    card = loop._queue.card(f"{LeagueScopedId(League.NFL, NFLMETA_SOURCE, '102')}:pregame")
+    assert card is not None and isinstance(card.payload, FootballPregamePayload)
+    records = card.payload.records
+    assert records is not None and (str(records.away), str(records.home), records.through_week) == ("6-5", "8-3", 12)
+    assert asked == [TIMESTAMP_URL, GAMES_URL]  # read once
+    assert ledger.usage(ProviderAccount.NFLVERSE, clock.read()).requests == 2
+    assert ledger.usage(ProviderAccount.NFLMETA, clock.read()).requests == len(nflmeta.requests)
+    assert cache.load() is not None
+    assert planned_nfl_source(plan, clock, nflmeta, ledger=ledger).records is None  # without a release, no records
