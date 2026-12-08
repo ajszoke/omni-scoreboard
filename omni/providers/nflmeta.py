@@ -89,6 +89,7 @@ from omni.events.football import (
     FootballPlayType,
 )
 from omni.events.football_ledger import PlayLedger
+from omni.models.states import HalfReceiver, ReceiverBasis
 from omni.providers.base import ProviderError
 from omni.providers.nfl_teams import NflTeamRegistry, canonical_abbreviation
 
@@ -258,6 +259,10 @@ class NflLiveSnapshot:
     result before the play itself arrives, and ``caught_up`` says whether it has. ``settled`` means the
     final is in and the feed has had its time for late plays and fixes: there's nothing left to ask.
     Until then, ``drain_left`` says how long the final's drain has to its last read.
+
+    ``receiver`` is who receives the second half's kickoff, inferred from the opening kickoff once the play feed
+    has been read through (a model's first-half input), and None until then or without one; its basis says it's
+    inferred, since a toss winner who chooses to kick makes it wrong.
     """
 
     game: TeamGame
@@ -271,6 +276,7 @@ class NflLiveSnapshot:
     settled: bool = False
     notes: tuple[FeedNote, ...] = ()
     drain_left: timedelta | None = None  # while the final drains: how long after this look its last read is due
+    receiver: HalfReceiver | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -453,9 +459,11 @@ class NflMetaLiveProvider:
         if state is not None:
             scored = _unexplained_points(game, tracked, ledger, state, at.monotonic, last=last_read)
         events = scored + plays + _injury_events(tracked, row, at.utc)
+        receiver = None
         if state is not None:
             postseason = game.stage is SeasonStage.POSTSEASON
             state = _with_plays(state, ledger, postseason=postseason, known=tracked.caught_up_plays)
+            receiver = _half_receiver(ledger, known=tracked.caught_up_plays)
         caught_up = _caught_up(row, phase, tracked, ledger)
         if last_read and not caught_up:  # parked short of the game's end: say why
             short = "the last read after the final didn't finish" if tracked.draining else "no end of game in the feed"
@@ -475,6 +483,7 @@ class NflMetaLiveProvider:
             settled=tracked.settled,
             notes=tuple(notes),
             drain_left=drain_left,
+            receiver=receiver,
         )
         return tracked.latest
 
@@ -846,6 +855,14 @@ def _with_plays(
         }
         state = _marked(state, coverage, set_piece=SetPiece.KICKOFF, possession=kicker, yards_to_goal=to_goal)
     return state
+
+
+def _half_receiver(ledger: PlayLedger, *, known: bool) -> HalfReceiver | None:
+    """Who receives the second half's kickoff, as the opening kickoff says, once the play feed has been read through
+    (``known``): a ledger with only part of the game might not hold the opening kickoff, and its first kickoff in
+    the first quarter could be a later one. None until then, or with no opening kickoff in the plays."""
+    side = ledger.second_half_receiver() if known else None
+    return HalfReceiver(side=side, basis=ReceiverBasis.OPENING_KICKOFF) if side is not None else None
 
 
 def _without_plays(state: FootballGameState) -> FootballGameState:

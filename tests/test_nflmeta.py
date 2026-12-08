@@ -21,6 +21,7 @@ from omni.domain.football import (
     TeamTimeouts,
 )
 from omni.events.football import FootballEventKind
+from omni.models.states import HalfReceiver, ReceiverBasis
 from omni.providers.base import ProviderError
 from omni.providers.nfl_teams import NflTeamRegistry
 from omni.providers.nflmeta import (
@@ -1194,6 +1195,31 @@ def test_halftime_infers_who_receives_and_has_no_timeouts_or_snap_to_show() -> N
         FieldCoverage.UNAVAILABLE,
         FieldCoverage.NOT_APPLICABLE,
     )
+
+
+def test_the_second_half_s_receiver_rides_with_a_live_answer_once_the_plays_are_read_through() -> None:
+    opening = "K.Kicker kicks 60 yards from PIT 35 to CIN 5. R.Returner to CIN 24 for 19 yards."
+    kickoff = _change("p1", 1, opening, play_type="kickoff", quarter=1, posteam_abbr="CIN")
+    feed = FakeFeed()
+    feed.scores = [_scores(_synced("p2")), _scores(_synced("p2"))]
+    feed.plays = [
+        _page(kickoff, more=True, cursor="c1"),
+        RuntimeError("connection reset"),  # the first read stops short of the feed's end
+        _page(_change("p2", 2, "B.Back right guard for 2 yards.", yards_gained=2)),
+    ]
+    provider = _provider(feed)
+    assert provider.poll(GAME, _at(T0)).receiver is None  # part of the game: the kickoff seen could be a later one
+    read_through = provider.poll(GAME, _at(T0 + S10))
+    assert read_through.receiver == HalfReceiver(side=HomeAway.AWAY, basis=ReceiverBasis.OPENING_KICKOFF)
+
+
+def test_without_an_opening_kickoff_or_before_kickoff_nothing_says_who_receives() -> None:
+    feed = FakeFeed()
+    feed.scores = [_scores(_row())]
+    assert _provider(feed).poll(GAME, _at(T0)).receiver is None
+    pregame = FakeFeed()
+    pregame.scores = [_scores(_row(phase="pre", period=0))]
+    assert _provider(pregame).poll(GAME, _at(T0)).receiver is None
 
 
 def test_regulations_end_has_no_snap_or_counts_until_overtime_starts() -> None:
