@@ -4,9 +4,10 @@ The release (https://github.com/nflverse/nflverse-data/releases/tag/schedules) p
 ``games.csv.gz``, beside ``timestamp.json`` with the time of its last update; nflverse rebuilds it whenever Lee
 Sharpe's nfldata changes. It's CC BY 4.0, and `ATTRIBUTION` is its credit line wherever the records show.
 
-A read (`read_release`) takes both files and keeps from the schedule only what the records need: each game's season,
-type, week, canonical game id, clubs and scheduled kickoff, and a completed regular-season game's score. Betting
-lines, venues, officials, quarterbacks, coaches and every other column stay behind, and so do seasons before the
+A read (`read_release`) takes both files and keeps from the schedule only what the board needs: each game's season,
+type, week, canonical game id, clubs and scheduled kickoff, whether it's played at the home team's site or a neutral
+one (its ``location``, for the NFL win-probability model's support), and a completed regular-season game's score.
+Betting lines, stadiums, officials, quarterbacks, coaches and every other column stay behind, and so do seasons before the
 latest two (the latest, and the one before for its January and February postseason). The snapshot is pinned by what
 it is: the SHA-256 of the file as fetched (`ScheduleSnapshot.revision`), the release's own timestamp, and when we
 fetched it. `ScheduleCache` keeps the compact snapshot as JSON, so a restart starts from the last read.
@@ -48,6 +49,7 @@ __all__ = [
     "SCHEDULE_TIMEZONE",
     "TIMESTAMP_URL",
     "NflGameType",
+    "NflLocation",
     "NflverseHttp",
     "ReleaseGet",
     "ScheduleCache",
@@ -66,7 +68,7 @@ GAMES_URL = _RELEASE + "games.csv.gz"  # the release's schedule, gzipped
 TIMESTAMP_URL = _RELEASE + "timestamp.json"  # when the release last changed
 SCHEDULE_TIMEZONE = ZoneInfo("America/New_York")  # a game's gameday and gametime are Eastern
 _SEASONS_KEPT = 2  # the latest season, and the one before for its postseason in January and February
-_CACHE_VERSION = 1
+_CACHE_VERSION = 2  # 2 keeps each game's location
 _COLUMNS = (
     "game_id",
     "season",
@@ -100,6 +102,13 @@ class NflGameType(StrEnumMixin, str, Enum):
         return self is not NflGameType.REGULAR
 
 
+class NflLocation(StrEnumMixin, str, Enum):
+    """Where nflverse says a game is played: at the home team's site, or a neutral one."""
+
+    HOME = "Home"
+    NEUTRAL = "Neutral"
+
+
 @dataclass(frozen=True, slots=True)
 class ScheduleScore:
     """A completed game's final score."""
@@ -115,7 +124,8 @@ class ScheduleScore:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ScheduleGame:
     """One game as the schedule files it: its canonical id (``2026_13_KC_LA``), season, type and week, its clubs by
-    the board's abbreviations, its scheduled kickoff (UTC), and a completed regular-season game's score."""
+    the board's abbreviations, its scheduled kickoff (UTC), where it's played (None when the file doesn't say), and a
+    completed regular-season game's score."""
 
     game_id: str
     season: int
@@ -125,6 +135,7 @@ class ScheduleGame:
     away: str
     home: str
     score: ScheduleScore | None = None
+    location: NflLocation | None = None
 
     def __post_init__(self) -> None:
         if self.kickoff.tzinfo is None:
@@ -211,7 +222,16 @@ def _game(row: Mapping[str, str]) -> ScheduleGame:
         away=franchise(row["away_team"]),
         home=franchise(row["home_team"]),
         score=_score(row) if game_type is NflGameType.REGULAR else None,
+        location=_location(row),
     )
+
+
+def _location(row: Mapping[str, str]) -> NflLocation | None:
+    """Where a game is played; None when the file has no location, or one it doesn't name."""
+    try:
+        return NflLocation((row.get("location") or "").strip())
+    except ValueError:
+        return None
 
 
 def _score(row: Mapping[str, str]) -> ScheduleScore | None:
@@ -315,6 +335,7 @@ def _document(snapshot: ScheduleSnapshot) -> dict[str, Any]:
                 game.away,
                 game.home,
                 *((game.score.away, game.score.home) if game.score is not None else (None, None)),
+                game.location.value if game.location is not None else None,
             ]
             for game in snapshot.games
         ],
@@ -326,7 +347,7 @@ def _from_document(document: Any) -> ScheduleSnapshot:
         raise _Unreadable("not a schedule cache this version reads")
     published = document["published"]
     games = []
-    for game_id, season, game_type, week, kickoff, away, home, away_score, home_score in document["games"]:
+    for game_id, season, game_type, week, kickoff, away, home, away_score, home_score, location in document["games"]:
         score = ScheduleScore(away_score, home_score) if away_score is not None else None
         games.append(
             ScheduleGame(
@@ -338,6 +359,7 @@ def _from_document(document: Any) -> ScheduleSnapshot:
                 away=away,
                 home=home,
                 score=score,
+                location=NflLocation(location) if location is not None else None,
             )
         )
     return ScheduleSnapshot(

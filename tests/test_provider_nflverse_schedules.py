@@ -20,6 +20,7 @@ from omni.providers.nflverse_schedules import (
     GAMES_URL,
     TIMESTAMP_URL,
     NflGameType,
+    NflLocation,
     ScheduleCache,
     ScheduleGame,
     ScheduleScore,
@@ -65,7 +66,7 @@ def test_a_read_keeps_the_latest_two_seasons_and_pins_the_file_by_its_hash_and_t
     assert len(snapshot.games) == 46
 
 
-def test_a_game_keeps_only_its_identity_clubs_kickoff_and_a_completed_regular_season_score() -> None:
+def test_a_game_keeps_only_its_identity_clubs_kickoff_location_and_a_completed_regular_season_score() -> None:
     snapshot = _snapshot()
     assert _game(snapshot, "2026_12_CAR_TB") == ScheduleGame(
         game_id="2026_12_CAR_TB",
@@ -76,6 +77,7 @@ def test_a_game_keeps_only_its_identity_clubs_kickoff_and_a_completed_regular_se
         away="CAR",
         home="TB",
         score=ScheduleScore(38, 20),
+        location=NflLocation.HOME,
     )
     assert _game(snapshot, "2026_13_CAR_MIN").score is None  # not played yet
     playoff = _game(snapshot, "2025_19_LA_CAR")
@@ -96,6 +98,34 @@ def test_a_kickoff_is_the_eastern_gameday_and_gametime_on_either_side_of_dayligh
     game_id: str, kickoff: datetime
 ) -> None:
     assert _game(_snapshot(), game_id).kickoff == kickoff
+
+
+@pytest.mark.parametrize(
+    "game_id, location",
+    [
+        ("2026_12_CAR_TB", NflLocation.HOME),
+        ("2026_01_SF_LA", NflLocation.NEUTRAL),  # Melbourne
+        ("2026_11_MIN_SF", NflLocation.NEUTRAL),  # Mexico City
+    ],
+)
+def test_a_game_s_location_is_the_home_team_s_site_or_a_neutral_one(game_id: str, location: NflLocation) -> None:
+    assert _game(_snapshot(), game_id).location is location
+
+
+def test_a_location_the_file_leaves_out_or_doesn_t_name_is_unknown() -> None:
+    text = "\n".join(
+        [
+            _HEADER + ",location",
+            "2026_13_KC_LA,2026,REG,13,2026-12-03,20:15,KC,,LA,,Home",
+            "2026_13_SF_NYG,2026,REG,13,2026-12-06,13:00,SF,,NYG,,",
+            "2026_13_CAR_MIN,2026,REG,13,2026-12-06,13:00,CAR,,MIN,,Away",
+        ]
+    )
+    snapshot = parse_release(_gz(text), None, fetched=FETCHED)
+    assert [game.location for game in snapshot.games] == [NflLocation.HOME, None, None]
+    row = "2026_13_KC_LA,2026,REG,13,2026-12-03,20:15,KC,,LA,"
+    without = parse_release(_gz(f"{_HEADER}\n{row}"), None, fetched=FETCHED)
+    assert without.games[0].location is None  # a schedule without the column: nothing says
 
 
 def test_rows_it_cant_read_are_skipped_and_counted() -> None:
@@ -222,7 +252,14 @@ def test_the_cache_keeps_the_snapshot_whole_with_its_credit_line(tmp_path: Path)
 
 @pytest.mark.parametrize(
     "content",
-    ["not json", '{"version": 2}', "[]", '{"version": 1}', '{"version": 1, "published": null, "games": [[1]]}'],
+    [
+        "not json",
+        '{"version": 3}',
+        "[]",
+        '{"version": 2}',
+        '{"version": 2, "published": null, "games": [[1]]}',
+        '{"version": 1, "published": null, "games": []}',  # before locations were kept: read anew to have them
+    ],
 )
 def test_a_cache_it_cant_read_is_said_once_and_read_anew(tmp_path: Path, content: str) -> None:
     lines: list[str] = []

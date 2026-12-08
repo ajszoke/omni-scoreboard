@@ -31,10 +31,12 @@ from omni.core.enum import GameStatus, League, SeasonStage
 from omni.core.ids import LeagueScopedId
 from omni.domain.contest import TeamGame
 from omni.domain.football_records import FootballRecord, RegularSeasonRecords
+from omni.models.states import Venue, VenueFact
 from omni.providers.base import ProviderError
 from omni.providers.nfl_teams import NflTeamRegistry
 from omni.providers.nflmeta import NFLMETA_SOURCE
 from omni.providers.nflverse_schedules import (
+    NFLVERSE_SOURCE,
     NflGameType,
     ScheduleCache,
     ScheduleGame,
@@ -343,6 +345,54 @@ def test_a_restart_starts_from_the_cache_and_reads_nothing_until_it_s_a_day_old(
     assert uncached.snapshot is None
     uncached.records(nfl_game("CAR", "MIN", CAR_MIN), clock.now())
     assert Poller(plan, clock).run_due() == 1 and uncached.snapshot is not None
+
+
+# --- venues ---------------------------------------------------------------------------------------------------------
+
+
+def test_a_matched_game_s_venue_names_the_schedule_s_game_and_snapshot() -> None:
+    book = _book()
+    venue = book.venue(nfl_game("CAR", "TB", datetime(2026, 12, 1, 1, 15, tzinfo=timezone.utc)))
+    assert venue == VenueFact(
+        venue=Venue.HOME_SITE, source=NFLVERSE_SOURCE, revision=book.snapshot.revision, scheduled="2026_12_CAR_TB"
+    )
+    melbourne = book.venue(nfl_game("SF", "LAR", datetime(2026, 9, 11, 0, 35, tzinfo=timezone.utc)))
+    assert melbourne is not None and melbourne.venue is Venue.NEUTRAL_SITE and melbourne.scheduled == "2026_01_SF_LA"
+
+
+def test_a_game_with_no_single_match_or_no_location_has_no_venue() -> None:
+    assert _book().venue(nfl_game("CAR", "TB", SUNDAY + timedelta(days=30))) is None  # past the kickoff's tolerance
+    kickoff = datetime(2026, 12, 6, 18, 0, tzinfo=timezone.utc)
+    unsaid = ScheduleGame(
+        game_id="2026_13_SF_NYG",
+        season=2026,
+        game_type=NflGameType.REGULAR,
+        week=13,
+        kickoff=kickoff,
+        away="SF",
+        home="NYG",
+    )
+    book = ScheduleBook(ScheduleSnapshot(games=(unsaid,), revision="r", published=None, fetched=FETCHED))
+    assert book.venue(nfl_game("SF", "NYG", kickoff)) is None
+
+
+def test_a_venue_is_read_from_the_snapshot_in_hand_and_never_asks_for_a_read(tmp_path: Path) -> None:
+    clock, plan, release, cache = _board(tmp_path)
+    records = PlannedNflRecords(plan, clock, release, cache=cache)
+    game = nfl_game("CAR", "MIN", CAR_MIN)
+    assert records.venue(game) is None and len(plan) == 0  # no snapshot, and none asked for
+    records.records(game, clock.now())
+    Poller(plan, clock).run_due()
+    venue = records.venue(game)
+    assert venue is not None and venue.venue is Venue.HOME_SITE and venue.scheduled == "2026_13_CAR_MIN"
+    clock.advance(REFRESH_EVERY * 2)
+    assert records.venue(game) == venue and len(plan) == 0  # a day-old snapshot still answers, and asks nothing
+
+
+def test_a_venue_names_its_game_and_snapshot() -> None:
+    for scheduled, revision in (("", "r"), ("g", "")):
+        with pytest.raises(ValueError, match="names the schedule's game"):
+            VenueFact(venue=Venue.HOME_SITE, source=NFLVERSE_SOURCE, revision=revision, scheduled=scheduled)
 
 
 def test_a_plan_without_the_release_s_policy_can_t_carry_the_records() -> None:

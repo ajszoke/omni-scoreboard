@@ -2,7 +2,8 @@
 
 A model reads only what the board has released: one generation's game state, with the schedule's facts about the
 contest. Anything the model needs that the state doesn't say comes with its provenance, as the second half's
-receiver does. A branch ("what if a touchdown were scored on this snap") is a separate type that names its anchor
+receiver does, and the game's venue: whether it's played at the home team's site or a neutral one, as the schedule
+release says (NFLMeta never says). A branch ("what if a touchdown were scored on this snap") is a separate type that names its anchor
 and scenario, so it can never pass for a real snapshot.
 """
 
@@ -13,7 +14,7 @@ from enum import Enum
 from typing import TypeAlias
 
 from omni.core.enum import HomeAway, League, StrEnumMixin
-from omni.core.ids import LeagueScopedId
+from omni.core.ids import LeagueScopedId, SourceRef
 from omni.domain.contest import TeamGame
 from omni.domain.football import FootballGameState
 
@@ -24,6 +25,8 @@ __all__ = [
     "ReceiverBasis",
     "ReleasedFootball",
     "Scenario",
+    "Venue",
+    "VenueFact",
 ]
 
 
@@ -44,15 +47,39 @@ class HalfReceiver:
     basis: ReceiverBasis
 
 
+class Venue(StrEnumMixin, str, Enum):
+    """Where a game is played, as a model's support reads it."""
+
+    HOME_SITE = "home_site"  # the designated home team's
+    NEUTRAL_SITE = "neutral_site"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VenueFact:
+    """Where a game is played, and what says so: a schedule release's own game (``scheduled``, its id there), read
+    from one snapshot of it (``revision``, the snapshot's pin: the SHA-256 of the file as fetched)."""
+
+    venue: Venue
+    source: SourceRef
+    revision: str
+    scheduled: str
+
+    def __post_init__(self) -> None:
+        if not self.scheduled or not self.revision:
+            raise ValueError("a venue names the schedule's game and the snapshot it was read from")
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ReleasedFootball:
     """One released NFL game state, as a model reads it: the contest, the release generation it was published
-    under, the state, and who receives the second half's kickoff (None when nothing says)."""
+    under, the state, who receives the second half's kickoff (None when nothing says), and where the game is played
+    (None when nothing says)."""
 
     game: TeamGame
     generation: int
     state: FootballGameState
     receiver: HalfReceiver | None = None
+    venue: VenueFact | None = None
 
     def __post_init__(self) -> None:
         if self.game.league is not League.NFL:
@@ -93,6 +120,10 @@ class HypotheticalFootball:
     @property
     def receiver(self) -> HalfReceiver | None:
         return self.anchor.receiver
+
+    @property
+    def venue(self) -> VenueFact | None:
+        return self.anchor.venue
 
     @property
     def contest(self) -> LeagueScopedId:

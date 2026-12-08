@@ -41,7 +41,16 @@ from omni.models.results import (
     WinMeasure,
     WinSemantics,
 )
-from omni.models.states import HalfReceiver, HypotheticalFootball, ReceiverBasis, ReleasedFootball, Scenario
+from omni.core.ids import SourceRef
+from omni.models.states import (
+    HalfReceiver,
+    HypotheticalFootball,
+    ReceiverBasis,
+    ReleasedFootball,
+    Scenario,
+    Venue,
+    VenueFact,
+)
 from tests.football_fixtures import nfl_game
 
 GAME = dataclasses.replace(nfl_game(), stage=SeasonStage.REGULAR, neutral_site=False)  # PIT at CIN, 2026
@@ -79,6 +88,7 @@ def _released(
     *,
     receiver: HalfReceiver | None = HOME_RECEIVES,
     generation: int = 7,
+    venue: VenueFact | None = None,
     **game: Any,
 ) -> ReleasedFootball:
     return ReleasedFootball(
@@ -86,7 +96,12 @@ def _released(
         generation=generation,
         state=state if state is not None else _state(),
         receiver=receiver,
+        venue=venue,
     )
+
+
+def _venue(venue: Venue) -> VenueFact:
+    return VenueFact(venue=venue, source=SourceRef("nflverse"), revision="1a71", scheduled="2026_11_PIT_CIN")
 
 
 def _covered(**coverage: FieldCoverage) -> CoverageMap[FootballField]:
@@ -178,6 +193,34 @@ def test_the_reference_branch_passes_on_a_state_the_model_can_t_score() -> None:
     assert reference.evaluate(first_half, MODEL) == Unavailable(UnavailableReason.RECEIVER_UNKNOWN)
     at_the_end = _released(_state(clock_seconds=6))  # the branch would land on 0:00, a period's boundary
     assert reference.evaluate(at_the_end, MODEL) == Unavailable(UnavailableReason.CLOCK_BOUNDARY)
+
+
+# --- the venue ------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "venue, neutral_site, reason",
+    [
+        (Venue.HOME_SITE, None, None),  # NFLMeta never says: the schedule release's fact does
+        (Venue.NEUTRAL_SITE, None, UnavailableReason.NEUTRAL_VENUE),
+        (Venue.HOME_SITE, True, UnavailableReason.NEUTRAL_VENUE),  # either saying neutral keeps it out
+        (Venue.NEUTRAL_SITE, False, UnavailableReason.NEUTRAL_VENUE),
+        (None, None, UnavailableReason.VENUE_UNKNOWN),
+        (None, False, None),
+    ],
+)
+def test_the_site_is_the_released_venue_fact_s_or_the_game_s_own_neutral_if_either_says_so(
+    venue: Venue | None, neutral_site: bool | None, reason: UnavailableReason | None
+) -> None:
+    fact = _venue(venue) if venue is not None else None
+    result = MODEL.win(_released(venue=fact, neutral_site=neutral_site))
+    assert (result == Unavailable(reason)) if reason is not None else isinstance(result, Estimate)
+
+
+def test_a_branch_reads_its_anchor_s_venue() -> None:
+    anchor = _released(venue=_venue(Venue.HOME_SITE), neutral_site=None)
+    branch = HypotheticalFootball(anchor=anchor, scenario=Scenario.TOUCHDOWN_REFERENCE, state=_state(clock_seconds=290))
+    assert branch.venue == anchor.venue and isinstance(MODEL.win(branch), Estimate)
 
 
 # --- the adapter ------------------------------------------------------------------------------------------------------

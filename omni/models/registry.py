@@ -35,6 +35,7 @@ from omni.domain.rules import RULES, RulesVersion
 from omni.models.flat_forest import FLAT_FORMAT, FlatForest, ForestShape, Link, MalformedForest, NonFinite, unpack
 from omni.models.permissions import Capability, ModelId, ModelLifecycle, Sha256
 from omni.models.results import Coverage, UnavailableReason
+from omni.models.states import Venue
 from omni.providers.rights import MANIFEST as RIGHTS
 from omni.providers.rights import DataSource
 
@@ -97,13 +98,6 @@ class Phase(StrEnumMixin, str, Enum):
     """A part of a game a model's support covers."""
 
     REGULATION_SCRIMMAGE = "regulation_scrimmage"  # a released next scrimmage snap, in regulation
-
-
-class Venue(StrEnumMixin, str, Enum):
-    """Where a game is played, as a model's support reads it."""
-
-    HOME_SITE = "home_site"  # the designated home team's
-    NEUTRAL_SITE = "neutral_site"
 
 
 class Fallback(StrEnumMixin, str, Enum):
