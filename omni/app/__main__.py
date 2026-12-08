@@ -22,9 +22,11 @@ the day's games alone, so NBA's cards have no captions, stat panels or foul coun
 the default, or ``pips`` (four quarter pips).
 
 The board policy's settings (`omni.policy.settings.PolicySettings`): ``--board-policy`` picks the policy
-(``1``, `omni-board-policy/1`, unless you say ``3``: policy 3 is opt-in until its live path has passed a staffed
-dogfood). ``2`` is retired but still accepted, so a launch line written for it runs: it's read as ``3``, and the app
-says so as it starts and records the migration in the versions line, so no run passes for one under policy 2.
+(``1``, `omni-board-policy/1`, unless you say ``3`` or ``4``: the ranked policies are opt-in until their live path has
+passed a staffed dogfood). ``4`` is ``3`` with each NFL game kicking off at 6:00 PM Eastern or later ranked as a
+favorite (`BOARD_POLICY.md` §3.2); ``3`` stays for rollback. ``2`` is retired but still accepted, so a launch line
+written for it runs: it's read as ``3``, and the app says so as it starts and records the migration in the versions
+line, so no run passes for one under policy 2.
 ``--mute LEAGUE`` or ``--mute LEAGUE:TEAM`` keeps a league or a team off the board (repeatable; a team is checked as a
 favorite is); ``--league-weight LEAGUE=W`` weighs a league's share, from 0.5 to 2 (repeatable); ``--no-promotions``
 keeps big moments elsewhere from cutting in; and ``--slot`` is the turn, from 8 to 30 seconds. A setting out of bounds
@@ -134,7 +136,7 @@ __all__ = ["main"]
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _BOARD_LEAGUES = (League.MLB, League.NFL, League.NBA)  # the leagues the shared board can run
-_POLICIES = {"1": PolicyName.BOARD_V1, "3": PolicyName.BOARD_V3}
+_POLICIES = {"1": PolicyName.BOARD_V1, "3": PolicyName.BOARD_V3, "4": PolicyName.BOARD_V4}
 # Each retired policy's flag, the flag it's read as, and the migration that says so: launch lines written for it run.
 _RETIRED_POLICIES = {"2": ("3", ConfigMigration.BOARD_POLICY_2_IS_3)}
 # Each league that reads a keyed source, and the key's name in the environment or .env.
@@ -192,8 +194,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--board-policy",
         choices=sorted({*_POLICIES, *_RETIRED_POLICIES}),
         default="1",
-        help="the board policy that shares the airtime: 1, or 3 (leverage, ranked favorites, promotions; opt-in)"
-        " (default 1); 2 is retired and read as 3",
+        help="the board policy that shares the airtime: 1, 3 (leverage, ranked favorites, promotions; opt-in) or 4"
+        " (3, with NFL primetime games ranked as favorites) (default 1); 2 is retired and read as 3",
     )
     parser.add_argument(
         "--mute",

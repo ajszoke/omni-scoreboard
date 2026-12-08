@@ -79,7 +79,8 @@ def _base(note: BaseTurnNote) -> str:
     actual = f"{note.actual:.2%}" if note.actual is not None else "-"
     line = (
         f"base    {note.card.raw}  ({reason})"
-        f" | G {weight.g:.3f} {weight.status.value} F {weight.f:.2f} T {weight.t:.3f} Q {weight.q:.3f}"
+        f" | G {weight.g:.3f} {weight.status.value} F {weight.f:.2f}{' primetime' if weight.primetime else ''}"
+        f" T {weight.t:.3f} Q {weight.q:.3f}"
         f" | target {note.target:.2%} (league {note.league_target:.2%}, {note.within_league:.2%} within)"
         f" | actual {actual} | debt {note.debt:+.2f}s (league {note.league_debt:+.2f}s)"
     )

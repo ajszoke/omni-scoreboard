@@ -424,7 +424,7 @@ def test_the_board_policy_s_settings_come_from_their_flags() -> None:
         (["--league-weight", "nfl"], "--league-weight nfl: give a weight, e.g. nfl=1.5"),
         (["--league-weight", "nfl=lots"], "--league-weight nfl=lots: give a weight, e.g. nfl=1.5"),
         (["--slot", "5"], "a turn of 5s is outside 8-30s"),
-        (["--board-policy", "4"], "--board-policy: invalid choice: '4'"),
+        (["--board-policy", "5"], "--board-policy: invalid choice: '5'"),
     ],
 )
 def test_a_board_policy_setting_out_of_bounds_stops_the_app_with_a_usage_error_naming_it(

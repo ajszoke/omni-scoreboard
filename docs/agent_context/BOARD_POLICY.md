@@ -1,6 +1,10 @@
 # Board policy: which card the shared board shows, and when
 
-**Version:** `omni-board-policy/3`: v2's design with the 60–90% favorite floor (§3.4), adopted 2026-11-28.
+**Version:** `omni-board-policy/4` = `/3` + primetime: a primetime NFL game ranks as a favorite (§3.2), from the
+user's dogfooding on 2026-12-07. `/3` stays selectable (`--board-policy 3`), unchanged, for rollback. The rest of
+this document is `/3`'s, which `/4` keeps.
+
+**`omni-board-policy/3`:** v2's design with the 60–90% favorite floor (§3.4), adopted 2026-11-28.
 - **Why a new name:** the floor rose from 30–70% to 60–90% on 2026-11-22 (#129), and the name stayed
   `omni-board-policy/2`, so a /2 trace can't say which floor made it. `/2` is retired: its traces still read
   back as a typed name (`omni/policy/names.py`), but no run decides under it. Every other constant is v2's.
@@ -35,6 +39,7 @@
 - Big moments elsewhere cut in at most once a minute, and only when they matter enough. They prefer the
   favorite's micro-breaks, and wait up to 24 s for one.
 - A close, late game gets about 2.5x a blowout's airtime.
+- A national night NFL game gets about as much of the board as a favorite playing at the same time (`/4`, §3.2).
 
 ## 1. Inputs: released state only
 
@@ -171,6 +176,28 @@ M_MLB = 1 + 2r      M_NFL = 3 + 11r      M_NBA = 3 + 15*sqrt(r)
 ```text
 F = 1 + 3/rank   for a favorite in action  (rank 1: 4, rank 2: 2.5);  F = 1 otherwise
 ```
+
+**Primetime (`/4` only).** The user asked on 2026-12-07 that a national night game get about as much of the board
+as a favorite playing at the same time ("'favorite' vs 'primetime game' should get similar play"), always, not as a
+setting. Under `/3`, Monday Night Football beside a Hornets game gets about 8% to the Hornets' 72%.
+- **Primetime:** an NFL game whose scheduled kickoff, read in Eastern time (the league's own), is at or after
+  6:00 PM, the user's cutoff: Thursday, Sunday and Monday nights (a doubleheader's both), late-season Saturday
+  nights, Thanksgiving and Christmas night; never an afternoon game (4:05–4:30 PM at the latest). The start is an
+  instant, so the reading follows daylight saving time; a start still to be set isn't primetime
+  (`omni/domain/primetime.py`).
+- **The rule:** under `/4` a primetime game counts as a **second favorite** (`F = 2.5`), as if one of its teams
+  were that favorite (`omni/policy/pool.py`, `primetime_rank`). It's a favorite in every respect: it shares the
+  floor (§3.4), rests in a confirmed break, sets the favorites' moment for promotions (§4), and its own cards are
+  a favorite's. When a team of its own ranks better, that rank counts, once; a tie counts as the team's. A mute
+  always wins.
+- **Why second, not first:** the floor splits between acting favorites by their blended shares (§3.3), so the
+  NFL's short-season boost counts. A first favorite's `F = 4` would give the night game about 18 points more than
+  a Hornets game at the same leverage (45% to 27%, §9); a second favorite's `F = 2.5` puts the two within about
+  5 (39% to 33%). Leverage still decides between them, as it does between any two favorites.
+- **The trace** says it: the base line's `F 2.50 primetime`, and the "why" sentence's `Eagles at Commanders:
+  primetime`. The versions line names `omni-board-policy/4`, and the config line `policy=omni-board-policy/4`.
+- **NFL only.** The NBA has no such window (most of its games tip at 7:00 PM Eastern or later) and BALLDONTLIE
+  carries no national-TV flag, so no NBA game is primetime, nor any MLB game.
 
 **Matchup quality `Q`.**
 - Each team's shrunk win fraction is `(W + 0.5*T + 4) / (games + 8)`, from complete, permitted records.
@@ -500,6 +527,19 @@ acceptance runs them through real adapters, released generations and sink receip
 | ATL + 14 high-leverage MLB: ATL blowout / ATL close | ATL **60.00%** / **90.00%** |
 | September Sunday (9 NFL, 10 MLB, `G` = .4): both favorites acting | CAR 44.21%, ATL 27.79% (72% combined); NFL 60.61% |
 | The same, only CAR acting / only ATL acting | CAR 72.00% / ATL 72.00% |
+| CHA + MNF + 6 NBA (`G` = .4), `/3` | CHA 72.00%, MNF 8.35%, others 3.27% each |
+| The same, `/4` (MNF a second favorite) | CHA 33.39%, MNF **38.61%** (72% combined), others 4.67% each |
+| The same, MNF as a first favorite (not chosen) | CHA 27.2%, MNF 44.8%, others 4.67% each |
+| CHA + MNF alone, `/4` | CHA 51.53% / MNF 48.47% |
+| ATL + SNF + 9 MLB (`G` = .4), `/4` | ATL 29.92%, SNF 42.08%, others 3.11% each (`/3`: SNF 7.27%) |
+
+**Primetime through the board** (`tests/test_policy_primetime.py`): an hour of a Monday-shaped night, CHA's second
+half against MNF's first and six other NBA games, each game's confirmed airtime.
+
+| Leverage | `/3`: CHA / MNF / others | `/4`: CHA / MNF / others |
+|---|---|---|
+| Every game at `G` = .4 | 72.0% / 8.3% / 3.0–3.3% | 33.3% / 38.7% / 4.7% |
+| CHA close and late (.45 to .85), MNF early (.30 to .45), others .10 to .70 | 79.3% / 6.3% / 1.7–3.3% | 40.7% / 38.7% / 2.7–4.3% |
 
 **Interrupt values:**
 - the NBA example: 0.78;
@@ -521,7 +561,8 @@ acceptance runs them through real adapters, released generations and sink receip
 ## 10. Deferred
 
 - season and playoff simulation (standings leverage beyond `C_season`);
-- NFL and NBA national-TV signals;
+- NFL and NBA national-TV signals (`N`). `/4`'s NFL primetime (§3.2) is read from the kickoff, not a TV signal;
+  the NBA has neither, so it has no primetime;
 - rivalry and comeback bonuses;
 - displayed NBA WP;
 - NHL and PGA models.

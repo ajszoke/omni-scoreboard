@@ -183,6 +183,7 @@ class GameWeight:
     g: float
     status: ModelStatus  # what ``g`` rests on
     f: float
+    primetime: bool = False  # ``f`` is a primetime game's boost (`PoolEntry.primetime`), not a favorite team's
     q: float
     t: float
     b: float
@@ -201,6 +202,7 @@ def weigh(entry: PoolEntry, *, policy: AllocationPolicy = _POLICY) -> GameWeight
         g=g,
         status=entry.leverage.status,
         f=f,
+        primetime=acting and entry.primetime,
         q=q,
         t=t,
         b=(1.0 + policy.leverage_gain * g) * t * f,

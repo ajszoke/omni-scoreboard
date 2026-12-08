@@ -1,4 +1,5 @@
-"""PolicyDirector: how the shared board shares its airtime under `omni-board-policy/3` (`BOARD_POLICY.md` §3-§6).
+"""PolicyDirector: how the shared board shares its airtime under `omni-board-policy/3` and `/4` (`BOARD_POLICY.md`
+§3-§6). `/4` is `/3` with a primetime NFL game ranked as a favorite (§3.2, `omni.policy.pool.primetime_rank`).
 
 The board (`omni.tower.board.BoardSession`) keeps the card contract: dwell from the display's commit, a card that
 leaves or expires coming down, a card it can't draw set aside, the explicit frames. Under policy 3 it asks the
@@ -106,7 +107,7 @@ from omni.policy.ladder import (
 )
 from omni.policy.leases import LeaseBook, LeaseGrant, LeasePolicy, LeaseRefusal, LeaseState, LeaseVerdict
 from omni.policy.ledger import AirtimeLedger, ChoiceReason, Rescue
-from omni.policy.pool import PoolEntry
+from omni.policy.pool import PoolEntry, primetime_rank
 from omni.policy.promotion import (
     OfferOutcome,
     PromotionBroker,
@@ -357,10 +358,10 @@ class PolicyDirector:
 
     @staticmethod
     def decides(settings: PolicySettings) -> bool:
-        """Whether ``settings`` choose this policy: `omni-board-policy/3`."""
+        """Whether ``settings`` choose this policy: `omni-board-policy/3`, or `/4`, which adds primetime."""
         from omni.app.versions import PolicyName  # deferred: the versions' package imports the board
 
-        return settings.policy is PolicyName.BOARD_V3
+        return settings.policy in (PolicyName.BOARD_V3, PolicyName.BOARD_V4)
 
     # --- the board's questions ---------------------------------------------------------------------------------
 
@@ -575,13 +576,15 @@ class PolicyDirector:
                 continue
             facts = self._view.games[contest]
             base[contest] = found
+            silenced = self._settings.mutes.mutes(facts.game)
             entries.append(
                 PoolEntry.of(
                     facts.game,
                     leverage=facts.leverage,
                     favorites=self._favorites,
+                    primetime=primetime_rank(self._settings.policy, facts.game, muted=silenced),
                     in_break=self._leases.in_break(contest, now),
-                    muted=self._settings.mutes.mutes(facts.game),
+                    muted=silenced,
                     fresh=facts.fresh,
                     drawable=found.dedupe_key.raw in usable,
                     records=facts.records,
@@ -906,8 +909,11 @@ class PolicyDirector:
         return _Option(rung, self._air(card, role, turn, scene.now))
 
     def _related(self, contest: Contest) -> bool:
-        """Whether a card is a favorite's own."""
-        return isinstance(contest, TeamGame) and self._favorites.of(contest) is not None
+        """Whether a card is a favorite's own: a favorite team's, or, under `/4`, a primetime game's."""
+        if not isinstance(contest, TeamGame):
+            return False
+        night = primetime_rank(self._settings.policy, contest, muted=self._muted(contest))
+        return self._favorites.of(contest) is not None or night is not None
 
     def _air(self, card: ScoreboardCard[Any], role: CardRole, turn: Turn, now: MonotonicTime) -> Air:
         minimum = card.timing.min_display.as_timedelta() if role is CardRole.PLAY_IN_TURN else turn.minimum
@@ -1373,7 +1379,7 @@ class PolicyDirector:
         entry = scene.entry(turn.contest)
         parts: list[str] = []
         if entry.favorite_rank is not None:
-            parts.append(rank_words(entry.favorite_rank))
+            parts.append("primetime" if entry.primetime else rank_words(entry.favorite_rank))
         if entry.leverage.g >= self._policy.close_late:
             parts.append("close late game")
         elif entry.leverage.g < self._policy.lopsided:

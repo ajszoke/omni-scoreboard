@@ -26,6 +26,7 @@ class PolicyName(StrEnumMixin, str, Enum):
     # Retired: its traces span the favorite floor's change from 30-70% to 60-90%, so the name can't say which ran.
     BOARD_V2 = "omni-board-policy/2"
     BOARD_V3 = "omni-board-policy/3"  # `BOARD_POLICY.md`: v2's design with the 60-90% favorite floor
+    BOARD_V4 = "omni-board-policy/4"  # /3, with a primetime NFL game ranked as a favorite (`BOARD_POLICY.md` §3.2)
     NFL_SOLO_V1 = "omni-nfl-solo/1"  # the NFL single-game runner's own focus (`omni.app.football_board`)
 
 

@@ -4,6 +4,11 @@ The board builds each entry from released state only, never a raw receipt: the c
 favorite rank, whether it's in action or a confirmed break, whether it's muted, fresh and drawable, the
 teams' records and the game's stakes. The allocation (`omni.policy.allocation`) turns the pool into shares.
 
+A favorite's rank is its better team's among the board's favorites. Under `omni-board-policy/4` a primetime game (its
+league's national night window, `omni.domain.primetime`) counts as a favorite of `PRIMETIME_RANK` too, unless it's
+muted (`primetime_rank`): the better rank counts, once, and the game is then a favorite in every respect, its entry
+saying its rank is primetime's.
+
 What the caller leaves out of the pool: a suspended or delayed game is a status card, not a weighted game;
 a final is a result. What the allocation sets aside itself: a muted game, a game without a drawable card,
 and a favorite in a confirmed break while there's anything else to show.
@@ -17,10 +22,33 @@ from omni.core.enum import League, SeasonStage
 from omni.core.ids import LeagueScopedId
 from omni.domain.baseball import WinLossRecord
 from omni.domain.contest import Contest, TeamGame
+from omni.domain.primetime import is_primetime
 from omni.policy.leverage import Leverage
+from omni.policy.names import PolicyName
 from omni.preferences.favorites import Favorites
 
-__all__ = ["MatchupRecords", "PoolEntry", "Stakes", "StartingRecords", "TeamRecord"]
+__all__ = [
+    "PRIMETIME_POLICIES",
+    "PRIMETIME_RANK",
+    "MatchupRecords",
+    "PoolEntry",
+    "Stakes",
+    "StartingRecords",
+    "TeamRecord",
+    "primetime_rank",
+]
+
+PRIMETIME_POLICIES = frozenset({PolicyName.BOARD_V4})  # the policies that rank a primetime game as a favorite
+# The favorite rank a primetime game counts as. The favorites share the floor by their blended shares, so the NFL's
+# short-season boost (`BOARD_POLICY.md` §3.3) counts: a second favorite's F = 2.5 beside six other NBA games gets 39%
+# to a first NBA favorite's 33% at equal leverage, where a first favorite's F = 4 would get 45% to 27% (§9).
+PRIMETIME_RANK = 2
+
+
+def primetime_rank(policy: PolicyName, game: Contest, *, muted: bool = False) -> int | None:
+    """The favorite rank ``game`` counts as for being primetime under ``policy``: `PRIMETIME_RANK` when the policy
+    ranks primetime games and ``game`` is in its league's window; None otherwise, and always for a muted game."""
+    return PRIMETIME_RANK if policy in PRIMETIME_POLICIES and not muted and is_primetime(game) else None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -102,13 +130,14 @@ class PoolEntry:
     """One game the board could give a base turn, read from one released generation.
 
     ``favorite_rank`` is the better of its teams' ranks among the board's favorites (None if neither is
-    one). A stale entry gets no share (the allocation sets it aside), nor any favorite's boost; a muted one
-    never counts, whoever plays in it.
+    one), or the rank its primetime slot counts as when that's better (``primetime``). A stale entry gets no share
+    (the allocation sets it aside), nor any favorite's boost; a muted one never counts, whoever plays in it.
     """
 
     contest: LeagueScopedId
     leverage: Leverage
     favorite_rank: int | None = None
+    primetime: bool = False  # its favorite rank is its primetime slot's, not a favorite team's
     in_break: bool = False  # a confirmed break (`omni.domain.breaks`), never one guessed from a quiet feed
     muted: bool = False  # the league or either team is muted
     fresh: bool = True  # its released state is current
@@ -119,6 +148,8 @@ class PoolEntry:
     def __post_init__(self) -> None:
         if self.favorite_rank is not None and self.favorite_rank < 1:
             raise ValueError("a favorite's rank counts from 1")
+        if self.primetime and self.favorite_rank is None:
+            raise ValueError("a rank from primetime is a favorite's rank")
 
     @property
     def league(self) -> League:
@@ -131,6 +162,7 @@ class PoolEntry:
         *,
         leverage: Leverage,
         favorites: Favorites,
+        primetime: int | None = None,
         in_break: bool = False,
         muted: bool = False,
         fresh: bool = True,
@@ -138,11 +170,15 @@ class PoolEntry:
         records: MatchupRecords | None = None,
         cup_knockout: bool = False,
     ) -> PoolEntry:
-        """A team game's entry, ranked by the board's favorites in its own league and staked by its schedule."""
+        """A team game's entry, ranked by the board's favorites in its own league, or by ``primetime`` (the rank its
+        primetime slot counts as, None when it earns none) when that's better, and staked by its schedule."""
+        team = favorites.of(game)
+        by_primetime = primetime is not None and (team is None or primetime < team)
         return cls(
             contest=game.id,
             leverage=leverage,
-            favorite_rank=favorites.of(game),
+            favorite_rank=primetime if by_primetime else team,
+            primetime=by_primetime,
             in_break=in_break,
             muted=muted,
             fresh=fresh,
