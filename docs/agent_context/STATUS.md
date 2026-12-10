@@ -15,7 +15,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 
 - **The shared board** (`python -m omni.app`) runs MLB, NFL and NBA on one queue. Each league has its own delay-safe pipeline, and all share one poll plan, a quota ledger per provider account, and the tower's rotation.
   - **Defaults in code:** `--leagues mlb`, `--board-policy 1`, and Free plans.
-  - **The user's launch:** policy 3, odds on, NFLMeta Builder, BALLDONTLIE ALL-STAR, favorites `nfl:CAR` and `nba:CHA`, `medium` scroll, and 40% brightness. The exact command is in the `run-on-board` skill.
+  - **The user's launch:** policy 4 (policy 3 with NFL primetime), odds on, NFLMeta Builder, BALLDONTLIE ALL-STAR, favorites `nfl:CAR` and `nba:CHA`, `medium` scroll, and 40% brightness. The exact command is in the `run-on-board` skill.
   - **How frames reach the panel:** they render on the dev machine (WSL) and go over SSH to the Pi's display process (`tools/board_frame_sink.py` with `omni/app/receiver.py`). The receiver acknowledges each frame, and a card is booked on its confirmed first frame.
     - **Before a swap** the receiver checks the frame again: one whose session ended, or that the watchdog overtook, while it was drawn never goes up. Frames from a session it blanked are ignored. NFL captions and the NBA panel move on only for confirmed frames that put their card up or continued it (#148).
   - **One sink at a time** (#138): a starting sink takes the panel's lock and stops the one that held it, and the Pi's sshd drops a vanished client within about a minute (`tools/pi/sshd-omni-keepalive.conf`). A relaunch needs no cleanup. The lock is one file, `/run/lock/omni-board-sink.lock`, and a sink that can't open it won't start (#148). Two *apps* can still trade the panel: the displaced app respawns its sink, so one app per board is BACKLOG M5-009 (#146).
@@ -51,10 +51,11 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 
 ### Board policy and visuals
 
-- **Policy 3** (`omni-board-policy/3`, `BOARD_POLICY.md`): v2's design with the 60–90% favorite floor, named on 2026-11-28 so no trace passes for /2's. Opt-in with `--board-policy 3`; the retired `2` is read as 3 and says so. The user's launches always use it.
+- **Policy 3** (`omni-board-policy/3`, `BOARD_POLICY.md`): v2's design with the 60–90% favorite floor, named on 2026-11-28 so no trace passes for /2's. Opt-in with `--board-policy 3`; the retired `2` is read as 3 and says so. The user's launches used it until policy 4.
   - **Rotation:** debt-based toward leverage-weighted targets, and the same card may repeat.
   - **The favorite floor** is `0.60 + 0.30·max(G)` (60% in a blowout, 90% close and late).
   - **Leverage** is a labeled proxy in every league until a model passes validation.
+- **Policy 4** (`omni-board-policy/4`, 2026-12-07): policy 3 plus primetime, `--board-policy 4`, the user's launch. An NFL game kicking off at 6:00 PM Eastern or later counts as a second favorite, so it shares the floor with a favorite about evenly (MNF 39% beside CHA's 33% at equal leverage, against 8% beside 72% under /3). NFL only: the NBA has no national-TV data. Policy 3 stays selectable for rollback.
 - **Clash:** two tile colors clash under CIE76 < 25 or CIEDE2000 < 20 (#124). Home keeps its primary, and away switches.
 - **Meters** are lifted to WCAG 4.5:1 against black (#133). Charlotte shows a teal hornet on purple, with a teal meter.
 - **Marquees** only scroll forward: they hold at the head, travel, hold at the tail, then jump back (#137).

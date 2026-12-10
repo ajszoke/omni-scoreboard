@@ -68,13 +68,13 @@ The session runs on the frame thread, but for `publish`, which the decision thre
 done; the queue is thread-safe, and the input it publishes is replaced whole.
 
 **Which policy decides.** Without settings the board selects as above (`omni-board-policy/1`). Given the user's
-`PolicySettings`, a muted game's cards never air, and the turn is the settings' slot. Under `omni-board-policy/3`
-the policy director (`omni.tower.director`) decides from the published `PolicyView` instead of the queue's
-bands: base turns by debt, promotions through the broker, a favorite's break lent to guests, ordinary cards by
-the ladder. The card contract above stays the board's: dwell from the commit, a minimum never cut by ordinary
-priority, a card that leaves or expires coming down, a live card handing off to its final after its minimum, a
-card that can't draw set aside, the explicit frames and stale dimming. What the policy decided is read with
-`decisions`, for the trace.
+`PolicySettings`, a muted game's cards never air, and the turn is the settings' slot. Under `omni-board-policy/3` (or
+`/4`, which adds primetime) the policy director (`omni.tower.director`) decides from the published `PolicyView`
+instead of the queue's bands: base turns by debt, promotions through the broker, a favorite's break lent to guests,
+ordinary cards by the ladder. The card contract above stays the board's: dwell from the commit, a minimum never cut
+by ordinary priority, a card that leaves or expires coming down, a live card handing off to its final after its
+minimum, a card that can't draw set aside, the explicit frames and stale dimming. What the policy decided is read
+with `decisions`, for the trace.
 """
 
 from __future__ import annotations

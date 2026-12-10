@@ -15,7 +15,8 @@ from omni.policy.names import SUPERSEDED, PolicyName
 
 __all__ = ["BOARD_POLICIES", "Mutes", "PolicySettings"]
 
-BOARD_POLICIES = (PolicyName.BOARD_V1, PolicyName.BOARD_V3)  # the shared board's policies a run may choose
+# The shared board's policies a run may choose.
+BOARD_POLICIES = (PolicyName.BOARD_V1, PolicyName.BOARD_V3, PolicyName.BOARD_V4)
 _WEIGHTS = (0.5, 2.0)  # a league's weight is allowed within these
 _SLOTS = (timedelta(seconds=8), timedelta(seconds=30))  # a safe turn length
 
