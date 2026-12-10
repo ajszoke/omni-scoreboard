@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from omni.app.nba_feeds import NbaReading, SeasonResults
+from omni.app.nba_fouls_store import FoulKeeper
 from omni.app.nba_pipeline import LiveBasketballPipeline, NbaCardPolicy
 from omni.app.pipeline import MeterReading, PipelineResult
 from omni.cards.base import CardKind, ScoreboardCard
@@ -137,12 +138,24 @@ class _Feeds:
 class _Board:
     """The pipeline over the fake feeds, a queue and a fake clock; reads pushed as they'd arrive."""
 
-    def __init__(self, *, lines: bool = True, favorites: Favorites = Favorites(), lag: DurationSeconds = LAG) -> None:
-        self.clock = FakeClock(T0)
+    def __init__(
+        self,
+        *,
+        lines: bool = True,
+        favorites: Favorites = Favorites(),
+        lag: DurationSeconds = LAG,
+        fouls: FoulKeeper | None = None,
+        start: datetime = T0,
+    ) -> None:
+        self.clock = FakeClock(start)
         self.feeds = _Feeds(self.clock, lines=lines)
         self.queue = InterleavedCardQueue()
         self.pipeline = LiveBasketballPipeline(
-            feeds=self.feeds, delay_policy=DelayPolicy(broadcast_lag=lag), queue=self.queue, favorites=favorites
+            feeds=self.feeds,
+            delay_policy=DelayPolicy(broadcast_lag=lag),
+            queue=self.queue,
+            favorites=favorites,
+            fouls=fouls,
         )
         self.lines: dict[PlayerKey, RosterLine] = {}
         self.current_for = timedelta(minutes=10)  # how long each read counts as current
@@ -158,12 +171,18 @@ class _Board:
         self._push(game, read)
         return read
 
-    def players(self, *lines: tuple[int, HomeAway, PlayerLine], game: TeamGame | None = None, period: int = 1) -> None:
+    def players(
+        self,
+        *lines: tuple[int, HomeAway, PlayerLine],
+        game: TeamGame | None = None,
+        period: int = 1,
+        clock: int = 5900,
+    ) -> None:
         game = game if game is not None else _game()
         for key, side, line in lines:
             self.lines[PlayerKey(key)] = RosterLine(key=PlayerKey(key), side=side, line=line)
         read = LinesRead(
-            at=self.clock.monotonic(), period=period, clock=GameClock(5900), lines=tuple(self.lines.values())
+            at=self.clock.monotonic(), period=period, clock=GameClock(clock), lines=tuple(self.lines.values())
         )
         self._push(game, read)
 

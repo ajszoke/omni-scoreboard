@@ -37,6 +37,7 @@ from omni.app.display import DisplaySink
 from omni.app.frame_stream import AcknowledgingSink
 from omni.app.loop import AppLoop, Painted, QuotaNote
 from omni.app.nba_feeds import NbaFeeds
+from omni.app.nba_fouls_store import FoulKeeper
 from omni.app.nba_pipeline import LiveBasketballPipeline
 from omni.app.nfl_feeds import NflFeeds
 from omni.app.nfl_pipeline import LiveFootballPipeline
@@ -118,16 +119,20 @@ class NbaSource:
     """NBA on the board: the scope source that hands it NBA's slate, and the feeds that hold its games' reads.
 
     ``held_back``, when given, says why a quota is holding one of NBA's scopes back, for the league's health.
+    ``fouls``, when given, keeps each live game's foul count for the next run to take up; without it, a restart counts
+    afresh.
     """
 
     schedule: ScopeSource
     feeds: NbaFeeds
     held_back: QuotaNote | None = None
+    fouls: FoulKeeper | None = None
 
     @classmethod
-    def of(cls, planned: PlannedNba) -> NbaSource:
-        """NBA on the board from its planned source, which is its schedule and its feeds."""
-        return cls(schedule=planned, feeds=planned, held_back=planned.held_back)
+    def of(cls, planned: PlannedNba, *, fouls: FoulKeeper | None = None) -> NbaSource:
+        """NBA on the board from its planned source, which is its schedule and its feeds, its foul counts kept by
+        ``fouls`` when given."""
+        return cls(schedule=planned, feeds=planned, held_back=planned.held_back, fouls=fouls)
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,7 +228,11 @@ def build_loop(
     if nba is not None:
         schedules += (nba.schedule,)
         basketball = LiveBasketballPipeline(
-            feeds=nba.feeds, delay_policy=DelayPolicy(broadcast_lag=nba_delay), queue=queue, favorites=favorites
+            feeds=nba.feeds,
+            delay_policy=DelayPolicy(broadcast_lag=nba_delay),
+            queue=queue,
+            favorites=favorites,
+            fouls=nba.fouls,
         )
         quota = _first_note(quota, nba.held_back)
     return AppLoop(

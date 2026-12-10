@@ -46,6 +46,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
   - **Timeouts:** a timeout is taken as a long TV break only when its quarter's order is known. A quarter first read past its full clock, read in a catch-up, or with a count down by two, isn't; nor is Q4 near its 3:00 cap until two of its timeouts were seen (#147).
   - **Feed:** the provider gives records and ranks (#122). The feed deriver turns reads into baskets, free throws, fouls, technicals, timeouts by length and challenges (#127).
   - **Shared board:** NBA's breaks for the director and NBA's odds (#128): Bovada's pregame line and Polymarket's meter.
+  - **Fouls across a restart:** each live game's foul count is kept under `--state-dir` (`nba-fouls.json`, at most every 5 s and at exit). A restart or a host's gap takes it up from the first lines read after, if that read is within 15 minutes, in the same period and not behind, with every player kept still there and none two fouls down. A period begun in the gap stays unknown, as before.
   - **Captions:** no `i/N` queue count (#130). A long player name scrolls (#126).
 
 ### Board policy and visuals

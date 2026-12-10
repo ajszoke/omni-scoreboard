@@ -5,9 +5,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import timedelta
+from pathlib import Path
 
 from omni.app.display import RecordingDisplaySink
 from omni.app.loop import AppLoop
+from omni.app.nba_fouls_store import FOULS_FILE, FoulKeeper, FoulsFile
 from omni.app.nba_pipeline import LiveBasketballPipeline
 from omni.app.planned_mlb import PlannedMlb, mlb_accounts
 from omni.app.poller import Poller
@@ -54,17 +56,22 @@ def _board(
     mlb: bool = False,
     interruptions: InterruptionPolicy | None = None,
     period_style: PeriodStyle = PeriodStyle.ORDINAL,
+    fouls: FoulKeeper | None = None,
 ) -> _Board:
-    """A board with NBA on it, UTA at LAL under way, behind a 10 s delay; with ``mlb``, MLB's source beside it."""
+    """A board with NBA on it, UTA at LAL under way, behind a 10 s delay; with ``mlb``, MLB's source beside it; with
+    ``fouls``, its live games' foul counts kept there."""
     bdl = _Bdl(clock, days={WEDNESDAY.isoformat(): [_live(1, "UTA", "LAL", _tip(WEDNESDAY, 19))]})
     bdl.stats[1] = [_line(10, 100, 1, 2)]
+    bdl.stats[1][0]["pf"] = 2
     ledger = QuotaLedger(account_limits(balldontlie=ALL_STAR))
     fake = _FakeMlb(clock) if mlb else None
     plan = board_plan(
         ledger=ledger, mlb=mlb_accounts(fake.source) if fake is not None else None, nfl=False, nba=ALL_STAR
     )
     planned = PlannedMlb(plan, clock, fake) if fake is not None else None
-    nba = NbaSource.of(planned_nba_source(plan, clock, bdl, ledger=ledger, tier=ALL_STAR, log=lambda line: None))
+    nba = NbaSource.of(
+        planned_nba_source(plan, clock, bdl, ledger=ledger, tier=ALL_STAR, log=lambda line: None), fouls=fouls
+    )
     sink = RecordingDisplaySink(PanelProfile.QUAD_128X64)
     loop = build_planned_loop(
         planned, sink, nba=nba, nba_delay=DurationSeconds(10), interruptions=interruptions, period_style=period_style
@@ -139,3 +146,12 @@ def test_a_frame_of_any_other_card_ends_the_live_card_s_turn_on_its_panel() -> N
     board.loop.refresh(clock.read())
     (live,) = board.basketball._live.values()
     assert not live.panel._on_air
+
+
+def test_a_board_keeps_nba_s_live_foul_counts_for_the_next_run(tmp_path: Path) -> None:
+    clock = FakeClock(_et(WEDNESDAY, 19, 30))
+    store = FoulsFile(tmp_path / FOULS_FILE, log=lambda line: None)
+    board = _board(clock, fouls=FoulKeeper(store))
+    board.up()
+    ((game, kept),) = store.load().items()
+    assert str(game) == "nba:balldontlie:1" and kept.period == 3 and [fouls for _, fouls in kept.fouls] == [2]
