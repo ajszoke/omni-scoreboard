@@ -19,6 +19,7 @@ from omni.domain.coverage import FieldCoverage
 from omni.domain.football import FootballField, FootballGameState, SetPiece
 from omni.providers.nflmeta import FINAL_DRAIN, SCORE_BACKSTOP, FeedNoteKind, NflLiveSnapshot, NflPhase, PlayFeedPace
 from tests.test_app_nfl_pipeline import LONG, Board, T
+from tests.test_planned_nfl import CAR_ATL, EARLY, PIT_CIN, SUNDAY, _board, _et, _game, _start, _sunday
 from tests.test_nflmeta import (
     GAME,
     T0,
@@ -213,6 +214,35 @@ def test_a_down_line_the_feed_left_behind_is_still_caught_past_an_older_row() ->
     state = provider.poll(GAME, _at(T0 + 30 * S)).state
     assert state is not None and (state.away_score, state.down, state.possession) == (10, None, None)
     assert state.coverage[FootballField.DOWN_DISTANCE] is FieldCoverage.UNAVAILABLE
+
+
+# --- read with the others, on the shared board ----------------------------------------------------------------------
+
+
+def test_read_with_the_others_an_older_copy_keeps_the_newest_with_a_note_and_a_fresher_answer_moves_on() -> None:
+    board = _board(_et(SUNDAY, 13))  # on Free, a game that isn't a favorite is read with the others every 45 s
+    _sunday(board, CAR_ATL, PIT_CIN)
+    _start(board, 101, 102)
+    board.nflmeta.set(102, observed_at=_iso(EARLY))
+    board.run(_et(SUNDAY, 13, 0, 55))  # the day's list at 0 s, the others' read at 5 and 50 s
+    pit = _game(board, 102)
+    board.planned.take(pit)
+    board.nflmeta.set(102, observed_at=_iso(EARLY + 60 * S), away_team={"abbr": "PIT", "score": 7})
+    board.run(_et(SUNDAY, 13, 1, 40))  # the others' read at 95 s
+    [newer] = board.planned.take(pit)
+    board.nflmeta.set(102, observed_at=_iso(EARLY + 30 * S), away_team={"abbr": "PIT", "score": 0})  # from before it
+    board.run(_et(SUNDAY, 13, 2, 25))  # at 140 s
+    [older] = board.planned.take(pit)
+    assert older.snapshot.state == newer.snapshot.state and older.snapshot.observed_at == EARLY + 60 * S
+    assert _notes(older.snapshot) == [
+        (FeedNoteKind.OLDER_ANSWER, "observed 30 s before the newest taken: that one stands")
+    ]
+    assert board.planned.latest(pit) is older
+    board.nflmeta.set(102, observed_at=_iso(EARLY + 170 * S), away_team={"abbr": "PIT", "score": 7}, clock="12:00")
+    board.run(_et(SUNDAY, 13, 3, 10))  # at 185 s
+    [fresh] = board.planned.take(pit)
+    assert fresh.snapshot.notes == () and fresh.snapshot.state is not None
+    assert (fresh.snapshot.state.away_score, fresh.snapshot.state.clock_seconds) == (7, 720)
 
 
 # --- which rows are checked ------------------------------------------------------------------------------------------
