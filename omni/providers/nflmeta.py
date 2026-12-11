@@ -25,6 +25,10 @@ Breaks drain the feed too:
   noted (`FeedNoteKind.FINAL_INCOMPLETE`), and the game settles anyway. A score no play accounts for is
   shown from the scoreboard on that read, since nothing is read after it.
 
+A row older than the newest taken for its game (by ``observed_at``; a repeat is as old, and a row with no time isn't
+checked) answers as if its poll hadn't happened: the last answer, no events, a note (`FeedNoteKind.OLDER_ANSWER`). It
+feeds nothing, and the play feed isn't read, so the next poll reads on from where the last left off.
+
 Each poll is given the clock's two readings. Instants are dated on the wall clock: the break's onset
 (for its countdown), when the feed wrote a play, an injury's report. Spans run on the monotonic clock:
 the halftime hold and its grace, the final's drain, the correction watch, the mismatch re-reads and the
@@ -182,6 +186,7 @@ class FeedNoteKind(StrEnumMixin, str, Enum):
     LATE_PLAY = "late play"  # first seen after a later play: counted in the stats, not shown
     PLAY_MISSING = "matched play missing"  # the scoreboard names a play a complete read doesn't have
     FINAL_INCOMPLETE = "final plays incomplete"  # the final's last read left the plays short: parked without the rest
+    OLDER_ANSWER = "older answer"  # observed before the newest one taken for the game: the newest stands, unmoved
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,6 +215,15 @@ class FeedNote:
     def quoted(self) -> str:
         """The note as a stamped log keeps it: in the feed's words, when it quotes the feed."""
         return f"{self.kind.value}: {self.quoting}" if self.quoting is not None else self.told
+
+    @classmethod
+    def older(cls, observed_at: datetime | None, newest: datetime | None) -> FeedNote | None:
+        """The note for an answer observed before ``newest``, the newest taken for its game; None for one that isn't
+        older (a repeat is as old as the newest), or when either has no time to tell by."""
+        if observed_at is None or newest is None or observed_at >= newest:
+            return None
+        behind = (newest - observed_at).total_seconds()
+        return cls(FeedNoteKind.OLDER_ANSWER, f"observed {behind:g} s before the newest taken: that one stands")
 
 
 class InjuryStatus(StrEnumMixin, str, Enum):
@@ -303,6 +317,7 @@ class _TrackedGame:
 
     ledger: PlayLedger | None = None
     latest: NflLiveSnapshot | None = None
+    observed_at: datetime | None = None  # the newest row taken: an older one answers with ``latest``, unread
     halftime_seen: ClockReading | None = None  # when this game was first seen at halftime
     joined_at_half: bool = False  # the provider's first look at it was at halftime
     halftime_at: ClockReading | None = None  # the break's onset, once the half's plays are in: the hold runs from it
@@ -420,7 +435,7 @@ class NflMetaLiveProvider:
 
     def poll(self, game_id: int, at: ClockReading) -> NflLiveSnapshot:
         """The game as it stands at ``at``; inside the halftime hold, the last answer (with no new events),
-        unasked.
+        unasked. A row older than the newest taken answers with the last answer too, noted, and feeds nothing.
 
         Raises `ProviderError` when the feed fails or no longer lists the game.
         """
@@ -432,6 +447,9 @@ class NflMetaLiveProvider:
         row = next((r for r in _rows(body) if r.get("game_id") == game_id), None)
         if row is None:
             raise ProviderError(f"NFLMeta no longer lists game {game_id}")
+        observed_at = _instant(row.get("observed_at"))
+        if tracked.latest is not None and (older := FeedNote.older(observed_at, tracked.observed_at)) is not None:
+            return dataclasses.replace(tracked.latest, events=(), notes=(older,))  # as if this poll hadn't happened
         try:
             game = self._game(row)
             phase = NflPhase(row["phase"])
@@ -478,13 +496,15 @@ class NflMetaLiveProvider:
             events=tuple(events),
             caught_up=caught_up,
             break_ends_at=tracked.halftime_at.utc + self._hold if timed and tracked.halftime_at else None,
-            observed_at=_instant(row.get("observed_at")),
+            observed_at=observed_at,
             poll_every=_poll_every(body),
             settled=tracked.settled,
             notes=tuple(notes),
             drain_left=drain_left,
             receiver=receiver,
         )
+        if observed_at is not None:  # a row with no time leaves the newest taken as it was
+            tracked.observed_at = observed_at
         return tracked.latest
 
     def _follow_plays(
