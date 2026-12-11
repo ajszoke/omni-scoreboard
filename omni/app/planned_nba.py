@@ -68,6 +68,7 @@ from omni.app.quota import BalldontliePlan, Meter, ProviderAccount
 from omni.core.clock import Clock, ClockReading, MonotonicTime
 from omni.core.enum import League
 from omni.core.ids import LeagueScopedId, SourceRef
+from omni.core.log_line import log_line
 from omni.core.time import local_date
 from omni.domain.baseball import WinProbability
 from omni.domain.basketball import BasketballPhase, FavoriteLine
@@ -290,7 +291,7 @@ class PlannedNba:
         policy: NbaSchedulePolicy = NbaSchedulePolicy(),
         odds: NbaOddsReader | None = None,
         market: MarketReader | None = None,
-        log: Callable[[str], None] = print,
+        log: Callable[[str], None] = log_line,
     ) -> None:
         missing = [kind.value for kind in _READS if kind not in plan.capacity()]
         if missing:

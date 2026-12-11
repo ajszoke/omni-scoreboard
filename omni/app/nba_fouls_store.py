@@ -28,6 +28,7 @@ from omni.app.nba_fouls import RESUME_WITHIN, TallyState
 from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.enum import League
 from omni.core.ids import LeagueScopedId, SourceRef
+from omni.core.log_line import log_line
 from omni.domain.basketball import BySide, GameClock
 from omni.domain.basketball_reads import PlayerKey
 
@@ -49,7 +50,7 @@ class FoulsFile:
         self,
         path: Path,
         *,
-        log: Callable[[str], None] = print,
+        log: Callable[[str], None] = log_line,
         replace: Callable[[str, Path], None] = os.replace,
     ) -> None:
         self._path = path

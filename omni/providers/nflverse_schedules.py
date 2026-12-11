@@ -39,6 +39,7 @@ from zoneinfo import ZoneInfo
 
 from omni.core.enum import StrEnumMixin
 from omni.core.ids import SourceRef
+from omni.core.log_line import log_line
 from omni.providers.base import ProviderError
 from omni.providers.nfl_teams import canonical_abbreviation
 
@@ -279,7 +280,7 @@ class ScheduleCache:
     """The last snapshot read, kept as compact JSON (the kept columns only, with the credit line), so a restart
     starts from it: read once at start, written atomically after each read."""
 
-    def __init__(self, path: Path, *, log: Callable[[str], None] = print) -> None:
+    def __init__(self, path: Path, *, log: Callable[[str], None] = log_line) -> None:
         self._path = path
         self._log = log
 

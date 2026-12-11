@@ -115,6 +115,7 @@ from omni.app.versions import (
 )
 from omni.core.enum import League, PanelProfile
 from omni.core.env import read_env_file
+from omni.core.log_line import log_line
 from omni.core.time import DurationSeconds
 from omni.domain.rules import RULES
 from omni.app.nfl_red_zone import RedZoneLens
@@ -295,7 +296,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 
     def migrated(applied: AppliedMigration) -> None:
         migrations.append(applied)
-        print(f"omni.app: {applied}")
+        log_line(f"omni.app: {applied}")
 
     try:
         args.favorites = parse_favorites(args.favorite, note=migrated)
@@ -497,7 +498,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
     args = _parse_args(argv)
     profile = PanelProfile(args.profile)
     keys = _keys(args.leagues)
-    leagues = _leagues_on(args, keys, say=print)
+    leagues = _leagues_on(args, keys, say=log_line)
     key = keys.get(League.NFL)
 
     # Lazy imports keep the network libraries and emulator out of import time and tests.
@@ -516,12 +517,12 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
         state_dir,
         NflMetaPlan(args.nflmeta_plan),
         balldontlie=tier,
-        log=lambda line: print(line, flush=True),
+        log=log_line,
         who="omni.app",
     )
     zone = ZoneInfo(args.timezone)
     source = read_source_revision(_REPO_ROOT)
-    models = _shadow_models(args.shadow_model, say=print)
+    models = _shadow_models(args.shadow_model, say=log_line)
 
     mlb: _Mlb | None = _mlb(args, clock, ledger, zone, source) if League.MLB in leagues else None
     plan = board_plan(
@@ -557,9 +558,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
             market=nfl_quotes,
             tier=NflMetaPlan(args.nflmeta_plan),
             release=NflverseHttp().get,
-            schedule_cache=ScheduleCache(
-                state_dir / "nflverse-schedules.json", log=lambda line: print(line, flush=True)
-            ),
+            schedule_cache=ScheduleCache(state_dir / "nflverse-schedules.json", log=log_line),
         )
     nba = None
     nba_fouls = None
@@ -576,15 +575,15 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
             tier=tier,
             odds=_nba_odds(args, clock, ledger),
             market=_public_quotes(clock, ledger) if args.meter else None,
-            log=lambda line: print(line, flush=True),
+            log=log_line,
         )
-        nba_fouls = FoulKeeper(FoulsFile(state_dir / FOULS_FILE, log=lambda line: print(line, flush=True)))
+        nba_fouls = FoulKeeper(FoulsFile(state_dir / FOULS_FILE, log=log_line))
         nba = NbaSource.of(planned_nba, fouls=nba_fouls)
 
     board: StreamDisplay | None = None
     sink: MatrixDisplaySink | StreamDisplaySink
     if args.sink_command:
-        board = stream_display(shlex.split(args.sink_command), profile, log=lambda line: print(line, flush=True))
+        board = stream_display(shlex.split(args.sink_command), profile, log=log_line)
         sink = board.sink
     else:
         from RGBMatrixEmulator import RGBMatrix, RGBMatrixOptions
@@ -600,7 +599,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
         # the emulator's own canvas type and extra args — broader than our minimal MatrixDevice
         # protocol. Assert the boundary match precisely instead of blanket-ignoring the whole call.
         sink = MatrixDisplaySink(cast(MatrixDevice, matrix), profile)
-    shadow, red_zone = _shadow_policy(args, models, nfl.venues if nfl is not None else None, say=print)
+    shadow, red_zone = _shadow_policy(args, models, nfl.venues if nfl is not None else None, say=log_line)
     loop = build_planned_loop(
         planned,
         sink,
@@ -626,11 +625,11 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
     meter = mlb.meter if mlb is not None else ("on" if args.meter else "off")  # MLB's says which market it reads
     quoted_meter = f" ({', '.join(league.value for league in quoted)}: Polymarket public quotes)" if quoted else ""
     nba_tier = f" nba {tier.label}," if nba is not None else ""
-    print(
+    log_line(
         f"omni.app: {profile.value}, leagues {on}, delay {args.delay}s (nfl {args.nfl_delay}s, nba {args.nba_delay}s),"
         f"{nba_tier} favorites {args.favorites}, meter {meter}{quoted_meter} — {target}"
     )
-    sweeper = ExpirySweeper(clock, log=lambda line: print(line, flush=True))
+    sweeper = ExpirySweeper(clock, log=log_line)
     sweeper.start()  # a sweep now, then every hour until the exit's
     if board is not None:
         board.start()
@@ -639,7 +638,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
             loop,
             clock,
             fps=args.fps,
-            log=lambda line: print(line, flush=True),
+            log=log_line,
             timezone=zone,
             poller=Poller(plan, clock),
             versions=_versions(args, source, models, shadow),
