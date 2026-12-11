@@ -30,8 +30,11 @@ the game for its phase:
   - **The caption** (`last_play`) is the game's line: the newest released play, staged with which entry it is and its
     bounds (`StagedCaption`). It may first go up until it's `NflCardPolicy.recent_line` (5 minutes) past its release,
     routine or major, and is gone one of the live card's longest turns after that, so a line up by then holds to its
-    turn's end; the board's policy picks the turns that show it (`omni.tower.director`). It needs no confirmed frame,
-    and none is said to have missed. Once a newer answer's field has moved on from the one the play's own answer
+    turn's end; the board's policy picks the turns that show it (`omni.tower.director`). It needs no confirmed frame to
+    go up, but one that goes with no confirmed frame ever having carried it (`presented`) is said to have gone unseen,
+    and why (`CaptionMiss`): a newer play took its place, the field moved on, or it was too late to start. The pass
+    names it by its game and its label alone (`EntryLabel`: its weight, kind and play number), never the feed's words,
+    so the log can say whether a play the panel never showed was in the feed. Once a newer answer's field has moved on from the one the play's own answer
     showed, the play no longer describes the field, and goes. It airs only beside a field whose score agrees with its
     own answer's: until that field is released, the card shows the field alone, as it does in a break or while the
     feed has gone quiet.
@@ -202,6 +205,8 @@ class CaptionMiss(StrEnumMixin, str, Enum):
     """Why an entry staged to caption a card never did."""
 
     TOO_LATE = "too late to start"  # no confirmed frame carried it by its latest start
+    REPLACED = "a newer play took its place"  # a live card's line, before a confirmed frame carried it
+    FIELD_MOVED = "the field moved on"  # a newer answer's field no longer showed what its play left
     FINAL_OVER = "its final's window is over"  # the drain brought the deciding play after its final had gone
     FINAL_DECIDED = "its final already names the play that decided it"
 
@@ -655,7 +660,7 @@ class LiveFootballPipeline:
             if play.order > live.captioned:
                 live.captioned = play.order
                 if live.lines and not self._holding(live.lines[-1], at.monotonic):
-                    live.lines.pop()  # a newer play takes its place
+                    self._gone(game, live.lines.pop(), CaptionMiss.REPLACED, out)  # a newer play takes its place
                 if current:
                     live.lines.append(self._line_of(play, held.release))
             if current:
@@ -736,7 +741,7 @@ class LiveFootballPipeline:
         if since is not None and at.monotonic.since(since) >= self._policy.stale_for:
             return  # its card is down for staleness: nothing goes back up until a newer state clears the delay
         stale = since is not None
-        caption = self._caption(live, shown, at, stale=stale)
+        caption = self._caption(game, live, shown, at, out, stale=stale)
         as_of = self._lagged(shown.arrival.received)  # the market, lag before the shown answer
         live.meter.admit(self._feeds.win_probability(game, as_of), as_of)
         meter = live.meter.current(at)
@@ -758,23 +763,26 @@ class LiveFootballPipeline:
         self._answering.discard(game_id)
         return None
 
-    def _caption(self, live: _Live, shown: Held[_Field], at: ClockReading, *, stale: bool) -> _Caption | None:
+    def _caption(
+        self, game: TeamGame, live: _Live, shown: Held[_Field], at: ClockReading, out: _Pass, *, stale: bool
+    ) -> _Caption | None:
         """The line to caption the card beside ``shown``, or None for the field alone: the oldest of the game's lines.
 
         A must-show ahead of newer lines gives way once it has held its place (`_holding`). The newest line goes for
         good at its hard end, or once a newer answer's field has moved on from its own answer's, unless it's a
         must-show holding its place. While the feed is quiet, in a break, or before the field that agrees with its
         score is released, the card shows the field alone; a line beside a newer answer's field is history, and its
-        score needn't agree.
+        score needn't agree. A line that goes before a confirmed frame carried it is said to have gone unseen.
         """
         now = at.monotonic
         lines = live.lines
         while len(lines) > 1 and not self._holding(lines[0], now):
-            lines.pop(0)
+            self._gone(game, lines.pop(0), CaptionMiss.TOO_LATE, out)
         if lines:
             newest = lines[-1]
-            if now >= newest.staged.hard_end or (_moved(shown, newest) and not self._holding(newest, now)):
-                lines.pop()
+            moved = _moved(shown, newest)
+            if now >= newest.staged.hard_end or (moved and not self._holding(newest, now)):
+                self._gone(game, lines.pop(), CaptionMiss.FIELD_MOVED if moved else CaptionMiss.TOO_LATE, out)
         if not lines:
             return None
         caption = lines[0]
@@ -783,6 +791,11 @@ class LiveFootballPipeline:
         if stale or state.interval is not None or (not history and _score(state) != caption.play.score):
             return None
         return caption
+
+    def _gone(self, game: TeamGame, line: _Caption, why: CaptionMiss, out: _Pass) -> None:
+        """A line leaves the card: said to have gone unseen, and why, when no confirmed frame ever carried it."""
+        if line.shown is None:
+            self._missed(game, line.play, why, out)
 
     def _holding(self, line: _Caption, now: MonotonicTime) -> bool:
         """Whether a line is a must-show still holding its place as of ``now`` (`_holds_until`)."""

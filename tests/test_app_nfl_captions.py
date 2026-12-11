@@ -291,7 +291,9 @@ def test_two_must_shows_in_a_row_go_up_oldest_first_then_the_line_catches_up_to_
     _off_air(board)
     _read(board, 70, drive(7, down=1, to_go=75), _row("td", 70, PlayTone.SCORE, "TD"))
     _read(board, 100, drive(7, down=2, to_go=70), _row("pass", 100, headline="PASS +5"))
-    assert board.at(145, GAME).skipped == () and board.caption(GAME) == "INTERCEPTION"  # beside a newer score
+    released = board.at(145, GAME)  # the touchdown took the snap's place behind it, unseen
+    assert released.skipped == (f"{GAME.id}: routine play unseen (a newer play took its place)",)
+    assert board.caption(GAME) == "INTERCEPTION"  # beside a newer score
     board.show(GAME)
     board.at(174.9, GAME)
     assert board.caption(GAME) == "INTERCEPTION"
@@ -318,8 +320,9 @@ def test_routine_plays_alone_take_the_line_from_each_other_at_once() -> None:
     _read(board, 10, drive(down=1, to_go=70), _row("run", 10))
     _read(board, 40, drive(down=2, to_go=66), _row("pass", 40, headline="PASS +5"))
     assert board.at(55, GAME).skipped == () and board.caption(GAME) == "RUN +4"
-    assert board.at(85, GAME).skipped == () and board.caption(GAME) == "PASS +5"
-    assert board.pipeline.next_deadline(board.now) == MonotonicTime(415)
+    replaced = board.at(85, GAME)  # the card was off the air: the run went unseen, and the log says so
+    assert replaced.skipped == (f"{GAME.id}: routine play unseen (a newer play took its place)",)
+    assert board.caption(GAME) == "PASS +5" and board.pipeline.next_deadline(board.now) == MonotonicTime(415)
 
 
 def test_a_must_show_holds_past_a_field_that_moved_on_until_it_s_had_its_turn() -> None:
@@ -334,3 +337,18 @@ def test_a_must_show_holds_past_a_field_that_moved_on_until_it_s_had_its_turn() 
     assert board.at(94.9, GAME).skipped == () and board.caption(GAME) == "INTERCEPTION"
     board.at(95, GAME)
     assert board.caption(GAME) is None and board.payload(GAME).state == drive(down=2, to_go=64)
+
+
+def test_a_line_that_goes_unseen_is_named_by_its_label_and_why_never_by_the_feed_s_words() -> None:
+    board = Board()
+    _read(board, 0, drive())
+    _read(board, 10, drive(down=1, to_go=70), _row("run", 10))
+    _read(board, 20, drive(down=2, to_go=66))  # the next snap, its play not in yet
+    _read(board, 30, drive(down=2, to_go=66), _row("pass", 30, headline="PASS +5"))
+    _read(board, 40, drive(down=3, to_go=60), _row("sack", 40, headline="SACK"))
+    assert board.at(55, GAME).skipped == () and board.caption(GAME) == "RUN +4"
+    moved = board.at(65, GAME)
+    assert moved.skipped == (f"{GAME.id}: routine play unseen (the field moved on)",) and board.caption(GAME) is None
+    assert board.at(75, GAME).skipped == () and board.caption(GAME) == "PASS +5"
+    board.show(GAME)  # a frame carried it: nothing to say when it goes
+    assert board.at(85, GAME).skipped == () and board.caption(GAME) == "SACK"
