@@ -89,11 +89,12 @@ def test_a_setting_a_runner_doesn_t_have_is_left_out_and_no_favorites_reads_none
         ["--delay", "30"],
         ["--slot", "8"],
         ["--timezone", "America/Denver"],
-        ["--meter"],
+        ["--no-meter"],
         ["--no-odds"],
         ["--scroll-speed", "medium"],
         ["--favorite", "nfl:CAR"],
         ["--board-policy", "3"],
+        ["--board-policy", "1"],
         ["--mute", "nba"],
         ["--mute", "nfl:DAL"],
         ["--league-weight", "nfl=1.5"],
@@ -161,12 +162,29 @@ def test_the_nfl_runner_s_digest_is_of_the_settings_in_effect() -> None:
 
 def test_the_mlb_board_names_its_policy_rules_commit_and_settings() -> None:
     versions = _mlb()
-    assert versions.policy is PolicyName.BOARD_V1 and versions.rules is RULES and versions.schema is CONFIG_SCHEMA
+    assert versions.policy is PolicyName.BOARD_V4 and versions.rules is RULES and versions.schema is CONFIG_SCHEMA
     assert versions.line() == (
-        f"versions: policy omni-board-policy/1 | config omni-config/1 {versions.config.digest}"
+        f"versions: policy omni-board-policy/4 | config omni-config/1 {versions.config.digest}"
         " | rules omni-rules/2026.1 | models none | source 7518dd6 | migrations none"
     )
     assert _mlb("--board-policy", "3").policy is PolicyName.BOARD_V3  # the run's policy is the one its settings chose
+    assert _mlb("--board-policy", "1").policy is PolicyName.BOARD_V1
+
+
+def test_by_default_the_board_runs_policy_4_with_the_meter_on_and_names_policy_5_in_shadow_and_its_model() -> None:
+    args = mlb_app._parse_args(MLB_BASE)
+    said: list[str] = []
+    models = mlb_app._shadow_models(args.shadow_model, say=said.append)
+    shadow, _ = mlb_app._shadow_policy(args, models, None, say=said.append)
+    versions = mlb_app._versions(args, COMMIT, models, shadow)
+    assert versions.header() == (
+        f"versions: policy omni-board-policy/4 | config omni-config/1 {versions.config.digest}"
+        " | rules omni-rules/2026.1 | models NFL wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4"
+        " | shadow omni-board-policy/5 over omni-board-policy/4"
+    )
+    canonical = versions.config.canonical()
+    assert "meter=on;" in canonical and "policy=omni-board-policy/4;" in canonical
+    assert _mlb("--no-meter").config.canonical() == canonical.replace("meter=on;", "meter=off;")
 
 
 def test_the_retired_policy_2_flag_decides_as_policy_3_and_its_versions_line_records_the_reading() -> None:
@@ -190,8 +208,8 @@ def test_the_mlb_board_s_settings_render_the_board_policy_s_own() -> None:
     flags = ["--mute", "nfl:dal", "--mute", "nba", "--league-weight", "nfl=1.5", "--no-promotions", "--nfl-delay", "30"]
     canonical = _mlb(*flags, "--no-preseason-nerf", "--no-postseason-buff").config.canonical()
     assert canonical == (
-        "delay=45s;favorites=mlb:ATL,mlb:COL;league_weights=nfl=1.5;meter=off;mutes=nba,nfl:DAL;nfl_delay=30s;odds=on;"
-        "policy=omni-board-policy/1;postseason_buff=off;preseason_nerf=off;profile=quad_128x64;promotions=off;"
+        "delay=45s;favorites=mlb:ATL,mlb:COL;league_weights=nfl=1.5;meter=on;mutes=nba,nfl:DAL;nfl_delay=30s;odds=on;"
+        "policy=omni-board-policy/4;postseason_buff=off;preseason_nerf=off;profile=quad_128x64;promotions=off;"
         "scroll_speed=slow;takeover_cap=30s;timezone=America/New_York;turn=12s"
     )
     default = _mlb().config.canonical()
@@ -233,7 +251,7 @@ def test_nba_s_delay_tier_and_period_style_render_only_on_a_board_that_runs_nba(
 
 
 def test_a_board_policy_setting_given_as_its_default_is_the_default() -> None:
-    assert _mlb("--board-policy", "1", "--league-weight", "mlb=1").config == _mlb().config
+    assert _mlb("--board-policy", "4", "--league-weight", "mlb=1", "--meter").config == _mlb().config
 
 
 def test_a_bare_favorite_is_the_same_setting_and_its_migration_is_recorded_with_the_entry_as_given(

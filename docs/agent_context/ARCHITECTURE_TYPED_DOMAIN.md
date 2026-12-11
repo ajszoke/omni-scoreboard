@@ -651,13 +651,13 @@ Plays travel with each game's feed, not in `ProviderUpdate`.
   questions, what next and whether the card up yields, keeping the board's contract (dwell from the
   commit, protected minimums, hand-off to a final, frames). Its decisions reach the trace with their
   factors and a plain "why this card" line (`omni/app/trace.py`).
-- **Settings** (`omni/policy/settings.py`): `--board-policy 1|3|4` (the retired `2` is read as 3; `4` is 3 with an NFL
-  game in the primetime window of `omni/domain/primetime.py` ranked as a second favorite, `omni/policy/pool.py`),
-  `--mute`, `--league-weight`, `--no-promotions`, `--slot`, `--no-preseason-nerf` and `--no-postseason-buff`. The
-  season stage's two settings, both on by default, live in `omni/policy/season_stage.py`: the preseason nerf drops a
-  game in the preseason one tier, through `Ranking`, which the pool and the director's own-card and naming checks
-  share; the postseason buff is the stakes' `J`, which the allocation weighs (`AllocationSettings.postseason_buff`).
-  A loop built without settings keeps the old bands, as the older replays do.
+- **Settings** (`omni/policy/settings.py`): `--board-policy 4|3|1` (4 unless told; the retired `2` is read as 3;
+  `4` is 3 with an NFL game in the primetime window of `omni/domain/primetime.py` ranked as a second favorite,
+  `omni/policy/pool.py`), `--mute`, `--league-weight`, `--no-promotions`, `--slot`, `--no-preseason-nerf` and
+  `--no-postseason-buff`. The season stage's two settings, both on by default, live in `omni/policy/season_stage.py`:
+  the preseason nerf drops a game in the preseason one tier, through `Ranking`, which the pool and the director's
+  own-card and naming checks share; the postseason buff is the stakes' `J`, which the allocation weighs
+  (`AllocationSettings.postseason_buff`). A loop built without settings keeps the old bands, as the older replays do.
 - **Promotions name their event:** every scored offer names a card fixed for that event's revision (an MLB
   big-play card; NFL's per-play card, `<game>:play:<moment>:r<revision>`, the field its answer showed with the
   play as caption). A view that no longer carries an offer withdraws it; a story that aired is never promoted

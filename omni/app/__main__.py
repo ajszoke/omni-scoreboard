@@ -22,12 +22,12 @@ the day's games alone, so NBA's cards have no captions, stat panels or foul coun
 the default, or ``pips`` (four quarter pips). Each live NBA game's foul count is kept under ``--state-dir``
 (`omni.app.nba_fouls_store`), so a restart takes it up again instead of leaving the period's fouls blank.
 
-The board policy's settings (`omni.policy.settings.PolicySettings`): ``--board-policy`` picks the policy
-(``1``, `omni-board-policy/1`, unless you say ``3`` or ``4``: the ranked policies are opt-in until their live path has
-passed a staffed dogfood). ``4`` is ``3`` with each primetime NFL game (off Sunday, or on a Sunday from 6:00 PM Eastern)
-ranked as a favorite (`BOARD_POLICY.md` §3.2); ``3`` stays for rollback. ``2`` is retired but still accepted, so a launch line
-written for it runs: it's read as ``3``, and the app says so as it starts and records the migration in the versions
-line, so no run passes for one under policy 2.
+The board policy's settings (`omni.policy.settings.PolicySettings`): ``--board-policy`` picks the policy, ``4``
+(`omni-board-policy/4`) unless you say ``3`` or ``1``. ``4`` is ``3`` with each primetime NFL game (off Sunday, or on a
+Sunday from 6:00 PM Eastern) ranked as a favorite (`BOARD_POLICY.md` §3.2); ``3`` stays for rollback, and ``1`` is the
+scheduler's old bands. ``2`` is retired but still accepted, so a launch line written for it runs: it's read as ``3``,
+and the app says so as it starts and records the migration in the versions line, so no run passes for one under
+policy 2.
 ``--mute LEAGUE`` or ``--mute LEAGUE:TEAM`` keeps a league or a team off the board (repeatable; a team is checked as a
 favorite is); ``--league-weight LEAGUE=W`` weighs a league's share, from 0.5 to 2 (repeatable); ``--no-promotions``
 keeps big moments elsewhere from cutting in; and ``--slot`` is the turn, from 8 to 30 seconds. A setting out of bounds
@@ -52,12 +52,12 @@ error that names the entry.
 The trace opens with what the run decides with (`omni.app.versions`): the board policy, a digest of the
 settings that change its decisions (spelled out on the line under it), the rule table, and the commit.
 
-The live win meter is off unless ``--meter`` is given. With it, and with ``OMNI_CLOUD_URL`` and
-``OMNI_CLOUD_TOKEN`` in the environment or a git-ignored ``.env``, MLB's meter reads Omni's market
-service (``cloud/``); without them it reads Polymarket's public quotes. Either way MLB's model takes
-over when the market has nothing. NFL's and NBA's meters always read Polymarket's public quotes, each league through
-its own reader at its own pace (NFL's every 5 s, since each play is rated by how far the market moved across it): the
-market service files their games under its own listing's ids, which aren't the board's.
+The live win meter is on unless ``--no-meter`` is given. With ``OMNI_CLOUD_URL`` and ``OMNI_CLOUD_TOKEN`` in the
+environment or a git-ignored ``.env``, MLB's meter reads Omni's market service (``cloud/``); without them it reads
+Polymarket's public quotes. Either way MLB's model takes over when the market has nothing. NFL's and NBA's meters
+always read Polymarket's public quotes, each league through its own reader at its own pace (NFL's every 5 s, since
+each play is rated by how far the market moved across it): the market service files their games under its own
+listing's ids, which aren't the board's.
 The pregame odds (Bovada's coupon, MLB's and NBA's) are on unless ``--no-odds``. NFL's pregame card counts the
 clubs' regular-season records from nflverse's schedule release (CC BY 4.0), read at most once a day, never through
 NFLMeta, and kept under ``--state-dir`` (`omni.app.nfl_records`).
@@ -216,9 +216,10 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--board-policy",
         choices=sorted({*_POLICIES, *_RETIRED_POLICIES}),
-        default="1",
-        help="the board policy that shares the airtime: 1, 3 (leverage, ranked favorites, promotions; opt-in) or 4"
-        " (3, with NFL primetime games ranked as favorites) (default 1); 2 is retired and read as 3",
+        default="4",
+        help="the board policy that shares the airtime: 4 (3, with NFL primetime games ranked as favorites; the"
+        " default), 3 (leverage, ranked favorites, promotions) or 1 (the scheduler's old bands); 2 is retired and"
+        " read as 3",
     )
     parser.add_argument(
         "--mute",
@@ -261,8 +262,9 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--no-odds", action="store_true", help="leave sportsbook odds off the pregame card")
     parser.add_argument(
         "--meter",
-        action="store_true",
-        help="show the live win meter (MLB's market, then its model; NFL's and NBA's market); off by default",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="show the live win meter: MLB's market, then its model; NFL's and NBA's market (default on)",
     )
     parser.add_argument(
         "--scroll-speed",
@@ -707,7 +709,7 @@ class _Mlb:
 def _mlb(
     args: argparse.Namespace, clock: SystemClock, ledger: QuotaLedger, zone: ZoneInfo, source: SourceRevision
 ) -> _Mlb:  # pragma: no cover - drives the network
-    """MLB's sources, from the flags: odds unless ``--no-odds``, the live meter's market with ``--meter``."""
+    """MLB's sources, from the flags: odds unless ``--no-odds``, the live meter's market unless ``--no-meter``."""
     import statsapi  # noqa: F401  (ensures the dependency is present before we start)
 
     from omni.app.planned_mlb import mlb_accounts

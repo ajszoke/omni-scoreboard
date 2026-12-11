@@ -19,9 +19,9 @@ game as any other, and weighed a postseason game's stakes as the buff on does.
   leverage (§3.4); the rest is as designed.
 - **Built** with NFL on the shared board (2026-11-17), on H5's types: `ARCHITECTURE_TYPED_DOMAIN.md`, "The
   board policy". The app decides with it under `--board-policy 3`; `--board-policy 2` is still accepted, is read
-  as 3, and says so at startup and in the versions line. The default stays `--board-policy 1`, the scheduler's
-  old bands (`omni/queue/scheduler.py`), until the policy's live path passes its gates (`STATUS.md`), and the NFL
-  single-game runner keeps its own focus as the rollback.
+  as 3, and says so at startup and in the versions line. `--board-policy 4` (`/3` with primetime) is the default
+  since 2026-12-10, the owner's rule; `--board-policy 1`, the scheduler's old bands (`omni/queue/scheduler.py`),
+  stays selectable, and the NFL single-game runner keeps its own focus as the rollback.
 - **In shadow:** `omni-board-policy/5`, `/4` plus the red-zone factor (§3.6): a layer over the board's own policy.
   It runs beside the board whenever the board runs `/3` or `/4` (since 2026-12-10; `--no-shadow` turns it off), for
   the trace alone, and no setting can choose it to drive the board.

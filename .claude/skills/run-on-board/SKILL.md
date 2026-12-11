@@ -47,9 +47,9 @@ scp tools/pi/sshd-omni-keepalive.conf omni-board: && ssh omni-board \
 
 **Launch** from the **main checkout** (`/opt/omni-scoreboard`). The expiry sweep's roots are the checkout's own
 `build/` folders, so a board run from a worktree sweeps the wrong ones. The user's defaults are:
-- odds on (`--meter`);
-- policy 4 (`--board-policy 4`: the ranked policy 3, with NFL primetime games ranked as favorites; `3` is the
-  rollback, and the retired `2` is read as 3 and says so);
+- the live win meter on (a code default since 2026-12-10; `--no-meter` turns it off);
+- policy 4, the ranked policy 3 with NFL primetime games ranked as favorites (a code default since 2026-12-10;
+  `--board-policy 3` is the rollback, and the retired `2` is read as 3 and says so);
 - policy 5 in shadow (permanent since 2026-12-10): /4 plus the red-zone factor, run beside the board for the trace
   alone. It decides nothing the board shows. It's a code default under policy 4 or 3, with its model, so the launch
   names no flag for it (`--no-shadow` turns it off);
@@ -59,7 +59,7 @@ scp tools/pi/sshd-omni-keepalive.conf omni-board: && ssh omni-board \
 
 ```bash
 cd /opt/omni-scoreboard && setsid -f .venv/bin/python -m omni.app --profile quad_128x64 \
-    --leagues nfl,nba --board-policy 4 --nflmeta-plan builder --balldontlie-plan all-star --meter \
+    --leagues nfl,nba --nflmeta-plan builder --balldontlie-plan all-star \
     --favorite nfl:CAR --favorite nba:CHA --scroll-speed medium --timezone America/Denver \
     --sink-command "ssh -o ServerAliveInterval=15 omni-board sudo python3 omni/board_frame_sink.py --brightness 80" \
     >> build/logs/round-robin-live.log 2>&1
