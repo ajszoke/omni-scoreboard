@@ -59,6 +59,7 @@ from omni.app.receiver import (
 )
 from omni.core.clock import MonotonicTime
 from omni.core.enum import PanelProfile, StrEnumMixin
+from omni.core.log_line import log_line
 from omni.panels.geometry import geometry_for
 from omni.renderers.canvas import Canvas
 from omni.renderers.pillow_canvas import PillowCanvas
@@ -613,7 +614,7 @@ class SinkProcess:
         spawn: Callable[[list[str]], ChildProcess] = _spawn,
         respawn_after: timedelta = RESPAWN_AFTER,
         monotonic: Callable[[], float] = time.monotonic,
-        log: Callable[[str], None] = print,
+        log: Callable[[str], None] = log_line,
     ) -> None:
         self._command = list(command)
         self._link = link

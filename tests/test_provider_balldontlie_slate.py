@@ -34,6 +34,7 @@ from omni.providers.balldontlie import (
     SlatePoll,
     Unreadable,
 )
+from omni.policy.season_stage import in_preseason
 from omni.providers.nba_teams import NbaTeamRegistry
 from tests.balldontlie_feed import GAME, RATE, ScriptedFetch, final_row, ok, scheduled_row, slate_row, team
 
@@ -224,6 +225,13 @@ def test_timeouts_and_bonus_the_feed_leaves_null_are_unsaid() -> None:
 
 def test_postseason_games_say_so() -> None:
     assert _game(slate_row(postseason=True)).game.stage is SeasonStage.POSTSEASON
+
+
+@pytest.mark.parametrize("postseason", [False, True])
+def test_no_nba_game_is_known_to_be_in_the_preseason_so_the_nerf_leaves_each_alone(postseason: bool) -> None:
+    """BALLDONTLIE's one stage mark is ``postseason``: any other game reads as the regular season's."""
+    game = _game(slate_row(postseason=postseason)).game
+    assert game.stage is (SeasonStage.POSTSEASON if postseason else SeasonStage.REGULAR) and not in_preseason(game)
 
 
 @pytest.mark.parametrize(

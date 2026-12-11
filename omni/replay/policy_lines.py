@@ -7,9 +7,9 @@ instant in seconds since the replay's start on its running clock, as the board's
 is left out: the replay's header names it.
 
 - ``base``: a base turn at its first frame, or its game winning again (``again``): its game's ``G`` and what it
-  rests on, ``F``, ``T`` and ``Q``; its target share of the base airtime, its league's, and within its league; its
-  actual share so far; its debt and its league's; a rescue's misses; the favorites' break it's a guest of; and the
-  "why this card" sentence;
+  rests on, ``F`` (marked ``primetime`` or ``preseason`` when that set it), ``T`` and ``Q``; its target share of the
+  base airtime, its league's, and within its league; its actual share so far; its debt and its league's; a rescue's
+  misses; the favorites' break it's a guest of; and the "why this card" sentence;
 - ``promote``: a promoted card's confirmed start, with its ``I``, the bar and its context, the hold's deadline, the
   cooldown it starts and why; ``wait``: why a candidate didn't start, each time that changes; ``unspent``: a cued
   promotion rejected at its first frame;
@@ -41,6 +41,7 @@ from omni.tower.decisions import (
     YieldNote,
     aired_words,
     event_words,
+    f_words,
     factored_words,
     judged_words,
     red_zone_words,
@@ -86,7 +87,7 @@ def _base(note: BaseTurnNote) -> str:
     actual = f"{note.actual:.2%}" if note.actual is not None else "-"
     line = (
         f"base    {note.card.raw}  ({reason})"
-        f" | G {weight.g:.3f} {weight.status.value} F {weight.f:.2f}{' primetime' if weight.primetime else ''}"
+        f" | G {weight.g:.3f} {weight.status.value} {f_words(weight)}"
         f" T {weight.t:.3f} Q {weight.q:.3f}"
         f" | target {note.target:.2%} (league {note.league_target:.2%}, {note.within_league:.2%} within)"
         f" | actual {actual} | debt {note.debt:+.2f}s (league {note.league_debt:+.2f}s)"

@@ -79,6 +79,9 @@ def test_an_offer_names_the_play_s_own_card_which_a_later_play_never_changes() -
     assert card.timing.available_at == T + timedelta(seconds=53)
     assert card.timing.expires_at == T + timedelta(seconds=173)  # as long as its offer stands
     assert _view(board, 65).offers == (score,)
+    assert board.caption(GAME) == "play 57"  # a score holds the live card's line until a frame has carried it
+    board.show(GAME)
+    board.at(95, GAME)  # and a turn of the card after that
     assert board.caption(GAME) == "play 58"  # the live card has moved on to the routine snap
     assert board.queue.card(KEY) is card  # the offered card hasn't
 

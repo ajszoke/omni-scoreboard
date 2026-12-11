@@ -419,6 +419,59 @@ def test_a_play_first_seen_with_a_ruling_is_major_when_it_scored_or_turned_the_b
     assert not play(4, "END QUARTER 1", "end_period").scored_or_turned_over
 
 
+def test_a_play_says_whether_it_put_points_up_and_whether_it_gave_the_ball_over_as_it_now_stands() -> None:
+    wiped_out = "X.P punts 45 yards to CIN 20.PENALTY on CIN-A.C, Running Into the Kicker, 5 yards - No Play."
+    events = _ledger().absorb(
+        [
+            play(1, "D, TOUCHDOWN.", "rushing_touchdown", touchdown=True),
+            play(2, "D", "rush", touchdown=True, interception=True),  # a pick six: points, and the ball went over
+            play(3, "D", "fumble_return_touchdown", touchdown=True, fumble_lost=True),
+            play(4, "D", "safety"),  # the free kick after it gives the ball over, not the safety
+            play(5, "D", "field_goal_good", field_goal=FieldGoalResult.MADE),
+            play(6, "D", "other", field_goal=FieldGoalResult.MISSED),  # the ball goes over
+            play(7, "D", "rush", fumble_lost=True),
+            play(8, "D", "pass_interception_return", interception=True),
+            play(9, "X.K kicks 65 yards from PIT 35 to CIN 0. Touchback.", "kickoff"),
+            play(10, "X.P punts 45 yards to CIN 20, Center-X.L. Fair catch by X.R.", "punt"),
+            play(11, "D", "punt_return_touchdown", touchdown=True),  # a kick returned for a score: both
+            play(12, "D", "kickoff_return_touchdown", touchdown=True),
+            play(13, "D", "punt", fumble_lost=True),  # muffed and lost: still the ball going over
+            play(14, "D", "blocked_punt"),
+            play(15, "D", "rush", yards_gained=3),
+            play(16, wiped_out, "punt"),  # a flag wiped it out: the ball stayed
+        ]
+    )
+    assert [(event.scored, event.changes_hands) for event in events] == [
+        (True, False),
+        (True, True),
+        (True, True),
+        (True, False),
+        (True, False),
+        (False, True),
+        (False, True),
+        (False, True),
+        (False, True),
+        (False, True),
+        (True, True),
+        (True, True),
+        (False, True),
+        (False, True),
+        (False, False),
+        (False, False),
+    ]
+    kickoff, punt = events[8], events[9]
+    assert not kickoff.must_show and not punt.must_show  # routine: neither holds a game's line
+    ledger = _ledger()
+    ledger.absorb([play(1, "D, TOUCHDOWN.", "rushing_touchdown", touchdown=True)])
+    converted = "D, TOUCHDOWN. X.K extra point is GOOD."
+    (try_,) = ledger.absorb(
+        [play(1, converted, "rushing_touchdown", 2, touchdown=True, extra_point=ConversionResult.GOOD)]
+    )
+    assert try_.kind is FootballEventKind.CONVERSION and not try_.scored and not try_.changes_hands  # its touchdown's
+    marker = play(17, "END QUARTER 1", "end_period")
+    assert not marker.scored and not marker.changes_hands
+
+
 def test_each_play_by_play_code_reads_as_the_boards_abbreviation_and_any_other_code_as_written() -> None:
     assert PLAY_BY_PLAY_CODES == {"BLT": "BAL", "CLV": "CLE", "ARZ": "ARI", "HST": "HOU", "LA": "LAR"}
     assert [club_code(code) for code in ("BLT", "CLV", "ARZ", "HST", "LA")] == ["BAL", "CLE", "ARI", "HOU", "LAR"]

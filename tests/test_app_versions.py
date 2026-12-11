@@ -89,15 +89,18 @@ def test_a_setting_a_runner_doesn_t_have_is_left_out_and_no_favorites_reads_none
         ["--delay", "30"],
         ["--slot", "8"],
         ["--timezone", "America/Denver"],
-        ["--meter"],
+        ["--no-meter"],
         ["--no-odds"],
         ["--scroll-speed", "medium"],
         ["--favorite", "nfl:CAR"],
         ["--board-policy", "3"],
+        ["--board-policy", "1"],
         ["--mute", "nba"],
         ["--mute", "nfl:DAL"],
         ["--league-weight", "nfl=1.5"],
         ["--no-promotions"],
+        ["--no-preseason-nerf"],
+        ["--no-postseason-buff"],
         ["--nfl-delay", "30"],
     ],
 )
@@ -159,12 +162,29 @@ def test_the_nfl_runner_s_digest_is_of_the_settings_in_effect() -> None:
 
 def test_the_mlb_board_names_its_policy_rules_commit_and_settings() -> None:
     versions = _mlb()
-    assert versions.policy is PolicyName.BOARD_V1 and versions.rules is RULES and versions.schema is CONFIG_SCHEMA
+    assert versions.policy is PolicyName.BOARD_V4 and versions.rules is RULES and versions.schema is CONFIG_SCHEMA
     assert versions.line() == (
-        f"versions: policy omni-board-policy/1 | config omni-config/1 {versions.config.digest}"
+        f"versions: policy omni-board-policy/4 | config omni-config/1 {versions.config.digest}"
         " | rules omni-rules/2026.1 | models none | source 7518dd6 | migrations none"
     )
     assert _mlb("--board-policy", "3").policy is PolicyName.BOARD_V3  # the run's policy is the one its settings chose
+    assert _mlb("--board-policy", "1").policy is PolicyName.BOARD_V1
+
+
+def test_by_default_the_board_runs_policy_4_with_the_meter_on_and_names_policy_5_in_shadow_and_its_model() -> None:
+    args = mlb_app._parse_args(MLB_BASE)
+    said: list[str] = []
+    models = mlb_app._shadow_models(args.shadow_model, say=said.append)
+    shadow, _ = mlb_app._shadow_policy(args, models, None, say=said.append)
+    versions = mlb_app._versions(args, COMMIT, models, shadow)
+    assert versions.header() == (
+        f"versions: policy omni-board-policy/4 | config omni-config/1 {versions.config.digest}"
+        " | rules omni-rules/2026.1 | models NFL wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4"
+        " | shadow omni-board-policy/5 over omni-board-policy/4"
+    )
+    canonical = versions.config.canonical()
+    assert "meter=on;" in canonical and "policy=omni-board-policy/4;" in canonical
+    assert _mlb("--no-meter").config.canonical() == canonical.replace("meter=on;", "meter=off;")
 
 
 def test_the_retired_policy_2_flag_decides_as_policy_3_and_its_versions_line_records_the_reading() -> None:
@@ -186,13 +206,32 @@ def test_a_header_written_under_the_retired_policy_2_still_reads_back_as_its_nam
 
 def test_the_mlb_board_s_settings_render_the_board_policy_s_own() -> None:
     flags = ["--mute", "nfl:dal", "--mute", "nba", "--league-weight", "nfl=1.5", "--no-promotions", "--nfl-delay", "30"]
-    canonical = _mlb(*flags).config.canonical()
+    canonical = _mlb(*flags, "--no-preseason-nerf", "--no-postseason-buff").config.canonical()
     assert canonical == (
-        "delay=45s;favorites=mlb:ATL,mlb:COL;league_weights=nfl=1.5;meter=off;mutes=nba,nfl:DAL;nfl_delay=30s;odds=on;"
-        "policy=omni-board-policy/1;profile=quad_128x64;promotions=off;scroll_speed=slow;takeover_cap=30s;"
-        "timezone=America/New_York;turn=12s"
+        "delay=45s;favorites=mlb:ATL,mlb:COL;league_weights=nfl=1.5;meter=on;mutes=nba,nfl:DAL;nfl_delay=30s;odds=on;"
+        "policy=omni-board-policy/4;postseason_buff=off;preseason_nerf=off;profile=quad_128x64;promotions=off;"
+        "scroll_speed=slow;takeover_cap=30s;timezone=America/New_York;turn=12s"
     )
-    assert "league_weights=none;" in _mlb().config.canonical() and "mutes=none;" in _mlb().config.canonical()
+    default = _mlb().config.canonical()
+    assert "league_weights=none;" in default and "mutes=none;" in default
+    # Each season-stage setting is on unless turned off, and said either way.
+    assert "postseason_buff=on;preseason_nerf=on;" in default
+
+
+def test_the_preseason_nerf_is_on_unless_turned_off_and_said_as_given() -> None:
+    assert mlb_app._parse_args(MLB_BASE).settings.preseason_nerf is True
+    assert mlb_app._parse_args([*MLB_BASE, "--no-preseason-nerf"]).settings.preseason_nerf is False
+    assert _mlb("--preseason-nerf").config == _mlb().config  # given as its default, it's the default
+    assert _mlb("--no-preseason-nerf", "--preseason-nerf").config == _mlb().config  # the last one given stands
+
+
+def test_the_postseason_buff_is_on_unless_turned_off_and_said_as_given() -> None:
+    assert mlb_app._parse_args(MLB_BASE).settings.postseason_buff is True
+    off = mlb_app._parse_args([*MLB_BASE, "--no-postseason-buff"]).settings
+    assert off.postseason_buff is False and off.preseason_nerf is True  # the twins are set apart
+    assert _mlb("--postseason-buff").config == _mlb().config  # given as its default, it's the default
+    assert _mlb("--no-postseason-buff", "--postseason-buff").config == _mlb().config  # the last one given stands
+    assert _mlb("--no-postseason-buff").config.digest != _mlb("--no-preseason-nerf").config.digest
 
 
 def test_nba_s_delay_tier_and_period_style_render_only_on_a_board_that_runs_nba() -> None:
@@ -212,7 +251,7 @@ def test_nba_s_delay_tier_and_period_style_render_only_on_a_board_that_runs_nba(
 
 
 def test_a_board_policy_setting_given_as_its_default_is_the_default() -> None:
-    assert _mlb("--board-policy", "1", "--league-weight", "mlb=1").config == _mlb().config
+    assert _mlb("--board-policy", "4", "--league-weight", "mlb=1", "--meter").config == _mlb().config
 
 
 def test_a_bare_favorite_is_the_same_setting_and_its_migration_is_recorded_with_the_entry_as_given(
@@ -333,14 +372,17 @@ def test_a_source_revision_git_can_t_give_is_unknown(error: Exception) -> None:
 # --- a policy in shadow -----------------------------------------------------------------------------------------
 
 SHADOW_FLAGS = ["--shadow-model", "wp-fastr-2.1.0", "--shadow-policy", "5"]
-SHADOWED = [*MLB_BASE, "--board-policy", "4", *SHADOW_FLAGS]  # the owner's board, with the shadow beside it
 
 
+@pytest.mark.parametrize("named", [[], ["--shadow-policy", "5"], SHADOW_FLAGS])
 @pytest.mark.parametrize("board", ["4", "3"])
-def test_policy_5_runs_in_shadow_over_the_board_s_policy_and_the_header_names_it_and_its_base_last(board: str) -> None:
-    args = mlb_app._parse_args([*MLB_BASE, "--board-policy", board, *SHADOW_FLAGS])
+def test_policy_5_runs_in_shadow_over_a_ranked_board_unless_told_not_to_and_the_header_names_it_and_its_base_last(
+    board: str, named: list[str]
+) -> None:
+    args = mlb_app._parse_args([*MLB_BASE, "--board-policy", board, *named])  # named or not, it's the same run
     said: list[str] = []
     models = mlb_app._shadow_models(args.shadow_model, say=said.append)
+    assert models == (_loaded_nfl_wp(),)  # its model comes with it, once
     shadow, lens = mlb_app._shadow_policy(args, models, None, say=said.append)
     policy = PolicyName(f"omni-board-policy/{board}")
     assert shadow == v5_rules(policy) and lens is not None and lens.model is ModelId.NFL_WP_FASTR_2_1_0
@@ -353,31 +395,53 @@ def test_policy_5_runs_in_shadow_over_the_board_s_policy_and_the_header_names_it
     assert versions.header().endswith(
         f"[shadow:td-ref] manifest cd285638f9a4 | shadow omni-board-policy/5 over {policy}"
     )
-    plain = mlb_app._parse_args([*MLB_BASE, "--board-policy", board])
-    assert versions.config == mlb_app._versions(plain, COMMIT).config  # a shadow isn't a setting the board decides by
-    assert mlb_app._shadow_policy(plain, (), None, say=pytest.fail) == (None, None)
-    assert " | shadow" not in mlb_app._versions(plain, COMMIT).header()
+    off = mlb_app._parse_args([*MLB_BASE, "--board-policy", board, "--no-shadow"])
+    assert off.shadow is None and off.shadow_model == []  # and no model loaded for it
+    assert versions.config == mlb_app._versions(off, COMMIT).config  # a shadow isn't a setting the board decides by
+    said.clear()
+    assert mlb_app._shadow_policy(off, (), None, say=said.append) == (None, None)
+    assert said == ["omni.app: omni-board-policy/5 isn't running in shadow: --no-shadow"]
+    assert mlb_app._versions(off, COMMIT).header().endswith(" | models none")
     assert str(ShadowVersion(PolicyName.BOARD_V3)) == "omni-board-policy/3"
 
 
-def test_policy_5_s_shadow_is_off_when_its_model_didn_t_load() -> None:
-    args = mlb_app._parse_args(SHADOWED)
+def test_under_policy_1_no_policy_runs_in_shadow_and_the_app_says_why() -> None:
+    args = mlb_app._parse_args([*MLB_BASE, "--board-policy", "1"])
+    assert args.shadow is None and args.shadow_model == []
     said: list[str] = []
     assert mlb_app._shadow_policy(args, (), None, say=said.append) == (None, None)
-    assert said == ["omni.app: omni-board-policy/5 isn't running in shadow: its model didn't pass its checks"]
+    assert said == [
+        "omni.app: omni-board-policy/5 isn't running in shadow: it layers over policy 3 or 4, and the board runs"
+        " omni-board-policy/1"
+    ]
+
+
+def test_policy_5_s_shadow_is_off_when_its_model_didn_t_load_and_the_app_starts_without_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refused = LoadRefused(model=ModelId.NFL_WP_FASTR_2_1_0, reason=Refusal.DIGEST_MISMATCH, detail="x.bin altered")
+    monkeypatch.setattr(mlb_app, "load", lambda model: refused)
+    args = mlb_app._parse_args([*MLB_BASE, "--board-policy", "4"])
+    said: list[str] = []
+    models = mlb_app._shadow_models(args.shadow_model, say=said.append)
+    assert models == () and mlb_app._shadow_policy(args, models, None, say=said.append) == (None, None)
+    assert said == [
+        f"omni.app: {refused}",
+        "omni.app: omni-board-policy/5 isn't running in shadow: its model didn't pass its checks",
+    ]
+    assert mlb_app._versions(args, COMMIT, models).header().endswith(" | models none")  # the board runs as ever
 
 
 @pytest.mark.parametrize(
     "flags, error",
     [
         (["--board-policy", "5"], "invalid choice"),  # never a policy the board decides by
-        (["--shadow-model", "wp-fastr-2.1.0", "--shadow-policy", "5"], "beside --board-policy 4 or 3"),
-        (["--board-policy", "3", "--shadow-policy", "5"], "needs --shadow-model wp-fastr-2.1.0"),
-        (["--board-policy", "4", "--shadow-policy", "5"], "needs --shadow-model wp-fastr-2.1.0"),
+        (["--board-policy", "1", "--shadow-policy", "5"], "beside --board-policy 4 or 3"),
+        (["--board-policy", "4", "--shadow-policy", "5", "--no-shadow"], "not allowed with argument --shadow-policy"),
         (["--board-policy", "3", "--shadow-policy", "4"], "invalid choice"),  # primetime is the board's, not a shadow
     ],
 )
-def test_policy_5_can_t_drive_the_board_and_runs_only_beside_policy_4_or_3_with_its_model(
+def test_policy_5_can_t_drive_the_board_and_runs_only_beside_policy_4_or_3(
     flags: list[str], error: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit):

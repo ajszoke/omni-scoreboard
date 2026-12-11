@@ -10,12 +10,16 @@ board's abbreviations.
 A `FootballEvent` is what a board's play strip shows: a play, a timeout, a review's result, a conversion
 or an injury, already put into a headline, a description, and the involved players' lines for the game.
 A score, a turnover or a ruling is *major*: still worth showing when the strip has fallen behind the field.
+A play that scored or turned the ball over, or points no play accounts for, is also *must-show*: the shared
+board's line for its game holds it until it has been shown once (`omni.app.nfl_pipeline`). An event says, as
+its play now stands, whether it put points on the board (``scored``) and whether the ball went to the other
+side (``changes_hands``: a kick, a punt or a turnover), so the line knows when the game has moved past it.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
 from typing import Any
@@ -159,6 +163,8 @@ _SPANNING = frozenset(
 # A touchdown or a safety is toned as a score, or as a turnover when the defense scores it (a pick six).
 _MAJOR_TONES = frozenset({PlayTone.SCORE, PlayTone.TURNOVER})
 _MAJOR_KINDS = frozenset({FootballEventKind.SCORE, FootballEventKind.REVIEW})
+# What a must-show can be: a play, or points no play accounts for. A ruling and a try follow a play already told.
+_MUST_SHOW_KINDS = frozenset({FootballEventKind.PLAY, FootballEventKind.SCORE})
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,6 +192,10 @@ class FootballEvent:
     play: int | None = None  # the number of the play-by-play row it's about; None when no row is behind it
     written_at: datetime | None = None  # when the feed wrote that row (or the correction this entry announces)
     scored_or_turned_over: bool = False  # the play behind it did, however its summary is toned
+    # Points on the board, either side's: the play behind it put them there as it now stands, or no play accounts for
+    # them. A try is its own entry, and a ruling follows a play already told, so neither carries this or the next.
+    scored: bool = False
+    changes_hands: bool = False  # the play behind it gave the ball to the other side: a kick, a punt or a turnover
 
     @property
     def major(self) -> bool:
@@ -193,6 +203,14 @@ class FootballEvent:
         first seen with a ruling on it is toned as the ruling). Everything else is routine: a play, a
         stoppage, a flag, an injury."""
         return self.kind in _MAJOR_KINDS or self.summary.tone in _MAJOR_TONES or self.scored_or_turned_over
+
+    @property
+    def must_show(self) -> bool:
+        """Whether a game's line must show it once: a play that, as it now stands, scored (a touchdown, a made field
+        goal, a safety, a defensive or return score) or turned the ball over (an interception, a lost fumble, or a
+        missed or blocked kick, after which the ball goes over), or points the scoreboard shows that no play accounts
+        for. A ruling and a try are major, but they follow a play the line has told already."""
+        return self.kind in _MUST_SHOW_KINDS and self.major
 
     @property
     def label(self) -> EntryLabel:
@@ -336,6 +354,18 @@ class FootballPlay:
         ball over (an interception, a lost fumble, a missed or blocked kick), however a ruling on it is worded."""
         return self.play_type not in _MARKERS and _standing(self, self.text).tone in _MAJOR_TONES
 
+    @property
+    def scored(self) -> bool:
+        """Whether the play, as it now stands, put points on the board, either side's: a touchdown (a defense's or a
+        return's too), a safety, a made field goal. The try after a touchdown is its own."""
+        return self.play_type not in _MARKERS and _standing(self, self.text).scored
+
+    @property
+    def changes_hands(self) -> bool:
+        """Whether the play, as it now stands, gave the ball to the other side: a kickoff or a punt, or a turnover
+        (an interception, a lost fumble, a missed or blocked kick)."""
+        return self.play_type not in _MARKERS and _standing(self, self.text).changes_hands
+
 
 class _Gain(Enum):
     """A play the strip names by its yardage: "4 YARD RUN", "RUN, NO GAIN", "7 YARD SACK"."""
@@ -360,12 +390,24 @@ class _Gain(Enum):
 
 @dataclass(frozen=True, slots=True)
 class _Reading:
-    """How a play type reads on the strip: a fixed headline (``{team}`` fills in), or its yardage."""
+    """How a play type reads on the strip: a fixed headline (``{team}`` fills in), or its yardage. Its tone says
+    whether it scored or turned the ball over, but for a kick or a punt, which give the ball over though no turnover
+    (``kicked``), and a defense's touchdown, toned as the turnover it was (``defense_scored``)."""
 
     tone: PlayTone
     headline: str = ""
     kind: FootballEventKind = FootballEventKind.PLAY
     gain: _Gain | None = None
+    kicked: bool = False
+    defense_scored: bool = False
+
+    @property
+    def scored(self) -> bool:
+        return self.tone is PlayTone.SCORE or self.defense_scored
+
+    @property
+    def changes_hands(self) -> bool:
+        return self.tone is PlayTone.TURNOVER or self.kicked
 
 
 _STANDARD, _SCORE, _ALERT, _TURNOVER = PlayTone.STANDARD, PlayTone.SCORE, PlayTone.ALERT, PlayTone.TURNOVER
@@ -374,19 +416,19 @@ _READINGS: dict[FootballPlayType, _Reading] = {
     FootballPlayType.PASS_INCOMPLETION: _Reading(_STANDARD, "INCOMPLETE"),
     FootballPlayType.PASS_INTERCEPTION_RETURN: _Reading(_TURNOVER, "INTERCEPTION"),
     FootballPlayType.PASSING_TOUCHDOWN: _Reading(_SCORE, "TOUCHDOWN {team}"),
-    FootballPlayType.INTERCEPTION_RETURN_TOUCHDOWN: _Reading(_TURNOVER, "PICK SIX"),
+    FootballPlayType.INTERCEPTION_RETURN_TOUCHDOWN: _Reading(_TURNOVER, "PICK SIX", defense_scored=True),
     FootballPlayType.RUSH: _Reading(_STANDARD, gain=_Gain.RUN),
     FootballPlayType.RUSHING_TOUCHDOWN: _Reading(_SCORE, "TOUCHDOWN {team}"),
     FootballPlayType.SACK: _Reading(_STANDARD, gain=_Gain.SACK),
     FootballPlayType.FUMBLE_RECOVERY_OWN: _Reading(_STANDARD, "FUMBLE, RECOVERED"),
     FootballPlayType.FUMBLE_RECOVERY_OPPONENT: _Reading(_TURNOVER, "FUMBLE LOST"),
-    FootballPlayType.FUMBLE_RETURN_TOUCHDOWN: _Reading(_TURNOVER, "FUMBLE RETURN TD"),
+    FootballPlayType.FUMBLE_RETURN_TOUCHDOWN: _Reading(_TURNOVER, "FUMBLE RETURN TD", defense_scored=True),
     FootballPlayType.SAFETY: _Reading(_SCORE, "SAFETY"),
-    FootballPlayType.KICKOFF: _Reading(_STANDARD, "KICKOFF"),
-    FootballPlayType.KICKOFF_RETURN_TOUCHDOWN: _Reading(_SCORE, "KICK RETURN TD"),
-    FootballPlayType.PUNT: _Reading(_STANDARD, "PUNT"),
-    FootballPlayType.PUNT_RETURN_TOUCHDOWN: _Reading(_SCORE, "PUNT RETURN TD"),
-    FootballPlayType.BLOCKED_PUNT: _Reading(_TURNOVER, "PUNT BLOCKED"),
+    FootballPlayType.KICKOFF: _Reading(_STANDARD, "KICKOFF", kicked=True),
+    FootballPlayType.KICKOFF_RETURN_TOUCHDOWN: _Reading(_SCORE, "KICK RETURN TD", kicked=True),
+    FootballPlayType.PUNT: _Reading(_STANDARD, "PUNT", kicked=True),
+    FootballPlayType.PUNT_RETURN_TOUCHDOWN: _Reading(_SCORE, "PUNT RETURN TD", kicked=True),
+    FootballPlayType.BLOCKED_PUNT: _Reading(_TURNOVER, "PUNT BLOCKED", kicked=True),
     FootballPlayType.FIELD_GOAL_GOOD: _Reading(_SCORE, "FIELD GOAL GOOD"),
     FootballPlayType.FIELD_GOAL_MISSED: _Reading(_TURNOVER, "FG NO GOOD"),
     FootballPlayType.BLOCKED_FIELD_GOAL: _Reading(_TURNOVER, "FG BLOCKED"),
@@ -403,8 +445,8 @@ _TEXT_READINGS: tuple[tuple[re.Pattern[str], _Reading], ...] = (
 )
 # What the flags say happened, when the row's type hasn't caught up; the first that applies wins.
 _FLAG_READINGS: tuple[tuple[tuple[str, ...], _Reading], ...] = (
-    (("touchdown", "interception"), _Reading(_TURNOVER, "PICK SIX")),
-    (("touchdown", "fumble_lost"), _Reading(_TURNOVER, "FUMBLE RETURN TD")),
+    (("touchdown", "interception"), _Reading(_TURNOVER, "PICK SIX", defense_scored=True)),
+    (("touchdown", "fumble_lost"), _Reading(_TURNOVER, "FUMBLE RETURN TD", defense_scored=True)),
     (("touchdown",), _Reading(_SCORE, "TOUCHDOWN {team}")),
     (("interception",), _Reading(_TURNOVER, "INTERCEPTION")),
     (("fumble_lost",), _Reading(_TURNOVER, "FUMBLE LOST")),
@@ -449,12 +491,14 @@ def review_headline(review: Review, teams: dict[str, str]) -> str:
 
 def _standing(play: FootballPlay, text: PlayText) -> _Reading:
     """How a play reads as it now stands, as if no ruling on it were worded."""
-    reading = _READINGS[play.play_type]
+    reading = typed = _READINGS[play.play_type]
     if reading.kind is FootballEventKind.PLAY:
         reading = next((r for words, r in _TEXT_READINGS if words.search(text.standing)), reading)
         reading = next((r for flags, r in _FLAG_READINGS if all(getattr(play, f) for f in flags)), reading)
         if play.field_goal is not None:
             reading = _FIELD_GOAL_READINGS.get(play.field_goal, reading)
+        if typed.kicked:  # a kick returned for a score, or lost on its return, still gave the ball over
+            reading = replace(reading, kicked=True)
     # A flag that wiped the play out is the whole story, as it is for a flag with no play (a false start). A penalty
     # whose text names no club or foul still reads "PENALTY".
     flagged = text.nullified or play.play_type is FootballPlayType.PENALTY

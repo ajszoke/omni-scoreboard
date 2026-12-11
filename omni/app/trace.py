@@ -40,10 +40,10 @@ the policy's factors as fields and the "why this card" sentence last:
     promotion 19:05:30 omni-board-policy/3: mlb:mlb_statsapi:747:bigplay:9 (major) | I 1.200 late winner on model | ...
     lease 19:05:18: opened mlb:mlb_statsapi:746 mlb mound visit @ m1 | 36.0s left | 1 guest
 
-- A **base** line is a base turn: its game's ``G`` (and what it rests on), ``F``, ``T`` and ``Q``; its target
-  share of all base airtime, its league's, and its share within the league; its actual share so far; its debt
-  and its league's; and any rescue, or the favorites' break it fills. A **clamp** line is a debt held at the
-  limit.
+- A **base** line is a base turn: its game's ``G`` (and what it rests on), ``F`` (marked ``primetime`` or
+  ``preseason`` when that set it), ``T`` and ``Q``; its target share of all base airtime, its league's, and its share
+  within the league; its actual share so far; its debt and its league's; and any rescue, or the favorites' break it
+  fills. A **clamp** line is a debt held at the limit.
 - A **promotion** line is a promoted card's confirmed start: its ``I``, the bar and its context, the hold's
   deadline, and the cooldown it starts. A **wait** line is why a candidate didn't start, written when that
   changes; an **unspent** line is a cued promotion rejected at its first frame.
@@ -92,6 +92,7 @@ from omni.tower.decisions import (
     YieldNote,
     aired_words,
     event_words,
+    f_words,
     factored_words,
     judged_words,
     red_zone_words,
@@ -270,7 +271,7 @@ class DecisionTracer:
         actual = f"{note.actual:.2%}" if note.actual is not None else "-"
         line = (
             f"base {self._clock(note.at.utc)} {note.policy.value}: {note.card.raw} ({reason})"
-            f" | G {weight.g:.3f} {weight.status.value} F {weight.f:.2f}{' primetime' if weight.primetime else ''}"
+            f" | G {weight.g:.3f} {weight.status.value} {f_words(weight)}"
             f" T {weight.t:.3f} Q {weight.q:.3f}"
             f" | target {note.target:.2%} (league {note.league_target:.2%}, {note.within_league:.2%} within)"
             f" | actual {actual} | debt {note.debt:+.2f}s (league {note.league_debt:+.2f}s)"

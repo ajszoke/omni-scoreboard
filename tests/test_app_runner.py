@@ -256,7 +256,9 @@ def test_parse_args_defaults() -> None:
     assert ns.nfl_delay == 0 and ns.nba_delay == 0  # as the NFL runner's --delay
     assert ns.balldontlie_plan == "free"  # the board never assumes a paid tier
     assert ns.timezone == "America/New_York"
-    assert ns.meter is False and ns.no_odds is False  # the live meter is opt-in; pregame odds are on
+    assert ns.meter is True and ns.no_odds is False  # the live meter and the pregame odds are on
+    assert ns.settings.policy is PolicyName.BOARD_V4  # the ranked policy with primetime, policy 5 in shadow beside it
+    assert ns.shadow is PolicyName.BOARD_V5
 
 
 def test_nfl_s_tv_delay_is_a_flag_of_its_own() -> None:
@@ -277,8 +279,9 @@ def test_nba_s_period_style_is_a_flag_words_unless_told(capsys: pytest.CaptureFi
     assert "--nba-period" in capsys.readouterr().err
 
 
-def test_the_live_meter_is_asked_for_by_flag() -> None:
+def test_the_live_meter_is_on_unless_turned_off() -> None:
     assert _parse_args(["--profile", "quad_128x64", "--meter"]).meter is True
+    assert _parse_args(["--profile", "quad_128x64", "--no-meter"]).meter is False
 
 
 def test_parse_args_collects_favorites_and_overrides(capsys: pytest.CaptureFixture[str]) -> None:
@@ -386,9 +389,11 @@ def test_each_keyed_league_without_its_key_is_off_and_said_so_once_each() -> Non
     assert said == ["omni.app: NFL is off: set NFLMETA_API_KEY in the environment or .env to put NFL on the board"]
 
 
-def test_the_board_policy_s_settings_default_to_policy_one_with_promotions_and_nothing_muted_or_weighted() -> None:
-    assert _parse_args(["--profile", "quad_128x64"]).settings == PolicySettings(policy=PolicyName.BOARD_V1)
+def test_the_board_policy_s_settings_default_to_policy_four_with_promotions_and_nothing_muted_or_weighted() -> None:
+    assert _parse_args(["--profile", "quad_128x64"]).settings == PolicySettings(policy=PolicyName.BOARD_V4)
     assert _parse_args(["--profile", "quad_128x64", "--board-policy", "3"]).settings == PolicySettings()
+    one = _parse_args(["--profile", "quad_128x64", "--board-policy", "1"]).settings
+    assert one == PolicySettings(policy=PolicyName.BOARD_V1)  # the scheduler's old bands, still selectable
 
 
 def test_the_owner_s_launch_line_with_the_retired_policy_2_runs_policy_3_and_says_so_as_it_starts(

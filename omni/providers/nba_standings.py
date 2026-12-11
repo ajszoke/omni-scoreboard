@@ -12,10 +12,10 @@ club's record and are out of scope: ties fall to the order above instead.
 **What counts:** regular-season finals only. The provider leaves out the postseason and the NBA Cup's championship
 game, which the NBA doesn't count toward the records (the Cup's other games count as ordinary regular-season games).
 
-**Refreshing** is cheap: `replace` takes one full read of the season's finals (once a day), and `fold` adds each
-final as it happens, without another read. A game is counted once however often it's folded. A full read replaces
-everything it has, and a final folded since that the read doesn't have yet (it went final while the read was being
-made) stays counted. So at a final, the clubs' records already include it.
+**Refreshing** is cheap: `replace` takes one full read of the season's finals (once a day), and `revise` counts each
+final as it happens, without another read. A full read replaces everything it has, and a final revised since that the
+read doesn't have yet (it went final while the read was being made) stays counted. So at a final, the clubs' records
+already include it.
 
 **Corrections:** `revise` counts a final as it now stands, in place of whatever was counted for its game, so a
 corrected winner moves each club's record once, however often it's revised; `withdraw` stops counting a game (one a
@@ -63,25 +63,17 @@ class NbaStandings:
                 raise ValueError(f"{abbreviation} needs its conference and division to be ranked")
             self._clubs[abbreviation] = club
         self._read: dict[LeagueScopedId, GameResult] = {}  # the last full read's finals, as revised since
-        self._folded: dict[LeagueScopedId, GameResult] = {}  # finals counted since that the read didn't have
+        self._folded: dict[LeagueScopedId, GameResult] = {}  # finals revised since that the read didn't have
         self._tally = {abbreviation: [0, 0] for abbreviation in self._clubs}  # wins and losses
 
     def replace(self, results: Iterable[GameResult]) -> None:
-        """Count the season from a full read of its finals; a final folded since that the read doesn't have stays."""
+        """Count the season from a full read of its finals; a final revised since that the read doesn't have stays."""
         read = {result.game: self._checked(result) for result in results}
         self._folded = {game: result for game, result in self._folded.items() if game not in read}
         self._read = read
         self._tally = {abbreviation: [0, 0] for abbreviation in self._clubs}
         for result in (*read.values(), *self._folded.values()):
             self._count(result)
-
-    def fold(self, result: GameResult) -> bool:
-        """Count one final as it happens; False when it's already counted."""
-        if result.game in self._read or result.game in self._folded:
-            return False
-        self._folded[result.game] = self._checked(result)
-        self._count(result)
-        return True
 
     def revise(self, result: GameResult) -> bool:
         """Count one final as it now stands, in place of whatever was counted for its game; False when it's already

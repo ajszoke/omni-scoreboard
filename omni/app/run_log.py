@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from omni.core.log_line import log_line
 from omni.providers.rights import DataSource, RetentionStamp, stamp_recording
 
 __all__ = ["RUN_LOG_FILE", "LogLine", "RunLog", "print_telemetry"]
@@ -40,12 +41,8 @@ class LogLine:
 
 
 def print_telemetry(line: LogLine) -> None:
-    """A log that prints a line's telemetry and drops what it quotes."""
-    print(line.telemetry, flush=True)
-
-
-def _stdout(text: str) -> None:
-    print(text, flush=True)
+    """A log that prints a line's telemetry, whole (`log_line`), and drops what it quotes."""
+    log_line(line.telemetry)
 
 
 class RunLog:
@@ -57,7 +54,7 @@ class RunLog:
     ) -> None:
         self.stamp: RetentionStamp = stamp_recording(folder, source, now)
         self.path = folder / RUN_LOG_FILE
-        self._out = out if out is not None else _stdout
+        self._out = out if out is not None else log_line
         self._lock = threading.Lock()
         self._file = self.path.open("a", encoding="utf-8", buffering=1)
 

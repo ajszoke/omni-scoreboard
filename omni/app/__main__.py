@@ -22,16 +22,20 @@ the day's games alone, so NBA's cards have no captions, stat panels or foul coun
 the default, or ``pips`` (four quarter pips). Each live NBA game's foul count is kept under ``--state-dir``
 (`omni.app.nba_fouls_store`), so a restart takes it up again instead of leaving the period's fouls blank.
 
-The board policy's settings (`omni.policy.settings.PolicySettings`): ``--board-policy`` picks the policy
-(``1``, `omni-board-policy/1`, unless you say ``3`` or ``4``: the ranked policies are opt-in until their live path has
-passed a staffed dogfood). ``4`` is ``3`` with each NFL game kicking off at 6:00 PM Eastern or later ranked as a
-favorite (`BOARD_POLICY.md` §3.2); ``3`` stays for rollback. ``2`` is retired but still accepted, so a launch line
-written for it runs: it's read as ``3``, and the app says so as it starts and records the migration in the versions
-line, so no run passes for one under policy 2.
+The board policy's settings (`omni.policy.settings.PolicySettings`): ``--board-policy`` picks the policy, ``4``
+(`omni-board-policy/4`) unless you say ``3`` or ``1``. ``4`` is ``3`` with each primetime NFL game (off Sunday, or on a
+Sunday from 6:00 PM Eastern) ranked as a favorite (`BOARD_POLICY.md` §3.2); ``3`` stays for rollback, and ``1`` is the
+scheduler's old bands. ``2`` is retired but still accepted, so a launch line written for it runs: it's read as ``3``,
+and the app says so as it starts and records the migration in the versions line, so no run passes for one under
+policy 2.
 ``--mute LEAGUE`` or ``--mute LEAGUE:TEAM`` keeps a league or a team off the board (repeatable; a team is checked as a
 favorite is); ``--league-weight LEAGUE=W`` weighs a league's share, from 0.5 to 2 (repeatable); ``--no-promotions``
 keeps big moments elsewhere from cutting in; and ``--slot`` is the turn, from 8 to 30 seconds. A setting out of bounds
-stops the app with a usage error that names it.
+stops the app with a usage error that names it. The season stage's two settings (`BOARD_POLICY.md` §3.2) are on unless
+turned off, and ``3`` and ``4`` honor both. The preseason nerf (``--no-preseason-nerf`` turns it off) drops a game in
+the preseason one tier: a first favorite counts as a second, a lower favorite or a primetime game as a matinee, and a
+matinee weighs 0.4. Only MLB's source marks the preseason yet. The postseason buff (``--no-postseason-buff``) weighs a
+postseason game's stakes, and an NBA Cup knockout's; off, they weigh as the regular season's.
 
 Each card stays up for its turn (``--slot``, held within the card's own minimum and maximum)
 unless a bigger moment takes over, and frames draw ``--fps`` times a second, so scrolling lines
@@ -48,29 +52,31 @@ error that names the entry.
 The trace opens with what the run decides with (`omni.app.versions`): the board policy, a digest of the
 settings that change its decisions (spelled out on the line under it), the rule table, and the commit.
 
-The live win meter is off unless ``--meter`` is given. With it, and with ``OMNI_CLOUD_URL`` and
-``OMNI_CLOUD_TOKEN`` in the environment or a git-ignored ``.env``, MLB's meter reads Omni's market
-service (``cloud/``); without them it reads Polymarket's public quotes. Either way MLB's model takes
-over when the market has nothing. NFL's and NBA's meters always read Polymarket's public quotes, each league through
-its own reader at its own pace (NFL's every 5 s, since each play is rated by how far the market moved across it): the
-market service files their games under its own listing's ids, which aren't the board's.
+The live win meter is on unless ``--no-meter`` is given. With ``OMNI_CLOUD_URL`` and ``OMNI_CLOUD_TOKEN`` in the
+environment or a git-ignored ``.env``, MLB's meter reads Omni's market service (``cloud/``); without them it reads
+Polymarket's public quotes. Either way MLB's model takes over when the market has nothing. NFL's and NBA's meters
+always read Polymarket's public quotes, each league through its own reader at its own pace (NFL's every 5 s, since
+each play is rated by how far the market moved across it): the market service files their games under its own
+listing's ids, which aren't the board's.
 The pregame odds (Bovada's coupon, MLB's and NBA's) are on unless ``--no-odds``. NFL's pregame card counts the
 clubs' regular-season records from nflverse's schedule release (CC BY 4.0), read at most once a day, never through
 NFLMeta, and kept under ``--state-dir`` (`omni.app.nfl_records`).
 
-``--shadow-model MODEL`` (repeatable) enables a registered game model for shadow traces only
-(`omni.models.registry`): it's checked as the app starts (its manifest, its artifact's hash and size, its rules and
-its pinned parity rows) and named in the versions line with its digest and capability, e.g. ``models NFL
-wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4``. On its own it changes no decision; one that
-fails a check is left out, and the app says why. Without the flag the line reads ``models none``.
+Under a ranked policy (``--board-policy 4`` or ``3``), `omni-board-policy/5` runs in shadow beside the board unless
+``--no-shadow`` turns it off (`BOARD_POLICY.md` §3.6; ``--shadow-policy 5`` names it): the red-zone factor over the
+board's own policy, whose rules it layers over so that the two differ by the factor alone, for the trace alone
+(`omni.tower.shadow`). It's a second director over the board's own input, with its own queue, ledger and simulated
+receipts, whose decisions are written marked ``shadow``. It never decides what the board shows, asks no source, and
+isn't a setting in the config digest. Its model, ``wp-fastr-2.1.0``, which measures each live NFL game's red-zone
+moments with the schedule's venues, is loaded and checked as the app starts. The versions line names both, the shadow
+with the policy it layers over (``models NFL wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4 |
+shadow omni-board-policy/5 over omni-board-policy/4``). Under policy 1, which it can't layer over, none runs, and the
+app says why. A model that fails its checks leaves the shadow off: the app says so, and starts without it.
 
-``--shadow-policy 5`` runs `omni-board-policy/5` (the red-zone factor over the board's own policy, `BOARD_POLICY.md`
-§3.6) beside the board for the trace alone (`omni.tower.shadow`): a second director over the board's own input, with its
-own queue, ledger and simulated receipts, whose decisions are written marked ``shadow``. It never decides what the board
-shows, and it asks no source. It needs ``--board-policy 4`` (or ``3``), whose rules it layers over, so the two differ by
-the factor alone, and ``--shadow-model wp-fastr-2.1.0``, which measures each live NFL game's red-zone moments with the
-schedule's venues; the versions line names it with the policy it layers over (``| shadow omni-board-policy/5 over
-omni-board-policy/4``). A model that fails its checks leaves the shadow off, and the app says so.
+``--shadow-model MODEL`` (repeatable) loads a registered game model for shadow traces only (`omni.models.registry`):
+it's checked as the app starts (its manifest, its artifact's hash and size, its rules and its pinned parity rows) and
+named in the versions line with its digest and capability. On its own it changes no decision; one that fails a check
+is left out, and the app says why. With no model loaded, the line reads ``models none``.
 
 Every request is counted against its provider account's quota (`omni.app.quota`), and the month's counts
 are kept under ``--state-dir`` so a restart doesn't forget them. ``--nflmeta-plan`` names the plan of the
@@ -115,6 +121,7 @@ from omni.app.versions import (
 )
 from omni.core.enum import League, PanelProfile
 from omni.core.env import read_env_file
+from omni.core.log_line import log_line
 from omni.core.time import DurationSeconds
 from omni.domain.rules import RULES
 from omni.app.nfl_red_zone import RedZoneLens
@@ -152,6 +159,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _BOARD_LEAGUES = (League.MLB, League.NFL, League.NBA)  # the leagues the shared board can run
 _POLICIES = {"1": PolicyName.BOARD_V1, "3": PolicyName.BOARD_V3, "4": PolicyName.BOARD_V4}
 _SHADOW_POLICIES = {"5": PolicyName.BOARD_V5}  # candidates that run beside the board, never for it
+_SHADOW = "5"  # the candidate a ranked board runs beside it unless told not to
 # Each retired policy's flag, the flag it's read as, and the migration that says so: launch lines written for it run.
 _RETIRED_POLICIES = {"2": ("3", ConfigMigration.BOARD_POLICY_2_IS_3)}
 # Each league that reads a keyed source, and the key's name in the environment or .env.
@@ -208,9 +216,10 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--board-policy",
         choices=sorted({*_POLICIES, *_RETIRED_POLICIES}),
-        default="1",
-        help="the board policy that shares the airtime: 1, 3 (leverage, ranked favorites, promotions; opt-in) or 4"
-        " (3, with NFL primetime games ranked as favorites) (default 1); 2 is retired and read as 3",
+        default="4",
+        help="the board policy that shares the airtime: 4 (3, with NFL primetime games ranked as favorites; the"
+        " default), 3 (leverage, ranked favorites, promotions) or 1 (the scheduler's old bands); 2 is retired and"
+        " read as 3",
     )
     parser.add_argument(
         "--mute",
@@ -230,6 +239,21 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--no-promotions", action="store_true", help="keep big moments elsewhere from cutting in (rotation only)"
     )
     parser.add_argument(
+        "--preseason-nerf",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="drop each game in the preseason one tier under policy 3 or 4: a first favorite counts as a second, a"
+        " lower favorite or a primetime game as a matinee, and a matinee weighs 0.4 (default on; only MLB's source"
+        " marks the preseason yet)",
+    )
+    parser.add_argument(
+        "--postseason-buff",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="weigh a postseason game's stakes, and an NBA Cup knockout's, under policy 3 or 4; off, they weigh as the"
+        " regular season's (default on)",
+    )
+    parser.add_argument(
         "--timezone",
         default="America/New_York",
         metavar="IANA",
@@ -238,8 +262,9 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--no-odds", action="store_true", help="leave sportsbook odds off the pregame card")
     parser.add_argument(
         "--meter",
-        action="store_true",
-        help="show the live win meter (MLB's market, then its model; NFL's and NBA's market); off by default",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="show the live win meter: MLB's market, then its model; NFL's and NBA's market (default on)",
     )
     parser.add_argument(
         "--scroll-speed",
@@ -282,20 +307,26 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="check a registered game model at startup and name it in the versions line, for shadow traces only:"
         " it changes no decision (repeatable)",
     )
-    parser.add_argument(
+    shadow = parser.add_mutually_exclusive_group()
+    shadow.add_argument(
         "--shadow-policy",
         choices=sorted(_SHADOW_POLICIES),
         default=None,
-        help="run a candidate board policy beside the board, for the trace alone: 5, the red-zone factor over the"
-        " board's own policy (needs --board-policy 4 or 3 and --shadow-model wp-fastr-2.1.0); it never decides what"
-        " the board shows",
+        help="the candidate board policy run beside the board, for the trace alone: 5, the red-zone factor over the"
+        " board's own policy, with its model, wp-fastr-2.1.0 (the default under --board-policy 4 or 3); it never"
+        " decides what the board shows",
+    )
+    shadow.add_argument(
+        "--no-shadow",
+        action="store_true",
+        help="run no candidate policy beside the board (by default policy 5 runs beside --board-policy 4 or 3)",
     )
     args = parser.parse_args(argv)
     migrations: list[AppliedMigration] = []
 
     def migrated(applied: AppliedMigration) -> None:
         migrations.append(applied)
-        print(f"omni.app: {applied}")
+        log_line(f"omni.app: {applied}")
 
     try:
         args.favorites = parse_favorites(args.favorite, note=migrated)
@@ -306,15 +337,19 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             league_weights=MappingProxyType(_parse_weights(args.league_weight)),
             slot=timedelta(seconds=args.slot),
             promotions=not args.no_promotions,
+            preseason_nerf=args.preseason_nerf,
+            postseason_buff=args.postseason_buff,
         )
     except ValueError as exc:
         parser.error(str(exc))
     args.migrations = tuple(migrations)
-    args.shadow = _SHADOW_POLICIES[args.shadow_policy] if args.shadow_policy is not None else None
-    if args.shadow is not None and not PolicyDirector.decides(args.settings):
+    ranked = PolicyDirector.decides(args.settings)
+    if args.shadow_policy is not None and not ranked:
         parser.error(f"--shadow-policy {args.shadow_policy} runs beside --board-policy 4 or 3")
-    if args.shadow is not None and ModelId.NFL_WP_FASTR_2_1_0.value not in args.shadow_model:
-        parser.error(f"--shadow-policy {args.shadow_policy} needs --shadow-model {ModelId.NFL_WP_FASTR_2_1_0.value}")
+    named = args.shadow_policy if args.shadow_policy is not None else _SHADOW
+    args.shadow = _SHADOW_POLICIES[named] if ranked and not args.no_shadow else None
+    if args.shadow is not None:  # its model comes with it, checked as the app starts
+        args.shadow_model = [*args.shadow_model, ModelId.NFL_WP_FASTR_2_1_0.value]
     return args
 
 
@@ -433,9 +468,12 @@ def _shadow_policy(
     *,
     say: Callable[[str], None],
 ) -> tuple[DirectorPolicy | None, RedZoneLens | None]:
-    """The candidate ``--shadow-policy`` runs beside the board, and what measures NFL's games for it; both None without
-    the flag, or when its model didn't pass its checks (``say`` is told why)."""
+    """The candidate run beside the board, and what measures NFL's games for it. Both are None with ``--no-shadow``,
+    under a policy the candidate can't layer over, or when its model didn't pass its checks; ``say`` is told why."""
     if args.shadow is None:
+        policy: PolicyName = args.settings.policy
+        why = "--no-shadow" if args.no_shadow else f"it layers over policy 3 or 4, and the board runs {policy}"
+        say(f"omni.app: {_SHADOW_POLICIES[_SHADOW]} isn't running in shadow: {why}")
         return None, None
     model = open_nfl_wp() if any(each.model is ModelId.NFL_WP_FASTR_2_1_0 for each in models) else None
     if not isinstance(model, NflWinProbability):
@@ -476,6 +514,8 @@ def _versions(
             mutes=settings.mutes,
             league_weights=settings.league_weights,
             promotions=settings.promotions,
+            preseason_nerf=settings.preseason_nerf,
+            postseason_buff=settings.postseason_buff,
             nfl_delay=timedelta(seconds=args.nfl_delay),
             nba_delay=timedelta(seconds=args.nba_delay) if League.NBA in args.leagues else None,
             nba_plan=BalldontliePlan(args.balldontlie_plan) if League.NBA in args.leagues else None,
@@ -497,7 +537,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
     args = _parse_args(argv)
     profile = PanelProfile(args.profile)
     keys = _keys(args.leagues)
-    leagues = _leagues_on(args, keys, say=print)
+    leagues = _leagues_on(args, keys, say=log_line)
     key = keys.get(League.NFL)
 
     # Lazy imports keep the network libraries and emulator out of import time and tests.
@@ -516,12 +556,12 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
         state_dir,
         NflMetaPlan(args.nflmeta_plan),
         balldontlie=tier,
-        log=lambda line: print(line, flush=True),
+        log=log_line,
         who="omni.app",
     )
     zone = ZoneInfo(args.timezone)
     source = read_source_revision(_REPO_ROOT)
-    models = _shadow_models(args.shadow_model, say=print)
+    models = _shadow_models(args.shadow_model, say=log_line)
 
     mlb: _Mlb | None = _mlb(args, clock, ledger, zone, source) if League.MLB in leagues else None
     plan = board_plan(
@@ -557,9 +597,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
             market=nfl_quotes,
             tier=NflMetaPlan(args.nflmeta_plan),
             release=NflverseHttp().get,
-            schedule_cache=ScheduleCache(
-                state_dir / "nflverse-schedules.json", log=lambda line: print(line, flush=True)
-            ),
+            schedule_cache=ScheduleCache(state_dir / "nflverse-schedules.json", log=log_line),
         )
     nba = None
     nba_fouls = None
@@ -576,15 +614,15 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
             tier=tier,
             odds=_nba_odds(args, clock, ledger),
             market=_public_quotes(clock, ledger) if args.meter else None,
-            log=lambda line: print(line, flush=True),
+            log=log_line,
         )
-        nba_fouls = FoulKeeper(FoulsFile(state_dir / FOULS_FILE, log=lambda line: print(line, flush=True)))
+        nba_fouls = FoulKeeper(FoulsFile(state_dir / FOULS_FILE, log=log_line))
         nba = NbaSource.of(planned_nba, fouls=nba_fouls)
 
     board: StreamDisplay | None = None
     sink: MatrixDisplaySink | StreamDisplaySink
     if args.sink_command:
-        board = stream_display(shlex.split(args.sink_command), profile, log=lambda line: print(line, flush=True))
+        board = stream_display(shlex.split(args.sink_command), profile, log=log_line)
         sink = board.sink
     else:
         from RGBMatrixEmulator import RGBMatrix, RGBMatrixOptions
@@ -600,7 +638,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
         # the emulator's own canvas type and extra args — broader than our minimal MatrixDevice
         # protocol. Assert the boundary match precisely instead of blanket-ignoring the whole call.
         sink = MatrixDisplaySink(cast(MatrixDevice, matrix), profile)
-    shadow, red_zone = _shadow_policy(args, models, nfl.venues if nfl is not None else None, say=print)
+    shadow, red_zone = _shadow_policy(args, models, nfl.venues if nfl is not None else None, say=log_line)
     loop = build_planned_loop(
         planned,
         sink,
@@ -626,11 +664,11 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
     meter = mlb.meter if mlb is not None else ("on" if args.meter else "off")  # MLB's says which market it reads
     quoted_meter = f" ({', '.join(league.value for league in quoted)}: Polymarket public quotes)" if quoted else ""
     nba_tier = f" nba {tier.label}," if nba is not None else ""
-    print(
+    log_line(
         f"omni.app: {profile.value}, leagues {on}, delay {args.delay}s (nfl {args.nfl_delay}s, nba {args.nba_delay}s),"
         f"{nba_tier} favorites {args.favorites}, meter {meter}{quoted_meter} — {target}"
     )
-    sweeper = ExpirySweeper(clock, log=lambda line: print(line, flush=True))
+    sweeper = ExpirySweeper(clock, log=log_line)
     sweeper.start()  # a sweep now, then every hour until the exit's
     if board is not None:
         board.start()
@@ -639,7 +677,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
             loop,
             clock,
             fps=args.fps,
-            log=lambda line: print(line, flush=True),
+            log=log_line,
             timezone=zone,
             poller=Poller(plan, clock),
             versions=_versions(args, source, models, shadow),
@@ -671,7 +709,7 @@ class _Mlb:
 def _mlb(
     args: argparse.Namespace, clock: SystemClock, ledger: QuotaLedger, zone: ZoneInfo, source: SourceRevision
 ) -> _Mlb:  # pragma: no cover - drives the network
-    """MLB's sources, from the flags: odds unless ``--no-odds``, the live meter's market with ``--meter``."""
+    """MLB's sources, from the flags: odds unless ``--no-odds``, the live meter's market unless ``--no-meter``."""
     import statsapi  # noqa: F401  (ensures the dependency is present before we start)
 
     from omni.app.planned_mlb import mlb_accounts

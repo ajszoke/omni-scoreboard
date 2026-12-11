@@ -16,6 +16,7 @@ import pytest
 from omni.core.enum import GameStatus, League, SeasonStage
 from omni.core.ids import SourceRef
 from omni.domain.contest import TeamGame
+from omni.policy.season_stage import in_preseason
 from omni.providers.base import ProviderError, ProviderUpdate
 from omni.providers.mlb_statsapi import (
     HTTP_TIMEOUT_S,
@@ -450,6 +451,17 @@ def test_only_a_doubleheaders_game_carries_its_number(double_header: Any, number
 )
 def test_a_games_type_sets_its_stage(game_type: str | None, stage: SeasonStage) -> None:
     assert _scheduled_game(gameType=game_type).stage is stage
+
+
+@pytest.mark.parametrize(
+    ("game_type", "preseason"),
+    [("S", True), ("E", True), ("R", False), ("F", False), ("W", False), ("A", False), ("X", False), (None, False)],
+)
+def test_spring_training_and_exhibitions_are_the_preseason_the_nerf_drops_a_tier(
+    game_type: str | None, preseason: bool
+) -> None:
+    """MLB is the one source that marks the preseason: its spring training and its exhibitions both count."""
+    assert in_preseason(_scheduled_game(gameType=game_type)) is preseason
 
 
 def test_a_start_time_still_to_be_set_says_so() -> None:

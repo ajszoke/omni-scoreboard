@@ -2,7 +2,14 @@
 
 **Version:** `omni-board-policy/4` = `/3` + primetime: a primetime NFL game ranks as a favorite (§3.2), from the
 user's dogfooding on 2026-12-07. `/3` stays selectable (`--board-policy 3`), unchanged, for rollback. The rest of
-this document is `/3`'s, which `/4` keeps.
+this document is `/3`'s, which `/4` keeps. `/4` was amended 2026-12-10, the day it went live, to count every non-Sunday
+game; no `/4` decision recorded before the change differs (the one NFL game it had decided, that Thursday night's, is
+primetime under both), so it keeps its name, against the rule that changed arithmetic gets a new one.
+
+**The preseason nerf and the postseason buff** (§3.2), settings since 2026-12-10, are user settings (§8), both on by
+default, not policy constants, so `/3` and `/4` keep their names: the config line says how each is set
+(`postseason_buff=on;preseason_nerf=on`). A config line without a key predates its setting: its run ranked a preseason
+game as any other, and weighed a postseason game's stakes as the buff on does.
 
 **`omni-board-policy/3`:** v2's design with the 60–90% favorite floor (§3.4), adopted 2026-11-28.
 - **Why a new name:** the floor rose from 30–70% to 60–90% on 2026-11-22 (#129), and the name stayed
@@ -12,11 +19,12 @@ this document is `/3`'s, which `/4` keeps.
   leverage (§3.4); the rest is as designed.
 - **Built** with NFL on the shared board (2026-11-17), on H5's types: `ARCHITECTURE_TYPED_DOMAIN.md`, "The
   board policy". The app decides with it under `--board-policy 3`; `--board-policy 2` is still accepted, is read
-  as 3, and says so at startup and in the versions line. The default stays `--board-policy 1`, the scheduler's
-  old bands (`omni/queue/scheduler.py`), until the policy's live path passes its gates (`STATUS.md`), and the NFL
-  single-game runner keeps its own focus as the rollback.
+  as 3, and says so at startup and in the versions line. `--board-policy 4` (`/3` with primetime) is the default
+  since 2026-12-10, the owner's rule; `--board-policy 1`, the scheduler's old bands (`omni/queue/scheduler.py`),
+  stays selectable, and the NFL single-game runner keeps its own focus as the rollback.
 - **In shadow:** `omni-board-policy/5`, `/4` plus the red-zone factor (§3.6): a layer over the board's own policy.
-  It runs beside the board with `--shadow-policy 5`, for the trace alone, and no setting can choose it.
+  It runs beside the board whenever the board runs `/3` or `/4` (since 2026-12-10; `--no-shadow` turns it off), for
+  the trace alone, and no setting can choose it to drive the board.
 - **Not yet built:**
   - **leverage models:** every league runs the labeled proxy (§3.1), so no action interrupt can qualify
     from leverage; only verified feats do (§4);
@@ -181,17 +189,21 @@ M_MLB = 1 + 2r      M_NFL = 3 + 11r      M_NBA = 3 + 15*sqrt(r)
 - When two favorites meet, the better rank counts. A mute always wins.
 
 ```text
-F = 1 + 3/rank   for a favorite in action  (rank 1: 4, rank 2: 2.5);  F = 1 otherwise
+F = 1 + 3/rank   for a favorite in action  (rank 1: 4, rank 2: 2.5);  F = 1 otherwise (0.4 for a preseason matinee)
 ```
 
 **Primetime (`/4` only).** The user asked on 2026-12-07 that a national night game get about as much of the board
 as a favorite playing at the same time ("'favorite' vs 'primetime game' should get similar play"), always, not as a
 setting. Under `/3`, Monday Night Football beside a Hornets game gets about 8% to the Hornets' 72%.
-- **Primetime:** an NFL game whose scheduled kickoff, read in Eastern time (the league's own), is at or after
-  6:00 PM, the user's cutoff: Thursday, Sunday and Monday nights (a doubleheader's both), late-season Saturday
-  nights, Thanksgiving and Christmas night; never an afternoon game (4:05–4:30 PM at the latest). The start is an
-  instant, so the reading follows daylight saving time; a start still to be set isn't primetime
-  (`omni/domain/primetime.py`).
+- **Primetime:** an NFL game whose scheduled kickoff, read in Eastern time (the league's own), is on any day but
+  Sunday, whatever the hour, or on a Sunday at or after 6:00 PM (the user's rule, 2026-12-07, widened 2026-12-10 to
+  every game off Sunday). So Thursday, Monday (a doubleheader's both), Saturday and Friday games count, Thanksgiving's
+  and Christmas's afternoons among them, and on Sunday only the night game does: never Sunday's 1:00 and 4:05–4:25 PM
+  windows, nor a Sunday-morning international game. The day and the hour are both read in Eastern time (a kickoff
+  late on a Saturday night Eastern is Saturday's, though it's Sunday in UTC), and the start is an instant, so the
+  reading follows daylight saving time; a start still to be set isn't primetime (`omni/domain/primetime.py`). Most
+  preseason games are played off Sunday, so they count too, and then the preseason nerf (below; on by default,
+  `--no-preseason-nerf` turns it off) drops each a tier, to a matinee.
 - **The rule:** under `/4` a primetime game counts as a **second favorite** (`F = 2.5`), as if one of its teams
   were that favorite (`omni/policy/pool.py`, `primetime_rank`). It's a favorite in every respect: it shares the
   floor (§3.4), rests in a confirmed break, sets the favorites' moment for promotions (§4), and its own cards are
@@ -206,6 +218,46 @@ setting. Under `/3`, Monday Night Football beside a Hornets game gets about 8% t
 - **NFL only.** The NBA has no such window (most of its games tip at 7:00 PM Eastern or later) and BALLDONTLIE
   carries no national-TV flag, so no NBA game is primetime, nor any MLB game.
 
+**Season stage: the preseason nerf and the postseason buff.** Two user settings (§8), both on by default, so neither
+needs a flag: `--no-preseason-nerf` turns the nerf off, and `--no-postseason-buff` the buff. `/3` and `/4` honor both,
+and so does `/5` in shadow, which reads the board's own settings. The config line always carries both, `on` or `off`
+(`postseason_buff=on;preseason_nerf=on`). Both read the stage the schedule files a game under, and they live side by
+side, with their constants, in `omni/policy/season_stage.py`.
+
+*The preseason nerf.* The user's rule (2026-12-10): the nerf "downgrades each preseason game one full tier (pre-season
+primetime = reg-season matinee)", on with no flag (`PolicySettings.preseason_nerf`).
+- **The tiers,** top to bottom: (1) a first favorite, `F = 4`; (2) a second or lower favorite (`F = 1 + 3/rank`), or
+  a primetime game under `/4` (`F = 2.5`); (3) a matinee, `F = 1`; (4) a preseason matinee, `F = 0.4`, which is
+  `1/2.5`, the matinee-to-primetime ratio. The first two are favorites, in the floor; the last two aren't.
+- **The rule:** a game in the preseason drops exactly one tier after its ranking is decided (the better of its teams'
+  ranks and its primetime slot's).
+  - A first favorite counts as a second (`F = 2.5`), still a favorite in every respect.
+  - A second or lower favorite, or a primetime game, becomes a matinee (`F = 1`), a favorite in no respect: out of
+    the floor, no rest in its breaks and no guests in them, no favorites' moment for promotions (§4), its cards not
+    a favorite's own, and the "why" sentence doesn't call it one.
+  - A matinee becomes a preseason matinee (`F = 0.4`). `/3` has no primetime tier, so its preseason night game is one.
+  - A mute still wins. With the setting off, every game ranks and weighs as it did before.
+- **The preseason** is the schedule's stage, `preseason` or `exhibition`: MLB's spring training (`S`) and its
+  exhibitions (`E`) both count. A game whose stage is unknown isn't in the preseason.
+- **Which sources mark it** (`SOURCES.md`): only MLB's StatsAPI. NFLMeta gives a game's week alone and BALLDONTLIE its
+  `postseason` flag alone, so a preseason NFL or NBA game, if one is listed, reads as the regular season's and isn't
+  nerfed. None of it has been seen live: spring training starts in late February, the NFL's and NBA's preseasons in
+  August and October.
+- **The trace** says when the nerf set a game's tier: the base line's `F 2.50 preseason`, `F 1.00 preseason` or
+  `F 0.40 preseason`, and "preseason" in the "why" sentence (`Panthers: second favorite, preseason`, `Eagles at
+  Commanders: preseason`). A nerfed first favorite resting in a break weighs 1 for its break, as any favorite does,
+  unmarked.
+
+*The postseason buff,* the nerf's twin (2026-12-10): the stakes' stage term `J` (below), as a setting
+(`PolicySettings.postseason_buff`).
+- **On,** the default, `J` is what it always was: 1 for a confirmed postseason game, 0.5 for an NBA Cup knockout,
+  else 0.
+- **Off,** `J = 0` for every game, so a postseason game or a Cup knockout weighs as a regular-season game would, and
+  the "why" sentence doesn't give "postseason" as a reason.
+- **The base weight's alone:** an interrupt's `I` keeps its own `0.35*J` (§4) either way.
+- **The trace** has no note for it; the base line's `T` shows what it weighed (a postseason game at `Q = 0.5`:
+  `T 1.150` on, `T 1.000` off).
+
 **Matchup quality `Q`.**
 - Each team's shrunk win fraction is `(W + 0.5*T + 4) / (games + 8)`, from complete, permitted records.
 - `Q = clamp((mean of the pair - 0.25) / 0.50, 0, 1)`.
@@ -213,7 +265,8 @@ setting. Under `/3`, Monday Night Football beside a Hornets game gets about 8% t
 - Records freeze at the game's start.
 
 **Stakes:**
-- **`J`:** 1 for a confirmed postseason game, 0.5 for an NBA Cup knockout, else 0.
+- **`J`:** 1 for a confirmed postseason game, 0.5 for an NBA Cup knockout, else 0: the postseason buff, so 0 for
+  every game with it off.
 - **`C_season`:** 1 only for a verified clinch or elimination game, else 0. Never inferred from a record,
   games back or the week.
 - **`N`:** 1 only for verified US national TV, else 0. Today only MLB has it (`schedule?hydrate=broadcasts`).
@@ -295,9 +348,11 @@ Then:
 ### 3.6 The red-zone factor (`omni-board-policy/5`): shadow; not selectable
 
 **Status.** Built 2026-12-07 from review round 10's design; the factor's form was ratified by the user on 2026-12-01
-(G105). It runs only in shadow, for the trace: `--shadow-policy 5` (with `--board-policy 4` or `3` and
-`--shadow-model wp-fastr-2.1.0`) puts a second director beside the board, over the board's own input, with its own
-queue, ledger and simulated receipts (`omni/tower/shadow.py`). No setting chooses it, and nothing it decides reaches
+(G105). It runs only in shadow, for the trace: under `--board-policy 4` or `3` a second director runs beside the board
+by default (since 2026-12-10; `--no-shadow` turns it off, and `--shadow-policy 5` names it), over the board's own input,
+with its own queue, ledger and simulated receipts (`omni/tower/shadow.py`), and its model, `wp-fastr-2.1.0`, loaded and
+checked as the app starts. A model that fails its checks leaves it off, and the app starts without it and says why;
+so does policy 1, which it can't layer over. No setting chooses it to drive the board, and nothing it decides reaches
 the board, its credit or its requests.
 - **A layer:** /5 is `/4` plus the red-zone factor: the factor over the board's own policy's weights
   (`DirectorPolicy.base`), primetime ranked exactly as `/4` ranks it (§3.2), the factor multiplying that weight.
@@ -363,7 +418,7 @@ values, and the game's and its league's shares with and without the factor, befo
   it as shadows of one board, on the committed mixed days and eleven synthetic pathologies. Over /4 the guard holds:
   with a factor above 1 in the pool, the per-league target change after the floor is p95 1.72 points and at most
   1.75, and no game waits longer by more than a turn. 66 of 73 released red-zone moments qualify; the mixed days' NFL
-  games have no season stage, so none of theirs do, and there the two policies turn alike to the second. Their
+  games have no season stage, so none of theirs do, and there the two policies turn alike to the second. Their Sunday
   afternoon games aren't primetime, so those runs are the same over /3.
 - **A primetime night** (the owner's Monday, Thursday and Sunday nights): a primetime game, tied late with a
   red-zone drive each way, while CHA plays. Under /4 the two share the floor, so the bump moves 0.67 to 1.13 points
@@ -537,7 +592,7 @@ recovery survives an outage, and a short or failed one stays owed.
 | Card | Behavior |
 |---|---|
 | Live base | 12 s (minimum 8). Weight applies during favorite action as well as breaks. Same-game updates refresh in place |
-| NFL strip in rotation (quad) | the game's newest play line (the user's rule, 2026-11-22). It shows while it still describes the field and the score, up to 5 min after its release, and starts only with at least 4 s of the turn left. Once up, it holds to the turn's end; a newer play replaces it in place. It may show on every turn of its game. Otherwise the field only |
+| NFL strip in rotation (quad) | the game's newest play line (the user's rule, 2026-11-22). It shows while it still describes the field and the score, up to 5 min after its release, and starts only with at least 4 s of the turn left. Once up, it holds to the turn's end; a newer play replaces it in place. It may show on every turn of its game. Otherwise the field only. A score or a turnover (`FootballEvent.must_show`; never a kickoff or a punt) holds the line until a confirmed frame has carried it, and a turn of its card after that, within its 5 min; newer lines wait behind it, oldest first. It gives way sooner once the game has moved past it, so a held line never contradicts the field beside it: a score once a newer score is released (its own try isn't one), a turnover once the ball has changed hands again (a punt, a kickoff after a score, another turnover). The line never goes back in game order: a play released after a newer one never shows. A line that goes unseen is logged by its label, with why (the owner's rules, 2026-12-10) |
 | NFL strip, focused | the current field plus the newest compatible major. At most three waiting routines. No backlog on return. A first start by +60/+120 s, gone by +90/+150 s |
 | Pregame | 8 s, from 90 min before the start. Due every 300/120/60/30 s across the ramps at 90–30/30–10/10–2/2–0 min. With live games, at most one per four base turns, in a break or open rotation. NFL's card carries that window itself (available 90 min before kickoff, expiring at kickoff, an 8 s turn that must fit before it), so the queue keeps to it in neutral rotation and under policy 1 too |
 | Initial final | one 8 s turn, in confirmed end order. An unseen decisive predecessor goes first. While a favorite acts, unrelated finals wait for a break unless promoted |
@@ -567,7 +622,10 @@ recovery survives an outage, and a short or failed one stays owed.
 - per-board and per-league delay;
 - league weights (0.5–2.0);
 - the turn length, within safe bounds;
-- promotions on or off. Off keeps weighted live rotation.
+- promotions on or off. Off keeps weighted live rotation;
+- the preseason nerf and the postseason buff, each on (the default) or off (§3.2).
+
+A policy feature the owner wants is on by default, with an opt-out flag (the owner's rule, 2026-12-10).
 
 A team mute excludes the contest even when the other team is a favorite. Everything else in this document
 is the versioned policy.

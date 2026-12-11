@@ -401,6 +401,8 @@ class PlayLedger:
             players_line=players,
             play=play.number,
             scored_or_turned_over=play.scored_or_turned_over,
+            scored=play.scored,
+            changes_hands=play.changes_hands,
         )
 
     def _correction_events(self, before: FootballPlay, after: FootballPlay) -> list[FootballEvent]:

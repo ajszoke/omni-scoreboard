@@ -77,6 +77,7 @@ from omni.app.trace import DecisionTracer
 from omni.app.versions import Versions
 from omni.cards.factory import CardFactory
 from omni.core.clock import Clock, MonotonicTime, Pacer
+from omni.core.log_line import log_line
 from omni.core.time import DurationSeconds
 from omni.domain.contest import TeamGame
 from omni.events.baseball import LiveBaseballFeed
@@ -439,7 +440,7 @@ def planned_nba_source(
     tier: BalldontliePlan,
     odds: NbaOddsReader | None = None,
     market: MarketReader | None = None,
-    log: Callable[[str], None] = print,
+    log: Callable[[str], None] = log_line,
 ) -> PlannedNba:
     """NBA on the board: BALLDONTLIE read through ``fetch`` on ``plan`` at ``tier``'s pace, each request charged to
     BALLDONTLIE's account on the ``ledger``, and its word on its minute heeded (`omni.app.planned_nba.MeteredBdl`);
@@ -466,7 +467,7 @@ def run_forever(
     clock: Clock,
     *,
     fps: float = 10.0,
-    log: Callable[[str], None] = print,
+    log: Callable[[str], None] = log_line,
     timezone: tzinfo | None = None,
     poller: Poller | None = None,
     versions: Versions | None = None,

@@ -5,14 +5,15 @@
 should get. It's pure: the same pool and settings always give the same targets. The airtime ledger
 (`omni.policy.ledger`) then hands out turns against them.
 
-A game's weight is ``b = (1 + 1.5*G) * T * F``: its leverage ``G``, its stakes ``T`` and, for a favorite in
-action, its rank ``F``. Each league's mass is its games' weights, boosted a little for a short season and
-scaled by the user's league weight. Under `omni-board-policy/5` a game's red-zone factor ``RZ`` (§3.6,
-`omni.policy.red_zone`) multiplies its weight in full within its league, and a quarter of its increment in its
-league's mass: ``b_turn = b * RZ``, ``b_mass = b * (1 + 0.25*(RZ - 1))``; policies 3 and 4 have no factor, and their
-weights are exactly as they were. A league's share blends its mass with an even split (80/20); a game takes
-its league's share in proportion to its weight. When favorites act, their combined share has a floor that
-rises with the leverage of the most important one, from 60% in a blowout to 90% close and late.
+A game's weight is ``b = (1 + 1.5*G) * T * F``: its leverage ``G``, its stakes ``T`` (a postseason game's or a Cup
+knockout's only with the postseason buff on) and, for a favorite in action, its rank ``F`` (1 for any other game, but
+a preseason matinee's 0.4: the preseason nerf; both `omni.policy.season_stage`). Each league's mass is its games'
+weights, boosted a little for a short season and scaled by the user's league weight. Under `omni-board-policy/5` a
+game's red-zone factor ``RZ`` (§3.6, `omni.policy.red_zone`) multiplies its weight in full within its league, and a
+quarter of its increment in its league's mass: ``b_turn = b * RZ``, ``b_mass = b * (1 + 0.25*(RZ - 1))``; policies 3
+and 4 have no factor, and their weights are exactly as they were. A league's share blends its mass with an even split
+(80/20); a game takes its league's share in proportion to its weight. When favorites act, their combined share has a
+floor that rises with the leverage of the most important one, from 60% in a blowout to 90% close and late.
 
 A stale game (its released state isn't current) gets no share at all: it's set aside, so it earns no turns, credit,
 wait or floor, and a healthy game elsewhere never loses a turn to it. Its dim card is the board's last safe fallback,
@@ -31,6 +32,7 @@ from omni.core.ids import LeagueScopedId
 from omni.policy.leverage import LeveragePolicy, ModelStatus
 from omni.policy.pool import MatchupRecords, PoolEntry, Stakes, TeamRecord
 from omni.policy.red_zone import RedZoneFactor, RedZoneWeights
+from omni.policy.season_stage import PRESEASON_MATINEE_F, PreseasonNerf, buff
 
 __all__ = [
     "AllocationPolicy",
@@ -58,7 +60,7 @@ class AllocationPolicy:
     version; none is a user setting."""
 
     leverage: LeveragePolicy = LeveragePolicy()  # §3.1
-    # §3.2: F = 1 + rank_boost/rank for a favorite in action.
+    # §3.2: F = 1 + rank_boost/rank for a favorite in action; a preseason matinee's is `PRESEASON_MATINEE_F`.
     rank_boost: float = 3.0
     # A record's shrunk win fraction is (W + 0.5*T + prior_wins) / (games + prior_games).
     prior_wins: float = 4.0
@@ -68,12 +70,11 @@ class AllocationPolicy:
     quality_span: float = 0.50
     unknown_quality_rotation: float = 0.5
     unknown_quality_interrupt: float = 0.0
-    # T = 1 + quality_weight*(Q - quality_pivot) + stage_weight*J + decider_weight*C_season + national_weight*N.
+    # T = 1 + quality_weight*(Q - quality_pivot) + stage_weight*J + decider_weight*C_season + national_weight*N, J the
+    # postseason buff's (`omni.policy.season_stage.buff`).
     quality_weight: float = 0.20
     quality_pivot: float = 0.5
     stage_weight: float = 0.15
-    postseason_j: float = 1.0
-    cup_knockout_j: float = 0.5
     decider_weight: float = 0.15
     national_weight: float = 0.03
     # b = (1 + leverage_gain*G) * T * F.
@@ -126,13 +127,19 @@ class AllocationPolicy:
 
 @dataclass(frozen=True, slots=True, init=False)
 class AllocationSettings:
-    """The user's settings the allocation reads: a weight per league (1 unless set) and the turn length."""
+    """The user's settings the allocation reads: a weight per league (1 unless set), the turn length, and whether the
+    postseason buff weighs a game's stage in its stakes (`omni.policy.season_stage.buff`)."""
 
     league_weights: tuple[tuple[League, float], ...]
     slot: timedelta
+    postseason_buff: bool
 
     def __init__(
-        self, league_weights: Mapping[League, float] | None = None, *, slot: timedelta = timedelta(seconds=12)
+        self,
+        league_weights: Mapping[League, float] | None = None,
+        *,
+        slot: timedelta = timedelta(seconds=12),
+        postseason_buff: bool = True,
     ) -> None:
         if slot <= timedelta(0):
             raise ValueError("a turn must be positive")
@@ -140,6 +147,7 @@ class AllocationSettings:
         ordered = tuple((league, float(chosen[league])) for league in League if league in chosen)
         object.__setattr__(self, "league_weights", ordered)
         object.__setattr__(self, "slot", slot)
+        object.__setattr__(self, "postseason_buff", postseason_buff)
 
     def weight(self, league: League) -> float:
         return next((weight for each, weight in self.league_weights if each is league), 1.0)
@@ -170,13 +178,15 @@ def interrupt_quality(records: MatchupRecords | None, *, policy: AllocationPolic
     return _quality(records, policy.unknown_quality_interrupt, policy)
 
 
-def stakes_factor(stakes: Stakes, quality: float, *, policy: AllocationPolicy = _POLICY) -> float:
-    """``T``, 0.90..1.43: the matchup's quality, a postseason or Cup knockout, a verified decider, national TV."""
-    stage = policy.postseason_j if stakes.postseason else policy.cup_knockout_j if stakes.cup_knockout else 0.0
+def stakes_factor(
+    stakes: Stakes, quality: float, *, policy: AllocationPolicy = _POLICY, postseason_buff: bool = True
+) -> float:
+    """``T``, 0.90..1.43: the matchup's quality, a postseason or Cup knockout (with the postseason buff on), a verified
+    decider, national TV."""
     return (
         1.0
         + policy.quality_weight * (quality - policy.quality_pivot)
-        + policy.stage_weight * stage
+        + policy.stage_weight * buff(stakes, on=postseason_buff)
         + policy.decider_weight * float(stakes.season_decider)
         + policy.national_weight * float(stakes.national_tv)
     )
@@ -186,6 +196,10 @@ def stakes_factor(stakes: Stakes, quality: float, *, policy: AllocationPolicy = 
 class GameWeight:
     """A game's weight and the factors behind it, for the trace: ``b = (1 + 1.5*g) * t * f``.
 
+    ``preseason`` says ``f`` is the tier the preseason nerf dropped the game to (`PoolEntry.preseason`): a second
+    favorite's boost in action, a matinee's 1 or a preseason matinee's 0.4. A favorite it left resting in a break weighs
+    1 for the break, as any favorite does, and doesn't say so.
+
     Under policy 5, ``b`` is its weight within its league with its red-zone factor in full (``b0 * RZ``), ``b0`` the
     weight before the factor, ``mass`` what its league's mass counts of it, and ``red_zone`` the factor; under policy
     3 or 4 they're None, and ``b`` counts for both."""
@@ -194,6 +208,7 @@ class GameWeight:
     status: ModelStatus  # what ``g`` rests on
     f: float
     primetime: bool = False  # ``f`` is a primetime game's boost (`PoolEntry.primetime`), not a favorite team's
+    preseason: bool = False  # ``f`` is the tier the preseason nerf dropped it to
     q: float
     t: float
     b: float
@@ -209,12 +224,17 @@ class GameWeight:
         return self.b if self.mass is None else self.mass
 
 
-def weigh(entry: PoolEntry, *, policy: AllocationPolicy = _POLICY) -> GameWeight:
-    """A pool entry's base weight."""
+def weigh(entry: PoolEntry, *, policy: AllocationPolicy = _POLICY, postseason_buff: bool = True) -> GameWeight:
+    """A pool entry's base weight, its stakes weighed with the postseason buff or without it."""
     acting = entry.acting_favorite
-    f = 1.0 + policy.rank_boost / entry.favorite_rank if acting and entry.favorite_rank is not None else 1.0
+    if acting and entry.favorite_rank is not None:
+        f = 1.0 + policy.rank_boost / entry.favorite_rank
+    elif entry.preseason is PreseasonNerf.PRESEASON_MATINEE:
+        f = PRESEASON_MATINEE_F
+    else:
+        f = 1.0
     q = rotation_quality(entry.records, policy=policy)
-    t = stakes_factor(entry.stakes, q, policy=policy)
+    t = stakes_factor(entry.stakes, q, policy=policy, postseason_buff=postseason_buff)
     g = entry.leverage.g
     b = (1.0 + policy.leverage_gain * g) * t * f
     weight = GameWeight(
@@ -222,6 +242,7 @@ def weigh(entry: PoolEntry, *, policy: AllocationPolicy = _POLICY) -> GameWeight
         status=entry.leverage.status,
         f=f,
         primetime=acting and entry.primetime,
+        preseason=entry.preseason is not None and (acting or entry.favorite_rank is None),
         q=q,
         t=t,
         b=b,
@@ -340,7 +361,7 @@ def targets(
     if len(resting) < len(candidates):  # something else can be shown: a favorite's break is its guests' time
         set_aside.extend(SetAside(entry.contest, SetAsideReason.FAVORITE_IN_BREAK) for entry in resting)
         candidates = [entry for entry in candidates if entry not in resting]
-    weights = [(entry, weigh(entry, policy=policy)) for entry in candidates]
+    weights = [(entry, weigh(entry, policy=policy, postseason_buff=settings.postseason_buff)) for entry in candidates]
     leagues = sorted({entry.league for entry in candidates}, key=_LEAGUE_ORDER.__getitem__)
     league_b = {league: sum(weight.b for entry, weight in weights if entry.league is league) for league in leagues}
     league_mass = {

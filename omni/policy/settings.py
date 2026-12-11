@@ -1,6 +1,8 @@
 """The board policy's user settings (`BOARD_POLICY.md` §8): which policy decides, mutes, league weights, the turn,
-and whether promotions may cut in. Everything else is the versioned policy. Favorites and each league's delay
-are set where they always were (`omni.preferences.favorites`, the app's delay flags)."""
+whether promotions may cut in, whether the preseason nerf drops a game in the preseason a tier, and whether the
+postseason buff weighs a postseason game's stakes (both `omni.policy.season_stage`). Everything else is the versioned
+policy. Favorites and each league's delay are set where they always were (`omni.preferences.favorites`, the app's
+delay flags)."""
 
 from __future__ import annotations
 
@@ -60,6 +62,8 @@ class PolicySettings:
     league_weights: Mapping[League, float] = field(default_factory=lambda: MappingProxyType({}))
     slot: timedelta = timedelta(seconds=12)
     promotions: bool = True  # off keeps the weighted live rotation, with no cut-ins
+    preseason_nerf: bool = True  # a game in the preseason drops one tier; off ranks it as any other game
+    postseason_buff: bool = True  # a postseason game's stakes weigh in its T; off weighs it as the regular season's
 
     def __post_init__(self) -> None:
         successor = SUPERSEDED.get(self.policy)

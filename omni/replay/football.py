@@ -2,9 +2,10 @@
 
 A *football trace* is a board's input written down: each answer of its feed (a `FeedResult`), with
 when it arrived, the game's state and the strip entries it brought (with when the feed wrote each
-one's play, if it said, and whether that play scored or turned the ball over). The format is JSON lines: a header naming the game and the trace's start,
-then an answer a line, its times in seconds since that start. `header_record` and `answer_record`
-write the lines, and `load_trace` reads them back.
+one's play, if it said, and what that play did: scored or turned the ball over, put points on the
+board, gave the ball to the other side). The format is JSON lines: a header naming the game and the
+trace's start, then an answer a line, its times in seconds since that start. `header_record` and
+`answer_record` write the lines, and `load_trace` reads them back.
 
 `ReplayFeed` hands a trace's answers to a board as a clock passes their arrival. `replay_board` runs
 a board over a whole trace under a fake clock, stepping at a frame rate, and returns its decisions,
@@ -452,6 +453,10 @@ def _event_record(event: FootballEvent, start: datetime) -> dict[str, Any]:
         record["written"] = _seconds(event.written_at - start)
     if event.scored_or_turned_over:
         record["scored_or_turned_over"] = True
+    if event.scored:
+        record["scored"] = True
+    if event.changes_hands:
+        record["changes_hands"] = True
     return record
 
 
@@ -463,6 +468,8 @@ def _event(record: dict[str, Any], start: datetime) -> FootballEvent:
         players_line=record.get("players"),
         written_at=start + timedelta(seconds=record["written"]) if "written" in record else None,
         scored_or_turned_over=record.get("scored_or_turned_over", False),
+        scored=record.get("scored", False),
+        changes_hands=record.get("changes_hands", False),
     )
 
 

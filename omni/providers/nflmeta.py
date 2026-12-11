@@ -25,6 +25,12 @@ Breaks drain the feed too:
   noted (`FeedNoteKind.FINAL_INCOMPLETE`), and the game settles anyway. A score no play accounts for is
   shown from the scoreboard on that read, since nothing is read after it.
 
+A row older than the newest taken for its game (by ``observed_at``; a repeat is as old, and a row with no time isn't
+checked) answers as if its poll hadn't happened: the last answer, no events, a note (`FeedNoteKind.OLDER_ANSWER`). It
+feeds nothing, and the play feed isn't read, so the next poll reads on from where the last left off. A row further
+behind than `LATE_COPY_SPAN` isn't a late copy but the feed's clock gone back: it's taken, and its time is the newest
+from then on, so a clock that steps back holds a game's field that long at most.
+
 Each poll is given the clock's two readings. Instants are dated on the wall clock: the break's onset
 (for its countdown), when the feed wrote a play, an injury's report. Spans run on the monotonic clock:
 the halftime hold and its grace, the final's drain, the correction watch, the mismatch re-reads and the
@@ -100,6 +106,7 @@ __all__ = [
     "HALFTIME_GRACE",
     "HALFTIME_HOLD",
     "INJURY_NEWS",
+    "LATE_COPY_SPAN",
     "MAX_GAME_IDS",
     "MISMATCH_RETRY",
     "NFLMETA_SOURCE",
@@ -126,6 +133,7 @@ FINAL_DRAIN = timedelta(minutes=2)  # after the final, the feed is still read th
 CORRECTION_WATCH = timedelta(seconds=45)  # how long to keep reading the play feed for an expected correction
 MISMATCH_RETRY = timedelta(seconds=30)  # how long to re-read for a matched play the feed doesn't have yet
 SCORE_BACKSTOP = timedelta(minutes=2)  # a score no play accounts for is shown from the scoreboard after this
+LATE_COPY_SPAN = timedelta(minutes=2)  # a row further behind the newest taken is the feed's clock gone back: taken
 INJURY_NEWS = timedelta(minutes=10)  # a board starting up still announces an injury this recent
 DEFAULT_POLL = DurationSeconds(10)  # NFLMeta's own recommended pace, used until a response says otherwise
 _PLAY_PAGE = 100
@@ -182,6 +190,7 @@ class FeedNoteKind(StrEnumMixin, str, Enum):
     LATE_PLAY = "late play"  # first seen after a later play: counted in the stats, not shown
     PLAY_MISSING = "matched play missing"  # the scoreboard names a play a complete read doesn't have
     FINAL_INCOMPLETE = "final plays incomplete"  # the final's last read left the plays short: parked without the rest
+    OLDER_ANSWER = "older answer"  # observed before the newest one taken for the game: the newest stands, unmoved
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,6 +219,17 @@ class FeedNote:
     def quoted(self) -> str:
         """The note as a stamped log keeps it: in the feed's words, when it quotes the feed."""
         return f"{self.kind.value}: {self.quoting}" if self.quoting is not None else self.told
+
+    @classmethod
+    def older(cls, observed_at: datetime | None, newest: datetime | None) -> FeedNote | None:
+        """The note for a late copy: an answer observed before ``newest``, the newest taken for its game, by no more
+        than `LATE_COPY_SPAN`. None for one that isn't older (a repeat is as old as the newest), when either has no
+        time to tell by, or for one further behind, which is the feed's clock gone back rather than a copy: it's taken,
+        so a clock that steps back never holds a game's field for longer than the span."""
+        if observed_at is None or newest is None or observed_at >= newest or newest - observed_at > LATE_COPY_SPAN:
+            return None
+        behind = (newest - observed_at).total_seconds()
+        return cls(FeedNoteKind.OLDER_ANSWER, f"observed {behind:g} s before the newest taken: that one stands")
 
 
 class InjuryStatus(StrEnumMixin, str, Enum):
@@ -303,6 +323,7 @@ class _TrackedGame:
 
     ledger: PlayLedger | None = None
     latest: NflLiveSnapshot | None = None
+    observed_at: datetime | None = None  # the newest row taken: an older one answers with ``latest``, unread
     halftime_seen: ClockReading | None = None  # when this game was first seen at halftime
     joined_at_half: bool = False  # the provider's first look at it was at halftime
     halftime_at: ClockReading | None = None  # the break's onset, once the half's plays are in: the hold runs from it
@@ -420,7 +441,7 @@ class NflMetaLiveProvider:
 
     def poll(self, game_id: int, at: ClockReading) -> NflLiveSnapshot:
         """The game as it stands at ``at``; inside the halftime hold, the last answer (with no new events),
-        unasked.
+        unasked. A row older than the newest taken answers with the last answer too, noted, and feeds nothing.
 
         Raises `ProviderError` when the feed fails or no longer lists the game.
         """
@@ -432,6 +453,9 @@ class NflMetaLiveProvider:
         row = next((r for r in _rows(body) if r.get("game_id") == game_id), None)
         if row is None:
             raise ProviderError(f"NFLMeta no longer lists game {game_id}")
+        observed_at = _instant(row.get("observed_at"))
+        if tracked.latest is not None and (older := FeedNote.older(observed_at, tracked.observed_at)) is not None:
+            return dataclasses.replace(tracked.latest, events=(), notes=(older,))  # as if this poll hadn't happened
         try:
             game = self._game(row)
             phase = NflPhase(row["phase"])
@@ -478,13 +502,15 @@ class NflMetaLiveProvider:
             events=tuple(events),
             caught_up=caught_up,
             break_ends_at=tracked.halftime_at.utc + self._hold if timed and tracked.halftime_at else None,
-            observed_at=_instant(row.get("observed_at")),
+            observed_at=observed_at,
             poll_every=_poll_every(body),
             settled=tracked.settled,
             notes=tuple(notes),
             drain_left=drain_left,
             receiver=receiver,
         )
+        if observed_at is not None:  # a row with no time leaves the newest taken as it was
+            tracked.observed_at = observed_at
         return tracked.latest
 
     def _follow_plays(
@@ -750,7 +776,8 @@ def _score_events(team: str, points: int, side: HomeAway, total: int) -> list[Fo
     how many, and that the play behind them wasn't reported.
     """
     summary = PlaySummary(tone=PlayTone.SCORE, headline=f"{team} +{points}", detail="Score update; play not reported")
-    return [FootballEvent(key=f"score:{side.value}:{total}", kind=FootballEventKind.SCORE, summary=summary)]
+    key = f"score:{side.value}:{total}"
+    return [FootballEvent(key=key, kind=FootballEventKind.SCORE, summary=summary, scored=True)]
 
 
 def _caught_up(row: Mapping[str, Any], phase: NflPhase, tracked: _TrackedGame, ledger: PlayLedger) -> bool:

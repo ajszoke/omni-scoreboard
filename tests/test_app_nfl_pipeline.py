@@ -321,8 +321,11 @@ def test_a_line_stays_on_the_card_from_its_release_until_its_hard_end_routine_or
     assert _seconds(board.pipeline.next_deadline(board.now)) == 50 + 330  # 5 minutes, then a turn of its card
     board.at(50 + 330 - 0.1, GAME)
     assert board.caption(GAME) == "RUN +4"
-    gone = board.at(50 + 330, GAME)
-    assert gone.ingested == (CardId(LIVE_KEY),) and gone.skipped == ()
+    gone = board.at(50 + 330, GAME)  # no frame ever carried it: the log says it went unseen
+    weight = "major" if major else "routine"
+    assert gone.ingested == (CardId(LIVE_KEY),) and gone.skipped == (
+        f"{GAME.id}: {weight} play unseen (too late to start)",
+    )
     assert board.caption(GAME) is None
 
 
@@ -338,6 +341,7 @@ def test_a_line_released_while_the_feed_is_quiet_shows_once_it_s_current_again_w
     assert board.at(294.9, GAME).stale == (GAME.id,) and board.caption(GAME) is None
     current = board.at(295, GAME)  # current again once that answer clears the delay, 4:05 after the line's release
     assert current.stale == () and current.skipped == () and board.caption(GAME) == "RUN +4"
+    board.show(GAME)  # the game's next turn shows it
     assert board.at(380, GAME).skipped == () and board.caption(GAME) is None  # its hard end
 
 

@@ -44,6 +44,7 @@ from omni.app.quota import (
     account_limits,
     larger_usage,
 )
+from omni.core.log_line import log_line
 
 __all__ = ["HELD_ONE_AT_A_TIME", "SCHEMA", "USAGE_FILE", "FileLocks", "UsageFile", "default_state_dir", "open_ledger"]
 
@@ -69,7 +70,7 @@ class UsageFile:
         self,
         path: Path,
         *,
-        log: Callable[[str], None] = print,
+        log: Callable[[str], None] = log_line,
         replace: Callable[[str, Path], None] = os.replace,
     ) -> None:
         self._path = path
@@ -219,7 +220,7 @@ def open_ledger(
     *,
     balldontlie: BalldontliePlan = BalldontliePlan.FREE,
     policy: QuotaPolicy = SHEDDING,
-    log: Callable[[str], None] = print,
+    log: Callable[[str], None] = log_line,
     who: str | None = None,
 ) -> QuotaLedger:
     """The board's ledger: every account at today's limits (NFLMeta's at ``nflmeta``, BALLDONTLIE's at
