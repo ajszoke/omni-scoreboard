@@ -62,19 +62,21 @@ The pregame odds (Bovada's coupon, MLB's and NBA's) are on unless ``--no-odds``.
 clubs' regular-season records from nflverse's schedule release (CC BY 4.0), read at most once a day, never through
 NFLMeta, and kept under ``--state-dir`` (`omni.app.nfl_records`).
 
-``--shadow-model MODEL`` (repeatable) enables a registered game model for shadow traces only
-(`omni.models.registry`): it's checked as the app starts (its manifest, its artifact's hash and size, its rules and
-its pinned parity rows) and named in the versions line with its digest and capability, e.g. ``models NFL
-wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4``. On its own it changes no decision; one that
-fails a check is left out, and the app says why. Without the flag the line reads ``models none``.
+Under a ranked policy (``--board-policy 4`` or ``3``), `omni-board-policy/5` runs in shadow beside the board unless
+``--no-shadow`` turns it off (`BOARD_POLICY.md` §3.6; ``--shadow-policy 5`` names it): the red-zone factor over the
+board's own policy, whose rules it layers over so that the two differ by the factor alone, for the trace alone
+(`omni.tower.shadow`). It's a second director over the board's own input, with its own queue, ledger and simulated
+receipts, whose decisions are written marked ``shadow``. It never decides what the board shows, asks no source, and
+isn't a setting in the config digest. Its model, ``wp-fastr-2.1.0``, which measures each live NFL game's red-zone
+moments with the schedule's venues, is loaded and checked as the app starts. The versions line names both, the shadow
+with the policy it layers over (``models NFL wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4 |
+shadow omni-board-policy/5 over omni-board-policy/4``). Under policy 1, which it can't layer over, none runs, and the
+app says why. A model that fails its checks leaves the shadow off: the app says so, and starts without it.
 
-``--shadow-policy 5`` runs `omni-board-policy/5` (the red-zone factor over the board's own policy, `BOARD_POLICY.md`
-§3.6) beside the board for the trace alone (`omni.tower.shadow`): a second director over the board's own input, with its
-own queue, ledger and simulated receipts, whose decisions are written marked ``shadow``. It never decides what the board
-shows, and it asks no source. It needs ``--board-policy 4`` (or ``3``), whose rules it layers over, so the two differ by
-the factor alone, and ``--shadow-model wp-fastr-2.1.0``, which measures each live NFL game's red-zone moments with the
-schedule's venues; the versions line names it with the policy it layers over (``| shadow omni-board-policy/5 over
-omni-board-policy/4``). A model that fails its checks leaves the shadow off, and the app says so.
+``--shadow-model MODEL`` (repeatable) loads a registered game model for shadow traces only (`omni.models.registry`):
+it's checked as the app starts (its manifest, its artifact's hash and size, its rules and its pinned parity rows) and
+named in the versions line with its digest and capability. On its own it changes no decision; one that fails a check
+is left out, and the app says why. With no model loaded, the line reads ``models none``.
 
 Every request is counted against its provider account's quota (`omni.app.quota`), and the month's counts
 are kept under ``--state-dir`` so a restart doesn't forget them. ``--nflmeta-plan`` names the plan of the
@@ -157,6 +159,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _BOARD_LEAGUES = (League.MLB, League.NFL, League.NBA)  # the leagues the shared board can run
 _POLICIES = {"1": PolicyName.BOARD_V1, "3": PolicyName.BOARD_V3, "4": PolicyName.BOARD_V4}
 _SHADOW_POLICIES = {"5": PolicyName.BOARD_V5}  # candidates that run beside the board, never for it
+_SHADOW = "5"  # the candidate a ranked board runs beside it unless told not to
 # Each retired policy's flag, the flag it's read as, and the migration that says so: launch lines written for it run.
 _RETIRED_POLICIES = {"2": ("3", ConfigMigration.BOARD_POLICY_2_IS_3)}
 # Each league that reads a keyed source, and the key's name in the environment or .env.
@@ -302,13 +305,19 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="check a registered game model at startup and name it in the versions line, for shadow traces only:"
         " it changes no decision (repeatable)",
     )
-    parser.add_argument(
+    shadow = parser.add_mutually_exclusive_group()
+    shadow.add_argument(
         "--shadow-policy",
         choices=sorted(_SHADOW_POLICIES),
         default=None,
-        help="run a candidate board policy beside the board, for the trace alone: 5, the red-zone factor over the"
-        " board's own policy (needs --board-policy 4 or 3 and --shadow-model wp-fastr-2.1.0); it never decides what"
-        " the board shows",
+        help="the candidate board policy run beside the board, for the trace alone: 5, the red-zone factor over the"
+        " board's own policy, with its model, wp-fastr-2.1.0 (the default under --board-policy 4 or 3); it never"
+        " decides what the board shows",
+    )
+    shadow.add_argument(
+        "--no-shadow",
+        action="store_true",
+        help="run no candidate policy beside the board (by default policy 5 runs beside --board-policy 4 or 3)",
     )
     args = parser.parse_args(argv)
     migrations: list[AppliedMigration] = []
@@ -332,11 +341,13 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     except ValueError as exc:
         parser.error(str(exc))
     args.migrations = tuple(migrations)
-    args.shadow = _SHADOW_POLICIES[args.shadow_policy] if args.shadow_policy is not None else None
-    if args.shadow is not None and not PolicyDirector.decides(args.settings):
+    ranked = PolicyDirector.decides(args.settings)
+    if args.shadow_policy is not None and not ranked:
         parser.error(f"--shadow-policy {args.shadow_policy} runs beside --board-policy 4 or 3")
-    if args.shadow is not None and ModelId.NFL_WP_FASTR_2_1_0.value not in args.shadow_model:
-        parser.error(f"--shadow-policy {args.shadow_policy} needs --shadow-model {ModelId.NFL_WP_FASTR_2_1_0.value}")
+    named = args.shadow_policy if args.shadow_policy is not None else _SHADOW
+    args.shadow = _SHADOW_POLICIES[named] if ranked and not args.no_shadow else None
+    if args.shadow is not None:  # its model comes with it, checked as the app starts
+        args.shadow_model = [*args.shadow_model, ModelId.NFL_WP_FASTR_2_1_0.value]
     return args
 
 
@@ -455,9 +466,12 @@ def _shadow_policy(
     *,
     say: Callable[[str], None],
 ) -> tuple[DirectorPolicy | None, RedZoneLens | None]:
-    """The candidate ``--shadow-policy`` runs beside the board, and what measures NFL's games for it; both None without
-    the flag, or when its model didn't pass its checks (``say`` is told why)."""
+    """The candidate run beside the board, and what measures NFL's games for it. Both are None with ``--no-shadow``,
+    under a policy the candidate can't layer over, or when its model didn't pass its checks; ``say`` is told why."""
     if args.shadow is None:
+        policy: PolicyName = args.settings.policy
+        why = "--no-shadow" if args.no_shadow else f"it layers over policy 3 or 4, and the board runs {policy}"
+        say(f"omni.app: {_SHADOW_POLICIES[_SHADOW]} isn't running in shadow: {why}")
         return None, None
     model = open_nfl_wp() if any(each.model is ModelId.NFL_WP_FASTR_2_1_0 for each in models) else None
     if not isinstance(model, NflWinProbability):

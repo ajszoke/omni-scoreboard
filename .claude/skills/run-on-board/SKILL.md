@@ -50,17 +50,16 @@ scp tools/pi/sshd-omni-keepalive.conf omni-board: && ssh omni-board \
 - odds on (`--meter`);
 - policy 4 (`--board-policy 4`: the ranked policy 3, with NFL primetime games ranked as favorites; `3` is the
   rollback, and the retired `2` is read as 3 and says so);
-- policy 5 in shadow (`--shadow-policy 5 --shadow-model wp-fastr-2.1.0`, permanent since 2026-12-10): /4 plus the
-  red-zone factor, run beside the board for the trace alone. It decides nothing the board shows. It isn't a code
-  default: anyone else's launch opts in;
+- policy 5 in shadow (permanent since 2026-12-10): /4 plus the red-zone factor, run beside the board for the trace
+  alone. It decides nothing the board shows. It's a code default under policy 4 or 3, with its model, so the launch
+  names no flag for it (`--no-shadow` turns it off);
 - the user's favorites;
 - `--scroll-speed medium`;
 - 80% brightness (the owner's default since 2026-12-10).
 
 ```bash
 cd /opt/omni-scoreboard && setsid -f .venv/bin/python -m omni.app --profile quad_128x64 \
-    --leagues nfl,nba --board-policy 4 --shadow-policy 5 --shadow-model wp-fastr-2.1.0 \
-    --nflmeta-plan builder --balldontlie-plan all-star --meter \
+    --leagues nfl,nba --board-policy 4 --nflmeta-plan builder --balldontlie-plan all-star --meter \
     --favorite nfl:CAR --favorite nba:CHA --scroll-speed medium --timezone America/Denver \
     --sink-command "ssh -o ServerAliveInterval=15 omni-board sudo python3 omni/board_frame_sink.py --brightness 80" \
     >> build/logs/round-robin-live.log 2>&1

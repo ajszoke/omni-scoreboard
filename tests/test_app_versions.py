@@ -354,14 +354,17 @@ def test_a_source_revision_git_can_t_give_is_unknown(error: Exception) -> None:
 # --- a policy in shadow -----------------------------------------------------------------------------------------
 
 SHADOW_FLAGS = ["--shadow-model", "wp-fastr-2.1.0", "--shadow-policy", "5"]
-SHADOWED = [*MLB_BASE, "--board-policy", "4", *SHADOW_FLAGS]  # the owner's board, with the shadow beside it
 
 
+@pytest.mark.parametrize("named", [[], ["--shadow-policy", "5"], SHADOW_FLAGS])
 @pytest.mark.parametrize("board", ["4", "3"])
-def test_policy_5_runs_in_shadow_over_the_board_s_policy_and_the_header_names_it_and_its_base_last(board: str) -> None:
-    args = mlb_app._parse_args([*MLB_BASE, "--board-policy", board, *SHADOW_FLAGS])
+def test_policy_5_runs_in_shadow_over_a_ranked_board_unless_told_not_to_and_the_header_names_it_and_its_base_last(
+    board: str, named: list[str]
+) -> None:
+    args = mlb_app._parse_args([*MLB_BASE, "--board-policy", board, *named])  # named or not, it's the same run
     said: list[str] = []
     models = mlb_app._shadow_models(args.shadow_model, say=said.append)
+    assert models == (_loaded_nfl_wp(),)  # its model comes with it, once
     shadow, lens = mlb_app._shadow_policy(args, models, None, say=said.append)
     policy = PolicyName(f"omni-board-policy/{board}")
     assert shadow == v5_rules(policy) and lens is not None and lens.model is ModelId.NFL_WP_FASTR_2_1_0
@@ -374,31 +377,53 @@ def test_policy_5_runs_in_shadow_over_the_board_s_policy_and_the_header_names_it
     assert versions.header().endswith(
         f"[shadow:td-ref] manifest cd285638f9a4 | shadow omni-board-policy/5 over {policy}"
     )
-    plain = mlb_app._parse_args([*MLB_BASE, "--board-policy", board])
-    assert versions.config == mlb_app._versions(plain, COMMIT).config  # a shadow isn't a setting the board decides by
-    assert mlb_app._shadow_policy(plain, (), None, say=pytest.fail) == (None, None)
-    assert " | shadow" not in mlb_app._versions(plain, COMMIT).header()
+    off = mlb_app._parse_args([*MLB_BASE, "--board-policy", board, "--no-shadow"])
+    assert off.shadow is None and off.shadow_model == []  # and no model loaded for it
+    assert versions.config == mlb_app._versions(off, COMMIT).config  # a shadow isn't a setting the board decides by
+    said.clear()
+    assert mlb_app._shadow_policy(off, (), None, say=said.append) == (None, None)
+    assert said == ["omni.app: omni-board-policy/5 isn't running in shadow: --no-shadow"]
+    assert mlb_app._versions(off, COMMIT).header().endswith(" | models none")
     assert str(ShadowVersion(PolicyName.BOARD_V3)) == "omni-board-policy/3"
 
 
-def test_policy_5_s_shadow_is_off_when_its_model_didn_t_load() -> None:
-    args = mlb_app._parse_args(SHADOWED)
+def test_under_policy_1_no_policy_runs_in_shadow_and_the_app_says_why() -> None:
+    args = mlb_app._parse_args([*MLB_BASE, "--board-policy", "1"])
+    assert args.shadow is None and args.shadow_model == []
     said: list[str] = []
     assert mlb_app._shadow_policy(args, (), None, say=said.append) == (None, None)
-    assert said == ["omni.app: omni-board-policy/5 isn't running in shadow: its model didn't pass its checks"]
+    assert said == [
+        "omni.app: omni-board-policy/5 isn't running in shadow: it layers over policy 3 or 4, and the board runs"
+        " omni-board-policy/1"
+    ]
+
+
+def test_policy_5_s_shadow_is_off_when_its_model_didn_t_load_and_the_app_starts_without_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refused = LoadRefused(model=ModelId.NFL_WP_FASTR_2_1_0, reason=Refusal.DIGEST_MISMATCH, detail="x.bin altered")
+    monkeypatch.setattr(mlb_app, "load", lambda model: refused)
+    args = mlb_app._parse_args([*MLB_BASE, "--board-policy", "4"])
+    said: list[str] = []
+    models = mlb_app._shadow_models(args.shadow_model, say=said.append)
+    assert models == () and mlb_app._shadow_policy(args, models, None, say=said.append) == (None, None)
+    assert said == [
+        f"omni.app: {refused}",
+        "omni.app: omni-board-policy/5 isn't running in shadow: its model didn't pass its checks",
+    ]
+    assert mlb_app._versions(args, COMMIT, models).header().endswith(" | models none")  # the board runs as ever
 
 
 @pytest.mark.parametrize(
     "flags, error",
     [
         (["--board-policy", "5"], "invalid choice"),  # never a policy the board decides by
-        (["--shadow-model", "wp-fastr-2.1.0", "--shadow-policy", "5"], "beside --board-policy 4 or 3"),
-        (["--board-policy", "3", "--shadow-policy", "5"], "needs --shadow-model wp-fastr-2.1.0"),
-        (["--board-policy", "4", "--shadow-policy", "5"], "needs --shadow-model wp-fastr-2.1.0"),
+        (["--board-policy", "1", "--shadow-policy", "5"], "beside --board-policy 4 or 3"),
+        (["--board-policy", "4", "--shadow-policy", "5", "--no-shadow"], "not allowed with argument --shadow-policy"),
         (["--board-policy", "3", "--shadow-policy", "4"], "invalid choice"),  # primetime is the board's, not a shadow
     ],
 )
-def test_policy_5_can_t_drive_the_board_and_runs_only_beside_policy_4_or_3_with_its_model(
+def test_policy_5_can_t_drive_the_board_and_runs_only_beside_policy_4_or_3(
     flags: list[str], error: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit):

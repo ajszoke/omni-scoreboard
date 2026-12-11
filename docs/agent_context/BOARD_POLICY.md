@@ -23,7 +23,8 @@ game as any other, and weighed a postseason game's stakes as the buff on does.
   old bands (`omni/queue/scheduler.py`), until the policy's live path passes its gates (`STATUS.md`), and the NFL
   single-game runner keeps its own focus as the rollback.
 - **In shadow:** `omni-board-policy/5`, `/4` plus the red-zone factor (§3.6): a layer over the board's own policy.
-  It runs beside the board with `--shadow-policy 5`, for the trace alone, and no setting can choose it.
+  It runs beside the board whenever the board runs `/3` or `/4` (since 2026-12-10; `--no-shadow` turns it off), for
+  the trace alone, and no setting can choose it to drive the board.
 - **Not yet built:**
   - **leverage models:** every league runs the labeled proxy (§3.1), so no action interrupt can qualify
     from leverage; only verified feats do (§4);
@@ -347,9 +348,11 @@ Then:
 ### 3.6 The red-zone factor (`omni-board-policy/5`): shadow; not selectable
 
 **Status.** Built 2026-12-07 from review round 10's design; the factor's form was ratified by the user on 2026-12-01
-(G105). It runs only in shadow, for the trace: `--shadow-policy 5` (with `--board-policy 4` or `3` and
-`--shadow-model wp-fastr-2.1.0`) puts a second director beside the board, over the board's own input, with its own
-queue, ledger and simulated receipts (`omni/tower/shadow.py`). No setting chooses it, and nothing it decides reaches
+(G105). It runs only in shadow, for the trace: under `--board-policy 4` or `3` a second director runs beside the board
+by default (since 2026-12-10; `--no-shadow` turns it off, and `--shadow-policy 5` names it), over the board's own input,
+with its own queue, ledger and simulated receipts (`omni/tower/shadow.py`), and its model, `wp-fastr-2.1.0`, loaded and
+checked as the app starts. A model that fails its checks leaves it off, and the app starts without it and says why;
+so does policy 1, which it can't layer over. No setting chooses it to drive the board, and nothing it decides reaches
 the board, its credit or its requests.
 - **A layer:** /5 is `/4` plus the red-zone factor: the factor over the board's own policy's weights
   (`DirectorPolicy.base`), primetime ranked exactly as `/4` ranks it (§3.2), the factor multiplying that weight.
@@ -621,6 +624,8 @@ recovery survives an outage, and a short or failed one stays owed.
 - the turn length, within safe bounds;
 - promotions on or off. Off keeps weighted live rotation;
 - the preseason nerf and the postseason buff, each on (the default) or off (§3.2).
+
+A policy feature the owner wants is on by default, with an opt-out flag (the owner's rule, 2026-12-10).
 
 A team mute excludes the contest even when the other team is a favorite. Everything else in this document
 is the versioned policy.
