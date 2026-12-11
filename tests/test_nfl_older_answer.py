@@ -3,7 +3,8 @@
 A cached copy can reach the board after a newer answer. The provider answers that row as if its poll hadn't happened:
 with the last answer, no events, and a note (`FeedNoteKind.OLDER_ANSWER`). The row feeds none of the provider's own
 reckoning: the down line the feed left behind, halftime's and the final's timing, the play feed and its place in it,
-and the score backstop. A row as old as the newest is a repeat, and one with no time isn't checked.
+and the score backstop. A row as old as the newest is a repeat, and one with no time isn't checked. One further
+behind than `LATE_COPY_SPAN` is the feed's clock gone back: it's taken, and is the newest from then on.
 """
 
 from __future__ import annotations
@@ -17,7 +18,15 @@ from omni.app.nfl_feeds import NflReading
 from omni.app.pipeline import PipelineResult
 from omni.domain.coverage import FieldCoverage
 from omni.domain.football import FootballField, FootballGameState, SetPiece
-from omni.providers.nflmeta import FINAL_DRAIN, SCORE_BACKSTOP, FeedNoteKind, NflLiveSnapshot, NflPhase, PlayFeedPace
+from omni.providers.nflmeta import (
+    FINAL_DRAIN,
+    LATE_COPY_SPAN,
+    SCORE_BACKSTOP,
+    FeedNoteKind,
+    NflLiveSnapshot,
+    NflPhase,
+    PlayFeedPace,
+)
 from tests.test_app_nfl_pipeline import LONG, Board, T
 from tests.test_planned_nfl import CAR_ATL, EARLY, PIT_CIN, SUNDAY, _board, _et, _game, _start, _sunday
 from tests.test_nflmeta import (
@@ -271,3 +280,34 @@ def test_a_row_with_no_time_isn_t_checked_and_the_newest_time_taken_stands_past_
     assert unchecked.state is not None and unchecked.state.clock_seconds == 760
     older = provider.poll(GAME, _at(T0 + 20 * S))  # older than the row before the one with no time
     assert [note.kind for note in older.notes] == [FeedNoteKind.OLDER_ANSWER] and older.state == unchecked.state
+
+
+def test_a_row_as_far_behind_as_a_late_copy_can_be_is_still_one() -> None:
+    feed = FakeFeed()
+    span = LATE_COPY_SPAN.total_seconds()
+    feed.scores = [_scores(_seen(200)), _scores(_seen(200 - span, clock="12:40", status_detail="12:40 - 2nd"))]
+    provider = _provider(feed)
+    newest = provider.poll(GAME, _at(T0))
+    copy = provider.poll(GAME, _at(T0 + 10 * S))
+    assert _notes(copy) == [(FeedNoteKind.OLDER_ANSWER, "observed 120 s before the newest taken: that one stands")]
+    assert copy.state == newest.state
+
+
+def test_a_row_further_behind_is_the_feed_s_clock_gone_back_taken_and_the_newest_from_then_on() -> None:
+    feed = FakeFeed()
+    span = LATE_COPY_SPAN.total_seconds()
+    feed.scores = [
+        _scores(_seen(200)),
+        _scores(_seen(199 - span, clock="12:40", status_detail="12:40 - 2nd")),  # the feed's clock went back
+        _scores(_seen(209 - span, clock="12:30", status_detail="12:30 - 2nd")),  # and goes on from there
+        _scores(_seen(204 - span, clock="13:00", status_detail="13:00 - 2nd")),  # a late copy, by the new clock
+    ]
+    provider = _provider(feed)
+    provider.poll(GAME, _at(T0))
+    stepped = provider.poll(GAME, _at(T0 + 10 * S))
+    assert stepped.notes == () and stepped.observed_at == T0 + (199 - span) * S
+    assert stepped.state is not None and stepped.state.clock_seconds == 760
+    onward = provider.poll(GAME, _at(T0 + 20 * S))
+    assert onward.notes == () and onward.state is not None and onward.state.clock_seconds == 750
+    copy = provider.poll(GAME, _at(T0 + 30 * S))
+    assert [note.kind for note in copy.notes] == [FeedNoteKind.OLDER_ANSWER] and copy.state == onward.state

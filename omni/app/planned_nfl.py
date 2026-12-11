@@ -66,7 +66,8 @@ provider has already moved past the plays it brought. Each counts as current for
 60 s, the others' read together every 45 s for 90 s, so a card read at a slower pace isn't dimmed between its reads.
 An answer observed before the newest one kept for its game, by whichever read (the others', a final's, the day's
 list), is a copy from before it: the newest is kept again in its place, with no events and a note
-(`FeedNoteKind.OLDER_ANSWER`), so it never moves the game's field.
+(`FeedNoteKind.OLDER_ANSWER`), so it never moves the game's field. One further behind than `LATE_COPY_SPAN` is the
+feed's clock gone back, and is kept as the newest (`FeedNote.older`).
 
 **The meter**, when the board has a market, is read as the pipeline asks for it, on the exchange's own account: a
 game's win probability from its public quotes (`PollSource.PLAY_MARKET`, every 5 s while the game is wanted), read

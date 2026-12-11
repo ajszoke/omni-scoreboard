@@ -27,7 +27,9 @@ Breaks drain the feed too:
 
 A row older than the newest taken for its game (by ``observed_at``; a repeat is as old, and a row with no time isn't
 checked) answers as if its poll hadn't happened: the last answer, no events, a note (`FeedNoteKind.OLDER_ANSWER`). It
-feeds nothing, and the play feed isn't read, so the next poll reads on from where the last left off.
+feeds nothing, and the play feed isn't read, so the next poll reads on from where the last left off. A row further
+behind than `LATE_COPY_SPAN` isn't a late copy but the feed's clock gone back: it's taken, and its time is the newest
+from then on, so a clock that steps back holds a game's field that long at most.
 
 Each poll is given the clock's two readings. Instants are dated on the wall clock: the break's onset
 (for its countdown), when the feed wrote a play, an injury's report. Spans run on the monotonic clock:
@@ -104,6 +106,7 @@ __all__ = [
     "HALFTIME_GRACE",
     "HALFTIME_HOLD",
     "INJURY_NEWS",
+    "LATE_COPY_SPAN",
     "MAX_GAME_IDS",
     "MISMATCH_RETRY",
     "NFLMETA_SOURCE",
@@ -130,6 +133,7 @@ FINAL_DRAIN = timedelta(minutes=2)  # after the final, the feed is still read th
 CORRECTION_WATCH = timedelta(seconds=45)  # how long to keep reading the play feed for an expected correction
 MISMATCH_RETRY = timedelta(seconds=30)  # how long to re-read for a matched play the feed doesn't have yet
 SCORE_BACKSTOP = timedelta(minutes=2)  # a score no play accounts for is shown from the scoreboard after this
+LATE_COPY_SPAN = timedelta(minutes=2)  # a row further behind the newest taken is the feed's clock gone back: taken
 INJURY_NEWS = timedelta(minutes=10)  # a board starting up still announces an injury this recent
 DEFAULT_POLL = DurationSeconds(10)  # NFLMeta's own recommended pace, used until a response says otherwise
 _PLAY_PAGE = 100
@@ -218,9 +222,11 @@ class FeedNote:
 
     @classmethod
     def older(cls, observed_at: datetime | None, newest: datetime | None) -> FeedNote | None:
-        """The note for an answer observed before ``newest``, the newest taken for its game; None for one that isn't
-        older (a repeat is as old as the newest), or when either has no time to tell by."""
-        if observed_at is None or newest is None or observed_at >= newest:
+        """The note for a late copy: an answer observed before ``newest``, the newest taken for its game, by no more
+        than `LATE_COPY_SPAN`. None for one that isn't older (a repeat is as old as the newest), when either has no
+        time to tell by, or for one further behind, which is the feed's clock gone back rather than a copy: it's taken,
+        so a clock that steps back never holds a game's field for longer than the span."""
+        if observed_at is None or newest is None or observed_at >= newest or newest - observed_at > LATE_COPY_SPAN:
             return None
         behind = (newest - observed_at).total_seconds()
         return cls(FeedNoteKind.OLDER_ANSWER, f"observed {behind:g} s before the newest taken: that one stands")
