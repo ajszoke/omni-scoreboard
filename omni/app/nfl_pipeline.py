@@ -30,20 +30,28 @@ the game for its phase:
   - **The caption** (`last_play`) is the game's line: the newest released play, staged with which entry it is and its
     bounds (`StagedCaption`). It may first go up until it's `NflCardPolicy.recent_line` (5 minutes) past its release,
     routine or major, and is gone one of the live card's longest turns after that, so a line up by then holds to its
-    turn's end; the board's policy picks the turns that show it (`omni.tower.director`). It needs no confirmed frame to
-    go up, but one that goes with no confirmed frame ever having carried it (`presented`) is said to have gone unseen,
-    and why (`CaptionMiss`): a newer play took its place, the field moved on, or it was too late to start. The pass
-    names it by its game and its label alone (`EntryLabel`: its weight, kind and play number), never the feed's words,
-    so the log can say whether a play the panel never showed was in the feed. Once a newer answer's field has moved on from the one the play's own answer
-    showed, the play no longer describes the field, and goes. It airs only beside a field whose score agrees with its
-    own answer's: until that field is released, the card shows the field alone, as it does in a break or while the
-    feed has gone quiet.
-  - **A must-show holds the line** (`FootballEvent.must_show`: a score or a turnover). Until a confirmed frame has
-    carried it (`presented`), neither a newer play nor a field that moved on takes its place while it's recent; once
-    one has, it holds a turn of its card longer (`NflCardPolicy.must_show_hold`), so it stays up through the turn it
-    went up in. The lines behind it wait their turn, oldest first: another must-show holds its place the same way,
-    and the newest play's line comes last, replaced by a newer play as ever. A must-show beside a newer field than its
-    own answer's is history, and airs whatever that field's score. Past its 5 minutes it gives way, as any line would.
+    turn's end; the board's policy picks the turns that show it (`omni.tower.director`). Once a newer answer's field
+    has moved on from the one the play's own answer showed, the play no longer describes the field, and goes. It airs
+    only beside a field whose score agrees with its own answer's: until that field is released, the card shows the
+    field alone, as it does in a break or while the feed has gone quiet.
+  - **The line never goes back in the game.** A play older than one already released never captions the card,
+    must-show or not: an undated play waits the full delay from its receipt, so a newer one can clear first.
+  - **A line goes unseen** when it goes with no confirmed frame ever having carried it (`presented`); it needs none to
+    go up. The pass says so, and why (`CaptionMiss`): a newer play took its place or cleared the delay first, the
+    field moved on, the game moved past it (superseded), or it was too late to start. It names the play by its game
+    and its label alone (`EntryLabel`: its weight, kind and play number), never the feed's words, so the log can say
+    whether a play the panel never showed was in the feed.
+  - **A must-show holds the line** (`FootballEvent.must_show`: a score or a turnover; a kickoff or a punt is routine,
+    and never does). Until a confirmed frame has carried it, neither a newer play nor a field that moved on takes its
+    place while it's recent; once one has, it holds a turn of its card longer (`NflCardPolicy.must_show_hold`), so it
+    stays up through the turn it went up in. The lines behind it wait their turn, oldest first: another must-show
+    holds its place the same way, and the newest play's line comes last, replaced by a newer play as ever. A
+    must-show beside a newer field than its own answer's is history, and airs whatever that field's score. Past its 5
+    minutes it gives way, as any line would.
+    - **Superseded.** So a held line never contradicts the field beside it, it gives way once the game has moved past
+      it: a score once a newer score is released (its own try is none), a turnover once the ball has changed hands
+      again (a punt, a kickoff after a score, another turnover; `FootballEvent.scored`, `changes_hands`). One the
+      field still reflects holds as above.
   - The plays in a game's first answer are from before the board tuned in, and what an outage's catch-up brings is
     history: none of them captions the card, nor is offered.
 - **final** — a result comes only from an answer that itself says the game is over. The first is held for the TV
@@ -207,6 +215,9 @@ class CaptionMiss(StrEnumMixin, str, Enum):
     TOO_LATE = "too late to start"  # no confirmed frame carried it by its latest start
     REPLACED = "a newer play took its place"  # a live card's line, before a confirmed frame carried it
     FIELD_MOVED = "the field moved on"  # a newer answer's field no longer showed what its play left
+    OUT_OF_ORDER = "a newer play cleared the delay first"  # the line never goes back in the game
+    NEWER_SCORE = "superseded: a newer score"  # a held score, once a newer one cleared the delay
+    HANDS_CHANGED = "superseded: the ball changed hands again"  # a held turnover, once a play gave the ball over
     FINAL_OVER = "its final's window is over"  # the drain brought the deciding play after its final had gone
     FINAL_DECIDED = "its final already names the play that decided it"
 
@@ -649,24 +660,28 @@ class LiveFootballPipeline:
 
     def _release_plays(self, game: TeamGame, live: _Live, at: ClockReading, out: _Pass) -> None:
         """The newest play to clear the delay becomes the newest line, in place of the one before unless that's a
-        must-show holding its place; an older one never takes a newer one's place. A ruling withdraws what stood for
-        the play it rules on. Each live play waits for the state after it to clear too, to be offered for promotion;
-        an outage's catch-up is history, and set aside."""
+        must-show holding its place, and a held must-show it moves the game past gives way (`_superseded`). A play
+        older than one already out never captions the card, and is said to have gone unseen. A ruling withdraws what
+        stood for the play it rules on. Each live play waits for the state after it to clear too, to be offered for
+        promotion; an outage's catch-up is history, and set aside."""
         caught_up = 0
         for held in live.plays.release(at):
             play = held.value
             self._supersede(live, play)
-            current = play.context.origin is CandidateOrigin.LIVE
-            if play.order > live.captioned:
+            self._give_way(game, live, play, at.monotonic, out)
+            newest = play.order > live.captioned
+            if newest:
                 live.captioned = play.order
                 if live.lines and not self._holding(live.lines[-1], at.monotonic):
                     self._gone(game, live.lines.pop(), CaptionMiss.REPLACED, out)  # a newer play takes its place
-                if current:
-                    live.lines.append(self._line_of(play, held.release))
-            if current:
-                live.awaiting.add(play.context.settled, _ReleasedPlay(game, play, held.release))
-            else:
+            if play.context.origin is not CandidateOrigin.LIVE:
                 caught_up += 1
+                continue
+            if newest:
+                live.lines.append(self._line_of(play, held.release))
+            else:  # an undated play waits the full delay from its receipt, so a newer one can clear first
+                self._missed(game, play, CaptionMiss.OUT_OF_ORDER, out)
+            live.awaiting.add(play.context.settled, _ReleasedPlay(game, play, held.release))
         if caught_up:
             out.skipped.append(f"{game.id}: {caught_up} from an outage's catch-up set aside")
 
@@ -791,6 +806,18 @@ class LiveFootballPipeline:
         if stale or state.interval is not None or (not history and _score(state) != caption.play.score):
             return None
         return caption
+
+    def _give_way(self, game: TeamGame, live: _Live, newer: _Play, now: MonotonicTime, out: _Pass) -> None:
+        """Each must-show holding its place that ``newer`` has moved the game past gives way (`_superseded`), so a
+        held line never contradicts the field beside it."""
+        kept: list[_Caption] = []
+        for line in live.lines:
+            why = _superseded(line.play, newer) if self._holding(line, now) else None
+            if why is None:
+                kept.append(line)
+            else:
+                self._gone(game, line, why, out)
+        live.lines = kept
 
     def _gone(self, game: TeamGame, line: _Caption, why: CaptionMiss, out: _Pass) -> None:
         """A line leaves the card: said to have gone unseen, and why, when no confirmed frame ever carried it."""
@@ -1289,6 +1316,18 @@ def _bounds(caption: _Caption | None) -> list[MonotonicTime]:
         return []
     staged = caption.staged
     return [staged.hard_end] if caption.started else [staged.latest_start, staged.hard_end]
+
+
+def _superseded(held: _Play, newer: _Play) -> CaptionMiss | None:
+    """Why a newer play ends a held must-show's place, or None while the field still reflects it: a score's once a newer
+    score is out (its own try is no score of its own), and a turnover's once the ball has changed hands again (a punt,
+    a kickoff after a score, another turnover). A must-show that put points up is a score, a defense's touchdown too;
+    every other is a turnover."""
+    if newer.order < held.order:
+        return None
+    if held.event.scored:
+        return CaptionMiss.NEWER_SCORE if newer.event.scored else None
+    return CaptionMiss.HANDS_CHANGED if newer.event.changes_hands else None
 
 
 def _moved(shown: Held[_Field], line: _Caption) -> bool:

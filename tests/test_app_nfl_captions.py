@@ -10,7 +10,9 @@ board's own run through `AppLoop` has none.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
+from typing import Any
 
 import pytest
 
@@ -25,7 +27,8 @@ from omni.core.clock import FakeClock, MonotonicTime
 from omni.core.enum import PanelProfile
 from omni.core.time import DurationSeconds
 from omni.domain.football import FootballGameState, PlaySummary, PlayTone
-from omni.events.football import FootballEvent, FootballEventKind
+from omni.events.football import FieldGoalResult, FootballEvent, FootballEventKind, FootballPlay, FootballPlayType
+from omni.events.football_ledger import PlayLedger
 from omni.policy.settings import PolicySettings
 from omni.providers.nflmeta import NflPhase
 from omni.queue.delay_policy import DelayPolicy
@@ -235,6 +238,14 @@ def _row(key: str, at: float, tone: PlayTone = PlayTone.STANDARD, headline: str 
     return FootballEvent(key=key, kind=FootballEventKind.PLAY, summary=summary, written_at=T + at * S)
 
 
+def _fed(number: int, at: float | None, play_type: FootballPlayType, **flags: Any) -> FootballEvent:
+    """Play ``number`` as the feed's row reads through the ledger, written at ``at`` past ``T``, so it clears at ``at``
+    + 45; undated (None), it waits the full delay from its receipt."""
+    row = FootballPlay(number=number, revision=1, play_type=play_type, quarter=1, description="D", **flags)
+    (event,) = PlayLedger(GAME.away, GAME.home).absorb([row])
+    return replace(event, written_at=T + at * S if at is not None else None)
+
+
 def _read(board: Board, at: float, state: FootballGameState, *events: FootballEvent) -> None:
     """An answer arriving at ``at``, its state and its plays clearing at ``at`` + 45."""
     board.to(at)
@@ -352,3 +363,126 @@ def test_a_line_that_goes_unseen_is_named_by_its_label_and_why_never_by_the_feed
     assert board.at(75, GAME).skipped == () and board.caption(GAME) == "PASS +5"
     board.show(GAME)  # a frame carried it: nothing to say when it goes
     assert board.at(85, GAME).skipped == () and board.caption(GAME) == "SACK"
+
+
+@pytest.mark.parametrize("kick", [FootballPlayType.KICKOFF, FootballPlayType.PUNT])
+def test_a_kickoff_or_a_punt_never_holds_the_line_and_a_play_released_behind_it_replaces_it(
+    kick: FootballPlayType,
+) -> None:
+    kicked = _fed(7, 10, kick)
+    assert not kicked.must_show
+    board = Board()
+    _read(board, 0, drive())
+    _read(board, 10, drive(down=1, to_go=70), kicked)
+    _read(board, 40, drive(down=2, to_go=66), _row("run", 40))
+    assert board.at(55, GAME).skipped == () and board.caption(GAME) == kick.name
+    replaced = board.at(85, GAME)  # the card was off the air: it went unseen, and the run took its place at once
+    assert replaced.skipped == (f"{GAME.id}: routine play #7 unseen (a newer play took its place)",)
+    assert board.caption(GAME) == "RUN +4"
+
+
+# --- the line never goes back in the game ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "newer",
+    [_fed(6, 8, FootballPlayType.PASS_RECEPTION, yards_gained=5), _fed(6, 8, FootballPlayType.RUSH, fumble_lost=True)],
+)
+@pytest.mark.parametrize(
+    ("older", "label"),
+    [
+        (_fed(5, None, FootballPlayType.PASS_INTERCEPTION_RETURN, interception=True), "major play #5"),
+        (_fed(5, None, FootballPlayType.RUSH, yards_gained=4), "routine play #5"),
+    ],
+)
+def test_an_older_play_released_after_a_newer_one_never_captions_the_card_must_show_or_not(
+    older: FootballEvent, label: str, newer: FootballEvent
+) -> None:
+    board = Board()
+    _read(board, 0, drive())
+    _read(board, 10, drive(down=1, to_go=70), older)  # undated: it waits the full delay from its receipt, to 55
+    _read(board, 12, drive(down=2, to_go=66), newer)  # written at 8: it clears first, at 53
+    headline = newer.summary.headline
+    assert board.at(53, GAME).skipped == () and board.caption(GAME) == headline
+    board.show(GAME)  # a frame carried the newer play's line
+    out_of_order = board.at(55, GAME)
+    assert out_of_order.skipped == (f"{GAME.id}: {label} unseen (a newer play cleared the delay first)",)
+    assert board.caption(GAME) == headline
+    assert board.at(80, GAME).skipped == () and board.caption(GAME) == headline
+
+
+# --- a held line gives way once the game has moved past it -------------------------------------------------------------
+
+
+def _interception(number: int, at: float) -> FootballEvent:
+    return _fed(number, at, FootballPlayType.PASS_INTERCEPTION_RETURN, interception=True)
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        _fed(9, 40, FootballPlayType.PUNT),  # the drive the interception began ends in a punt
+        _fed(9, 40, FootballPlayType.RUSH, fumble_lost=True),  # or in another turnover
+    ],
+)
+def test_a_held_turnover_gives_way_once_the_ball_has_changed_hands_again(over: FootballEvent) -> None:
+    board = Board()
+    _read(board, 0, drive())
+    _read(board, 10, drive(down=1, to_go=70), _interception(5, 10))
+    _read(board, 40, drive(down=1, to_go=80), over)
+    assert board.at(55, GAME).skipped == () and board.caption(GAME) == "INTERCEPTION"
+    gone = board.at(85, GAME)  # the card was off the air all along: it went unseen, and the log says why
+    assert gone.skipped == (f"{GAME.id}: major play #5 unseen (superseded: the ball changed hands again)",)
+    assert board.caption(GAME) == over.summary.headline
+
+
+def test_a_kickoff_after_a_score_ends_a_held_turnover_while_the_score_holds_until_a_newer_one() -> None:
+    board = Board()
+    _read(board, 0, drive())
+    _read(board, 10, drive(down=1, to_go=70), _interception(5, 10))
+    _read(board, 20, drive(6, down=1, to_go=75), _fed(6, 20, FootballPlayType.RUSHING_TOUCHDOWN, touchdown=True))
+    try_ = FootballEvent(
+        key="6:conversion",
+        kind=FootballEventKind.CONVERSION,
+        summary=PlaySummary(tone=PlayTone.SCORE, headline="XP GOOD"),
+        play=6,
+        written_at=T + 30 * S,
+    )
+    _read(board, 30, drive(7, down=1, to_go=75), try_)
+    _read(board, 40, drive(7, down=1, to_go=75), _fed(7, 40, FootballPlayType.KICKOFF))
+    assert board.at(55, GAME).skipped == () and board.caption(GAME) == "INTERCEPTION"
+    assert board.at(65, GAME).skipped == () and board.caption(GAME) == "INTERCEPTION"  # the touchdown waits behind it
+    field_goal = _fed(9, 70, FootballPlayType.FIELD_GOAL_GOOD, field_goal=FieldGoalResult.MADE)
+    _read(board, 70, drive(7, 3, down=1, to_go=75), field_goal)
+    assert board.at(75, GAME).skipped == () and board.caption(GAME) == "INTERCEPTION"  # its own try is no newer score
+    assert board.at(85, GAME).skipped == (
+        f"{GAME.id}: major play #5 unseen (superseded: the ball changed hands again)",
+        f"{GAME.id}: major conversion #6 unseen (a newer play took its place)",
+    )
+    assert board.caption(GAME) == "TOUCHDOWN"  # the kickoff ended the turnover's hold, not the score's
+    assert board.at(115, GAME).skipped == (
+        f"{GAME.id}: major play #6 unseen (superseded: a newer score)",
+        f"{GAME.id}: routine play #7 unseen (a newer play took its place)",
+    )
+    assert board.caption(GAME) == "FIELD GOAL GOOD"
+
+
+def test_a_defense_s_touchdown_holds_as_a_score_through_the_kickoff_after_it() -> None:
+    board = Board()
+    _read(board, 0, drive())
+    pick_six = _fed(5, 10, FootballPlayType.INTERCEPTION_RETURN_TOUCHDOWN, touchdown=True, interception=True)
+    _read(board, 10, drive(0, 6, down=1, to_go=75), pick_six)
+    _read(board, 40, drive(0, 7, down=1, to_go=75), _fed(6, 40, FootballPlayType.KICKOFF))
+    assert board.at(55, GAME).skipped == () and board.caption(GAME) == "PICK SIX"
+    assert board.at(85, GAME).skipped == () and board.caption(GAME) == "PICK SIX"  # the field still shows its points
+
+
+def test_a_held_line_a_frame_carried_gives_way_to_a_newer_score_without_a_word() -> None:
+    board = Board()
+    _read(board, 0, drive())
+    _read(board, 10, drive(7, down=1, to_go=75), _fed(5, 10, FootballPlayType.RUSHING_TOUCHDOWN, touchdown=True))
+    field_goal = _fed(8, 70, FootballPlayType.FIELD_GOAL_GOOD, field_goal=FieldGoalResult.MADE)
+    _read(board, 70, drive(7, 3, down=1, to_go=75), field_goal)
+    board.at(100, GAME)
+    board.show(GAME)  # carried at 100: it would hold its place to 130
+    assert board.at(115, GAME).skipped == () and board.caption(GAME) == "FIELD GOAL GOOD"

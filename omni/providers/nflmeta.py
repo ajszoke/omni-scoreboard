@@ -750,7 +750,8 @@ def _score_events(team: str, points: int, side: HomeAway, total: int) -> list[Fo
     how many, and that the play behind them wasn't reported.
     """
     summary = PlaySummary(tone=PlayTone.SCORE, headline=f"{team} +{points}", detail="Score update; play not reported")
-    return [FootballEvent(key=f"score:{side.value}:{total}", kind=FootballEventKind.SCORE, summary=summary)]
+    key = f"score:{side.value}:{total}"
+    return [FootballEvent(key=key, kind=FootballEventKind.SCORE, summary=summary, scored=True)]
 
 
 def _caught_up(row: Mapping[str, Any], phase: NflPhase, tracked: _TrackedGame, ledger: PlayLedger) -> bool:
