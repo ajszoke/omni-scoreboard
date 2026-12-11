@@ -23,6 +23,7 @@ from omni.domain.football import (
 from omni.events.football import FootballEventKind
 from omni.models.states import HalfReceiver, ReceiverBasis
 from omni.providers.base import ProviderError
+from omni.policy.season_stage import in_preseason
 from omni.providers.nfl_teams import NflTeamRegistry
 from omni.providers.nflmeta import (
     CORRECTION_WATCH,
@@ -1275,6 +1276,16 @@ def test_a_games_stage_comes_from_its_week(changes: dict[str, Any], stage: Seaso
     game = _provider(feed).poll(GAME, _at(T0)).game
     assert game.stage is stage
     assert (game.game_number, game.provider_date, game.neutral_site, game.national_broadcast) == (None,) * 4
+
+
+@pytest.mark.parametrize("week", [1, 2, 3, 4])
+def test_no_nfl_game_is_known_to_be_in_the_preseason_so_the_nerf_leaves_each_alone(week: int) -> None:
+    """A preseason week numbered 1-4 would read as the regular season's: no field is known to mark the preseason,
+    and none is guessed at until one is seen."""
+    feed = FakeFeed()
+    feed.scores = [_scores(_row(week=week))]
+    game = _provider(feed).poll(GAME, _at(T0)).game
+    assert game.stage is SeasonStage.REGULAR and not in_preseason(game)
 
 
 # --- slate reads: several games in one live-scores read, no plays ---------------------------------------------

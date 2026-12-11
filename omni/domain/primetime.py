@@ -7,8 +7,9 @@ Saturday's and Friday's, Thanksgiving's and Christmas's afternoons among them. O
 early and late windows start at 1:00 and 4:05-4:25 PM, and an international game in the morning. The day and the hour
 are both read in Eastern time, so a kickoff late on a Saturday night Eastern is Saturday's, though it's already Sunday
 in UTC; the schedule's start is an instant, so the reading follows daylight saving time. Most preseason games are
-played off Sunday, so they count too. A start still to be set (`Contest.start_tbd`) or without a time zone can't be
-placed, so it isn't primetime.
+played off Sunday, so they count too, and the preseason nerf then drops each a tier, to a matinee, wherever the source
+marks the preseason (`omni.policy.season_stage`). A start still to be set (`Contest.start_tbd`) or without a time zone
+can't be placed, so it isn't primetime.
 
 Only the NFL has a window. The NBA's national games have none (most of its games tip at 7:00 PM Eastern or later) and
 its source carries no national-TV flag, so no NBA game is primetime; nor is any other league's.

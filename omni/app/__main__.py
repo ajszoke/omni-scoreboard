@@ -31,7 +31,9 @@ line, so no run passes for one under policy 2.
 ``--mute LEAGUE`` or ``--mute LEAGUE:TEAM`` keeps a league or a team off the board (repeatable; a team is checked as a
 favorite is); ``--league-weight LEAGUE=W`` weighs a league's share, from 0.5 to 2 (repeatable); ``--no-promotions``
 keeps big moments elsewhere from cutting in; and ``--slot`` is the turn, from 8 to 30 seconds. A setting out of bounds
-stops the app with a usage error that names it.
+stops the app with a usage error that names it. The preseason nerf is on unless ``--no-preseason-nerf``: under ``3``
+or ``4`` a game in the preseason drops one tier (a first favorite counts as a second, a lower favorite or a primetime
+game as a matinee, and a matinee weighs 0.4; `BOARD_POLICY.md` §3.2). Only MLB's source marks the preseason yet.
 
 Each card stays up for its turn (``--slot``, held within the card's own minimum and maximum)
 unless a bigger moment takes over, and frames draw ``--fps`` times a second, so scrolling lines
@@ -231,6 +233,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--no-promotions", action="store_true", help="keep big moments elsewhere from cutting in (rotation only)"
     )
     parser.add_argument(
+        "--preseason-nerf",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="drop each game in the preseason one tier under policy 3 or 4: a first favorite counts as a second, a"
+        " lower favorite or a primetime game as a matinee, and a matinee weighs 0.4 (default on; only MLB's source"
+        " marks the preseason yet)",
+    )
+    parser.add_argument(
         "--timezone",
         default="America/New_York",
         metavar="IANA",
@@ -307,6 +317,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             league_weights=MappingProxyType(_parse_weights(args.league_weight)),
             slot=timedelta(seconds=args.slot),
             promotions=not args.no_promotions,
+            preseason_nerf=args.preseason_nerf,
         )
     except ValueError as exc:
         parser.error(str(exc))
@@ -477,6 +488,7 @@ def _versions(
             mutes=settings.mutes,
             league_weights=settings.league_weights,
             promotions=settings.promotions,
+            preseason_nerf=settings.preseason_nerf,
             nfl_delay=timedelta(seconds=args.nfl_delay),
             nba_delay=timedelta(seconds=args.nba_delay) if League.NBA in args.leagues else None,
             nba_plan=BalldontliePlan(args.balldontlie_plan) if League.NBA in args.leagues else None,

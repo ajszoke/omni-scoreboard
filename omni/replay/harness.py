@@ -239,9 +239,9 @@ def replay_versions(
     zone: the meter and odds are off, and its marquees scroll at the default speed.
 
     Without ``settings`` the board decides by the queue's bands (`omni-board-policy/1`) and the header is as it
-    always was. With them, it names their policy, and the config covers their turn, mutes, league weights and
-    promotions, as the running app's does; ``nfl_delay`` is NFL's own delay, when the replay has NFL, and ``nba_delay``
-    and ``nba_plan`` NBA's delay and BALLDONTLIE tier, when it has NBA."""
+    always was. With them, it names their policy, and the config covers their turn, mutes, league weights, promotions
+    and preseason nerf, as the running app's does; ``nfl_delay`` is NFL's own delay, when the replay has NFL, and
+    ``nba_delay`` and ``nba_plan`` NBA's delay and BALLDONTLIE tier, when it has NBA."""
     if settings is None:
         return Versions(
             policy=PolicyName.BOARD_V1,
@@ -274,6 +274,7 @@ def replay_versions(
             mutes=settings.mutes,
             league_weights=settings.league_weights,
             promotions=settings.promotions,
+            preseason_nerf=settings.preseason_nerf,
             nfl_delay=nfl_delay.as_timedelta() if nfl_delay is not None else None,
             nba_delay=nba_delay.as_timedelta() if nba_delay is not None else None,
             nba_plan=nba_plan,

@@ -1,4 +1,4 @@
-versions: policy omni-board-policy/3 | config omni-config/1 26512b26e7f2 | rules omni-rules/2026.1 | models none
+versions: policy omni-board-policy/3 | config omni-config/1 fdd8d91441a6 | rules omni-rules/2026.1 | models none
      0.0  health  mlb  fresh
      0.0  health  nfl  fresh
      0.0  scope   mlb 2026-11-20  complete

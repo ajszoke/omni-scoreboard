@@ -67,6 +67,7 @@ __all__ = [
     "YieldNote",
     "aired_words",
     "event_words",
+    "f_words",
     "factor_words",
     "factored_words",
     "judged_words",
@@ -377,6 +378,15 @@ def refused_guest(note: GuestNote) -> str:
 def aired_words(note: YieldNote) -> str:
     """How long a guest that gave the board back had aired, when that's known."""
     return f"; aired {note.aired.total_seconds():.1f}s" if note.aired is not None else ""
+
+
+def f_words(weight: GameWeight) -> str:
+    """A base turn's ``F``, and what set it when it's more than a favorite team's rank: ``F 2.50 primetime`` for a
+    primetime game's boost, ``F 0.40 preseason`` for the tier the preseason nerf dropped its game to."""
+    said = f"F {weight.f:.2f}"
+    if weight.primetime:
+        said += " primetime"
+    return said + (" preseason" if weight.preseason else "")
 
 
 def factor_words(factor: RedZoneFactor) -> str:

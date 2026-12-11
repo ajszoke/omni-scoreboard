@@ -24,7 +24,8 @@ the migrations (a replay is given its settings typed).
 
 The record lives with the running app because its settings are the app's: favorites, the scroll speed, NBA's
 period style, the play feed's pace, and the board policy's own (`omni.policy.settings`): which policy decides, the
-mutes, the league weights and whether promotions may cut in. Replays build on the app the same way.
+mutes, the league weights, whether promotions may cut in and whether the preseason nerf drops a game in the preseason
+a tier. Replays build on the app the same way.
 """
 
 from __future__ import annotations
@@ -101,6 +102,7 @@ class DecisionConfig:
     mutes: Mutes | None = None  # leagues and teams never shown
     league_weights: Mapping[League, float] | None = None  # each league's weight the user set; the rest weigh 1
     promotions: bool | None = None  # whether big moments elsewhere may cut in
+    preseason_nerf: bool | None = None  # whether a game in the preseason drops one tier (`omni.policy.season_stage`)
     nfl_delay: timedelta | None = None  # the broadcast delay NFL's games are held back by
     nba_delay: timedelta | None = None  # the broadcast delay NBA's games are held back by
     nba_plan: BalldontliePlan | None = None  # the BALLDONTLIE tier: whether NBA's cards have the players' lines

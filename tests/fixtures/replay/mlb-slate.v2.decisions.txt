@@ -1,4 +1,4 @@
-versions: policy omni-board-policy/3 | config omni-config/1 25e7d789c3c7 | rules omni-rules/2026.1 | models none
+versions: policy omni-board-policy/3 | config omni-config/1 677d56b24255 | rules omni-rules/2026.1 | models none
      0.0  source  fresh
      0.0  up      mlb:mlb_statsapi:bos-nyy:pregame  (rotation)
      0.0  card    mlb:mlb_statsapi:bos-nyy:pregame  (neutral) | why: Red Sox at Yankees: no live game to weigh

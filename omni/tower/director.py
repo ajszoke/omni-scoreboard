@@ -1,6 +1,9 @@
 """PolicyDirector: how the shared board shares its airtime under `omni-board-policy/3` and `/4` (`BOARD_POLICY.md`
 §3-§6), or a candidate's in shadow beside it. `/4` is `/3` with a primetime NFL game ranked as a favorite (§3.2,
 `omni.policy.pool.primetime_rank`); `/5` is the red-zone factor over the board's own policy (§3.6, `omni.tower.shadow`).
+Each ranks a game in the preseason one tier lower while the settings' preseason nerf is on (`omni.policy.season_stage`):
+every place it reads a favorite (the pool, a card's own game, its name in the "why" sentence) reads the nerfed ranking
+(`omni.policy.pool.Ranking`), so a game the nerf leaves no favorite is a favorite in no respect.
 
 The board (`omni.tower.board.BoardSession`) keeps the card contract: dwell from the display's commit, a card that
 leaves or expires coming down, a card it can't draw set aside, the explicit frames. Under policy 3 it asks the
@@ -117,7 +120,7 @@ from omni.policy.ladder import (
 from omni.policy.leases import LeaseBook, LeaseGrant, LeasePolicy, LeaseRefusal, LeaseState, LeaseVerdict
 from omni.policy.ledger import AirtimeLedger, ChoiceReason, Rescue
 from omni.policy.names import PolicyName
-from omni.policy.pool import PoolEntry, primetime_rank
+from omni.policy.pool import PoolEntry, Ranking, primetime_rank
 from omni.policy.promotion import (
     OfferOutcome,
     PromotionBroker,
@@ -645,6 +648,7 @@ class PolicyDirector:
                     records=facts.records,
                     cup_knockout=facts.cup_knockout,
                     red_zone=red_zone,
+                    preseason_nerf=self._settings.preseason_nerf,
                 )
             )
         pool = targets(entries, self._allocation, policy=self._policy.allocation)
@@ -967,11 +971,15 @@ class PolicyDirector:
         return _Option(rung, self._air(card, role, turn, scene.now))
 
     def _related(self, contest: Contest) -> bool:
-        """Whether a card is a favorite's own: a favorite team's, or, under `/4` (or `/5` over it), a primetime game's."""
-        if not isinstance(contest, TeamGame):
-            return False
-        night = primetime_rank(self._policy.basis, contest, muted=self._muted(contest))
-        return self._favorites.of(contest) is not None or night is not None
+        """Whether a card is a favorite's own: a favorite team's, or, under `/4` (or `/5` over it), a primetime game's;
+        never one of a game the preseason nerf left no favorite."""
+        return isinstance(contest, TeamGame) and self._ranking(contest).rank is not None
+
+    def _ranking(self, game: TeamGame) -> Ranking:
+        """``game``'s place among the favorites, as the pool ranks it: its teams, its primetime slot under the base's
+        rules (never a muted game's), then the preseason nerf, if it's on."""
+        night = primetime_rank(self._policy.basis, game, muted=self._muted(game))
+        return Ranking.of(game, self._favorites, primetime=night, preseason_nerf=self._settings.preseason_nerf)
 
     def _air(self, card: ScoreboardCard[Any], role: CardRole, turn: Turn, now: MonotonicTime) -> Air:
         minimum = card.timing.min_display.as_timedelta() if role is CardRole.PLAY_IN_TURN else turn.minimum
@@ -1450,7 +1458,8 @@ class PolicyDirector:
     # --- the "why" sentence ----------------------------------------------------------------------------------
 
     def _subject(self, contest: Contest) -> str:
-        """The card's matchup by name: its favorite's team, or "Away at Home"."""
+        """The card's matchup by name: its favorite's team, or "Away at Home", as for a game the preseason nerf left no
+        favorite."""
         if not isinstance(contest, TeamGame):
             return f"{contest.league.value.upper()} game"
         ranked = sorted(
@@ -1458,7 +1467,9 @@ class PolicyDirector:
             for team in (contest.away, contest.home)
             if (rank := self._favorites.rank(team)) is not None
         )
-        return ranked[0][1] if ranked else f"{contest.away.short_name} at {contest.home.short_name}"
+        if ranked and self._ranking(contest).rank is not None:
+            return ranked[0][1]
+        return f"{contest.away.short_name} at {contest.home.short_name}"
 
     def _breaks(self, hosts: Iterable[LeagueScopedId]) -> str:
         """ "; Braves in inning break", for each favorite whose break the card is in."""
@@ -1479,6 +1490,8 @@ class PolicyDirector:
             parts.append("close late game")
         elif entry.leverage.g < self._policy.lopsided:
             parts.append("lopsided game")
+        if entry.preseason is not None:
+            parts.append("preseason")
         if entry.stakes.postseason:
             parts.append("postseason")
         parts.extend(_REASON_WORDS.get(turn.reason, ()))

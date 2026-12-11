@@ -85,8 +85,8 @@ def test_the_v2_fixtures_name_the_policy_and_the_settings_that_made_them() -> No
     assert versions.policy.value == "omni-board-policy/3"
     assert versions.config.canonical() == (
         "delay=45s;favorites=mlb:ATL,mlb:COL,nfl:CAR;league_weights=none;meter=off;mutes=none;nfl_delay=45s;"
-        "odds=off;policy=omni-board-policy/3;profile=quad_128x64;promotions=on;scroll_speed=slow;takeover_cap=30s;"
-        "turn=12s"
+        "odds=off;policy=omni-board-policy/3;preseason_nerf=on;profile=quad_128x64;promotions=on;scroll_speed=slow;"
+        "takeover_cap=30s;turn=12s"
     )
     assert SLATE.read_text().splitlines()[0].startswith("versions: policy omni-board-policy/3 |")
     # Without settings, a replay decides by the bands and its header is as it always was.

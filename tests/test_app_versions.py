@@ -98,6 +98,7 @@ def test_a_setting_a_runner_doesn_t_have_is_left_out_and_no_favorites_reads_none
         ["--mute", "nfl:DAL"],
         ["--league-weight", "nfl=1.5"],
         ["--no-promotions"],
+        ["--no-preseason-nerf"],
         ["--nfl-delay", "30"],
     ],
 )
@@ -186,13 +187,22 @@ def test_a_header_written_under_the_retired_policy_2_still_reads_back_as_its_nam
 
 def test_the_mlb_board_s_settings_render_the_board_policy_s_own() -> None:
     flags = ["--mute", "nfl:dal", "--mute", "nba", "--league-weight", "nfl=1.5", "--no-promotions", "--nfl-delay", "30"]
-    canonical = _mlb(*flags).config.canonical()
+    canonical = _mlb(*flags, "--no-preseason-nerf").config.canonical()
     assert canonical == (
         "delay=45s;favorites=mlb:ATL,mlb:COL;league_weights=nfl=1.5;meter=off;mutes=nba,nfl:DAL;nfl_delay=30s;odds=on;"
-        "policy=omni-board-policy/1;profile=quad_128x64;promotions=off;scroll_speed=slow;takeover_cap=30s;"
-        "timezone=America/New_York;turn=12s"
+        "policy=omni-board-policy/1;preseason_nerf=off;profile=quad_128x64;promotions=off;scroll_speed=slow;"
+        "takeover_cap=30s;timezone=America/New_York;turn=12s"
     )
-    assert "league_weights=none;" in _mlb().config.canonical() and "mutes=none;" in _mlb().config.canonical()
+    default = _mlb().config.canonical()
+    assert "league_weights=none;" in default and "mutes=none;" in default
+    assert "preseason_nerf=on;" in default  # on unless turned off, and said either way
+
+
+def test_the_preseason_nerf_is_on_unless_turned_off_and_said_as_given() -> None:
+    assert mlb_app._parse_args(MLB_BASE).settings.preseason_nerf is True
+    assert mlb_app._parse_args([*MLB_BASE, "--no-preseason-nerf"]).settings.preseason_nerf is False
+    assert _mlb("--preseason-nerf").config == _mlb().config  # given as its default, it's the default
+    assert _mlb("--no-preseason-nerf", "--preseason-nerf").config == _mlb().config  # the last one given stands
 
 
 def test_nba_s_delay_tier_and_period_style_render_only_on_a_board_that_runs_nba() -> None:

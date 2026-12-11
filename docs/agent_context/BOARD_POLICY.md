@@ -6,6 +6,10 @@ this document is `/3`'s, which `/4` keeps. `/4` was amended 2026-12-10, the day 
 game; no `/4` decision recorded before the change differs (the one NFL game it had decided, that Thursday night's, is
 primetime under both), so it keeps its name, against the rule that changed arithmetic gets a new one.
 
+**The preseason nerf** (§3.2), added 2026-12-10, is a user setting (§8), on by default, not a policy constant, so `/3`
+and `/4` keep their names: the config line says how it's set (`preseason_nerf=on`). A config line without the key
+predates it, and its run ranked a preseason game as any other.
+
 **`omni-board-policy/3`:** v2's design with the 60–90% favorite floor (§3.4), adopted 2026-11-28.
 - **Why a new name:** the floor rose from 30–70% to 60–90% on 2026-11-22 (#129), and the name stayed
   `omni-board-policy/2`, so a /2 trace can't say which floor made it. `/2` is retired: its traces still read
@@ -183,7 +187,7 @@ M_MLB = 1 + 2r      M_NFL = 3 + 11r      M_NBA = 3 + 15*sqrt(r)
 - When two favorites meet, the better rank counts. A mute always wins.
 
 ```text
-F = 1 + 3/rank   for a favorite in action  (rank 1: 4, rank 2: 2.5);  F = 1 otherwise
+F = 1 + 3/rank   for a favorite in action  (rank 1: 4, rank 2: 2.5);  F = 1 otherwise (0.4 for a preseason matinee)
 ```
 
 **Primetime (`/4` only).** The user asked on 2026-12-07 that a national night game get about as much of the board
@@ -196,7 +200,8 @@ setting. Under `/3`, Monday Night Football beside a Hornets game gets about 8% t
   windows, nor a Sunday-morning international game. The day and the hour are both read in Eastern time (a kickoff
   late on a Saturday night Eastern is Saturday's, though it's Sunday in UTC), and the start is an instant, so the
   reading follows daylight saving time; a start still to be set isn't primetime (`omni/domain/primetime.py`). Most
-  preseason games are played off Sunday, so they count too.
+  preseason games are played off Sunday, so they count too, and then the preseason nerf (below; on by default,
+  `--no-preseason-nerf` turns it off) drops each a tier, to a matinee.
 - **The rule:** under `/4` a primetime game counts as a **second favorite** (`F = 2.5`), as if one of its teams
   were that favorite (`omni/policy/pool.py`, `primetime_rank`). It's a favorite in every respect: it shares the
   floor (§3.4), rests in a confirmed break, sets the favorites' moment for promotions (§4), and its own cards are
@@ -210,6 +215,33 @@ setting. Under `/3`, Monday Night Football beside a Hornets game gets about 8% t
   primetime`. The versions line names `omni-board-policy/4`, and the config line `policy=omni-board-policy/4`.
 - **NFL only.** The NBA has no such window (most of its games tip at 7:00 PM Eastern or later) and BALLDONTLIE
   carries no national-TV flag, so no NBA game is primetime, nor any MLB game.
+
+**Season stage: the preseason nerf (a setting, on by default).** The user's rule (2026-12-10): the preseason nerf
+"downgrades each preseason game one full tier (pre-season primetime = reg-season matinee)", on with no flag
+(`omni/policy/season_stage.py`).
+- **The tiers,** top to bottom: (1) a first favorite, `F = 4`; (2) a second or lower favorite (`F = 1 + 3/rank`), or
+  a primetime game under `/4` (`F = 2.5`); (3) a matinee, `F = 1`; (4) a preseason matinee, `F = 0.4`, which is
+  `1/2.5`, the matinee-to-primetime ratio. The first two are favorites, in the floor; the last two aren't.
+- **The rule:** a game in the preseason drops exactly one tier after its ranking is decided (the better of its teams'
+  ranks and its primetime slot's).
+  - A first favorite counts as a second (`F = 2.5`), still a favorite in every respect.
+  - A second or lower favorite, or a primetime game, becomes a matinee (`F = 1`), a favorite in no respect: out of
+    the floor, no rest in its breaks and no guests in them, no favorites' moment for promotions (§4), its cards not
+    a favorite's own, and the "why" sentence doesn't call it one.
+  - A matinee becomes a preseason matinee (`F = 0.4`). `/3` has no primetime tier, so its preseason night game is one.
+  - A mute still wins. With the setting off, every game ranks and weighs as it did before.
+- **The preseason** is the schedule's stage, `preseason` or `exhibition`: MLB's spring training (`S`) and its
+  exhibitions (`E`) both count. A game whose stage is unknown isn't in the preseason.
+- **Which sources mark it** (`SOURCES.md`): only MLB's StatsAPI. NFLMeta gives a game's week alone and BALLDONTLIE its
+  `postseason` flag alone, so a preseason NFL or NBA game, if one is listed, reads as the regular season's and isn't
+  nerfed. None of it has been seen live: spring training starts in late February, the NFL's and NBA's preseasons in
+  August and October.
+- **The setting:** `PolicySettings.preseason_nerf`, on unless `--no-preseason-nerf`. `/3` and `/4` honor it, and so
+  does `/5` in shadow, which reads the board's own settings. The config line always carries it, `on` or `off`.
+- **The trace** says when the nerf set a game's tier: the base line's `F 2.50 preseason`, `F 1.00 preseason` or
+  `F 0.40 preseason`, and "preseason" in the "why" sentence (`Panthers: second favorite, preseason`, `Eagles at
+  Commanders: preseason`). A nerfed first favorite resting in a break weighs 1 for its break, as any favorite does,
+  unmarked.
 
 **Matchup quality `Q`.**
 - Each team's shrunk win fraction is `(W + 0.5*T + 4) / (games + 8)`, from complete, permitted records.
@@ -572,7 +604,8 @@ recovery survives an outage, and a short or failed one stays owed.
 - per-board and per-league delay;
 - league weights (0.5–2.0);
 - the turn length, within safe bounds;
-- promotions on or off. Off keeps weighted live rotation.
+- promotions on or off. Off keeps weighted live rotation;
+- the preseason nerf on (the default) or off (§3.2).
 
 A team mute excludes the contest even when the other team is a favorite. Everything else in this document
 is the versioned policy.

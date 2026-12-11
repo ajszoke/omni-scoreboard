@@ -6,7 +6,8 @@ should get. It's pure: the same pool and settings always give the same targets. 
 (`omni.policy.ledger`) then hands out turns against them.
 
 A game's weight is ``b = (1 + 1.5*G) * T * F``: its leverage ``G``, its stakes ``T`` and, for a favorite in
-action, its rank ``F``. Each league's mass is its games' weights, boosted a little for a short season and
+action, its rank ``F`` (1 for any other game, but a preseason matinee's 0.4: the preseason nerf,
+`omni.policy.season_stage`). Each league's mass is its games' weights, boosted a little for a short season and
 scaled by the user's league weight. Under `omni-board-policy/5` a game's red-zone factor ``RZ`` (§3.6,
 `omni.policy.red_zone`) multiplies its weight in full within its league, and a quarter of its increment in its
 league's mass: ``b_turn = b * RZ``, ``b_mass = b * (1 + 0.25*(RZ - 1))``; policies 3 and 4 have no factor, and their
@@ -31,6 +32,7 @@ from omni.core.ids import LeagueScopedId
 from omni.policy.leverage import LeveragePolicy, ModelStatus
 from omni.policy.pool import MatchupRecords, PoolEntry, Stakes, TeamRecord
 from omni.policy.red_zone import RedZoneFactor, RedZoneWeights
+from omni.policy.season_stage import PRESEASON_MATINEE_F, PreseasonNerf
 
 __all__ = [
     "AllocationPolicy",
@@ -58,7 +60,7 @@ class AllocationPolicy:
     version; none is a user setting."""
 
     leverage: LeveragePolicy = LeveragePolicy()  # §3.1
-    # §3.2: F = 1 + rank_boost/rank for a favorite in action.
+    # §3.2: F = 1 + rank_boost/rank for a favorite in action; a preseason matinee's is `PRESEASON_MATINEE_F`.
     rank_boost: float = 3.0
     # A record's shrunk win fraction is (W + 0.5*T + prior_wins) / (games + prior_games).
     prior_wins: float = 4.0
@@ -186,6 +188,10 @@ def stakes_factor(stakes: Stakes, quality: float, *, policy: AllocationPolicy = 
 class GameWeight:
     """A game's weight and the factors behind it, for the trace: ``b = (1 + 1.5*g) * t * f``.
 
+    ``preseason`` says ``f`` is the tier the preseason nerf dropped the game to (`PoolEntry.preseason`): a second
+    favorite's boost in action, a matinee's 1 or a preseason matinee's 0.4. A favorite it left resting in a break weighs
+    1 for the break, as any favorite does, and doesn't say so.
+
     Under policy 5, ``b`` is its weight within its league with its red-zone factor in full (``b0 * RZ``), ``b0`` the
     weight before the factor, ``mass`` what its league's mass counts of it, and ``red_zone`` the factor; under policy
     3 or 4 they're None, and ``b`` counts for both."""
@@ -194,6 +200,7 @@ class GameWeight:
     status: ModelStatus  # what ``g`` rests on
     f: float
     primetime: bool = False  # ``f`` is a primetime game's boost (`PoolEntry.primetime`), not a favorite team's
+    preseason: bool = False  # ``f`` is the tier the preseason nerf dropped it to
     q: float
     t: float
     b: float
@@ -212,7 +219,12 @@ class GameWeight:
 def weigh(entry: PoolEntry, *, policy: AllocationPolicy = _POLICY) -> GameWeight:
     """A pool entry's base weight."""
     acting = entry.acting_favorite
-    f = 1.0 + policy.rank_boost / entry.favorite_rank if acting and entry.favorite_rank is not None else 1.0
+    if acting and entry.favorite_rank is not None:
+        f = 1.0 + policy.rank_boost / entry.favorite_rank
+    elif entry.preseason is PreseasonNerf.PRESEASON_MATINEE:
+        f = PRESEASON_MATINEE_F
+    else:
+        f = 1.0
     q = rotation_quality(entry.records, policy=policy)
     t = stakes_factor(entry.stakes, q, policy=policy)
     g = entry.leverage.g
@@ -222,6 +234,7 @@ def weigh(entry: PoolEntry, *, policy: AllocationPolicy = _POLICY) -> GameWeight
         status=entry.leverage.status,
         f=f,
         primetime=acting and entry.primetime,
+        preseason=entry.preseason is not None and (acting or entry.favorite_rank is None),
         q=q,
         t=t,
         b=b,
