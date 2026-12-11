@@ -1,4 +1,5 @@
-"""What the board decided under `omni-board-policy/3`, as typed records for the trace (`BOARD_POLICY.md` §8).
+"""What the board decided under `omni-board-policy/3` or `/4` (or a candidate in shadow beside it), as typed records
+for the trace (`BOARD_POLICY.md` §8).
 
 The policy director (`omni.tower.director`) writes one record per decision that changes something:
 - a base turn (`BaseTurnNote`): its game's ``G``, ``F``, ``T`` and ``Q``, its target and actual shares, the debts,
@@ -10,7 +11,10 @@ The policy director (`omni.tower.director`) writes one record per decision that 
   age and how much of its ceiling had gone (`LeaseNote`); each guest admitted into a favorite's break or refused,
   and where its permission was checked (`GuestNote`), and a guest that gave the board back when the break closed,
   with how long it had aired (`YieldNote`);
-- an ordinary card's turn (`CardNote`), and the non-base cap binding (`CapNote`).
+- an ordinary card's turn (`CardNote`), and the non-base cap binding (`CapNote`);
+- under `omni-board-policy/5`, a game's red-zone factor changing (`RedZoneNote`): the factor and why it's 1 if it is,
+  the touchdown reference's figures, both of the game's weights, and its shares and its league's with the factor and
+  with every factor at 1, from the same pool. Each base turn's record carries those factor-free targets too.
 
 Every turn's record carries the "why this card" sentence: one plain line from released facts only, such as
 "Rockies: second favorite, close late game; Braves in inning break". It names the card's own matchup and the
@@ -31,12 +35,13 @@ from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.enum import GameStatus, StrEnumMixin
 from omni.core.ids import LeagueScopedId
 from omni.domain.breaks import BreakAge, BreakId, BreakKind
-from omni.policy.allocation import GameWeight, Targets
+from omni.policy.allocation import GameTarget, GameWeight, LeagueTarget, Targets
 from omni.policy.interrupts import BarContext, InterruptClass, InterruptValue
 from omni.policy.ladder import Rung
 from omni.policy.leases import LeaseRefusal
 from omni.policy.ledger import DebtClamp, Rescue
 from omni.policy.promotion import PromotionKey, PromotionKind, PromotionRefusal
+from omni.policy.red_zone import RedZoneFactor
 
 if TYPE_CHECKING:  # the versions module imports the app, whose trace imports these notes
     from omni.app.versions import PolicyName
@@ -56,13 +61,17 @@ __all__ = [
     "OfferSkip",
     "PolicyDecision",
     "PromotionNote",
+    "RedZoneNote",
     "UnspentNote",
     "WaitNote",
     "YieldNote",
     "aired_words",
     "event_words",
+    "factor_words",
+    "factored_words",
     "judged_words",
     "rank_words",
+    "red_zone_words",
     "refused_guest",
     "status_words",
 ]
@@ -139,6 +148,29 @@ class BaseTurnNote:
     hosts: tuple[LeagueScopedId, ...]  # the favorites whose break it's a guest of
     why: str
     targets: Targets | None = None  # every pool game's and league's targets the turn was chosen by
+    flat: Targets | None = None  # policy 5: the same pool's targets with every red-zone factor at 1
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RedZoneNote:
+    """A game's red-zone factor changed (policy 5), as of a base turn's decision: the factor (with its measurement and
+    why it's 1, if it is), the game's targets with it (``target``, whose weight carries both ``b`` values) and with
+    every factor at 1 (``flat``), and its league's both ways."""
+
+    at: ClockReading
+    policy: PolicyName
+    target: GameTarget
+    flat: GameTarget
+    league: LeagueTarget
+    flat_league: LeagueTarget
+
+    def __post_init__(self) -> None:
+        if self.target.weight.red_zone is None:
+            raise ValueError("a red-zone note is about a game weighed with its factor")
+        if self.flat.contest != self.target.contest or {self.league.league, self.flat_league.league} != {
+            self.target.league
+        }:
+            raise ValueError("a red-zone note's targets are its own game's and league's")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -256,6 +288,7 @@ PolicyDecision = Union[
     GuestNote,
     LeaseNote,
     PromotionNote,
+    RedZoneNote,
     UnspentNote,
     WaitNote,
     YieldNote,
@@ -344,3 +377,50 @@ def refused_guest(note: GuestNote) -> str:
 def aired_words(note: YieldNote) -> str:
     """How long a guest that gave the board back had aired, when that's known."""
     return f"; aired {note.aired.total_seconds():.1f}s" if note.aired is not None else ""
+
+
+def factor_words(factor: RedZoneFactor) -> str:
+    """A red-zone factor in words: ``RZ 1.19`` and its reference's figures, or ``RZ 1.00 (break)`` with what kept it at
+    1; then the model, the branch and the measured release's generation, when something measured it."""
+    said = f"RZ {factor.value:.2f}"
+    opportunity = factor.opportunity
+    if factor.mask is not None:
+        detail = opportunity.detail if opportunity is not None else None
+        said += f" ({factor.mask.value}" + (f": {detail.value})" if detail is not None else ")")
+    if opportunity is None:
+        return said
+    if opportunity.swing is not None:
+        swing = opportunity.swing.value
+        signed = 100 * swing.signed
+        said += f" | W {swing.before:.1%} -> {swing.after:.1%} ({signed:+.1f} pp, S {max(signed, 0.0):.1f} pp)"
+    model = opportunity.model.value if opportunity.model is not None else "-"
+    return said + f" | {model} {opportunity.reference.value} g{opportunity.generation}"
+
+
+def red_zone_words(note: RedZoneNote) -> str:
+    """A red-zone factor's change: the factor, both of its game's weights, and the game's and its league's shares with
+    it and with every factor at 1 (``flat``), each before and after the favorite floor."""
+    target, flat, league, plain = note.target, note.flat, note.league, note.flat_league
+    weight = target.weight
+    assert weight.red_zone is not None and weight.b0 is not None and weight.mass is not None  # a weighed game's
+    return (
+        f"{target.contest} {factor_words(weight.red_zone)}"
+        f" | b {weight.b0:.3f} turn {weight.b:.3f} mass {weight.mass:.3f}"
+        f" | share {target.blended:.2%} -> {target.share:.2%} (flat {flat.blended:.2%} -> {flat.share:.2%})"
+        f" | {league.league.value} {league.blended:.2%} -> {league.share:.2%}"
+        f" (flat {plain.blended:.2%} -> {plain.share:.2%})"
+    )
+
+
+def factored_words(note: BaseTurnNote) -> str:
+    """Policy 5's words on a base turn: its game's red-zone factor, both its weights, and its league's target with
+    every factor at 1. Nothing under policy 3 or 4."""
+    weight, flat = note.weight, note.flat
+    if flat is None:
+        return ""
+    plain = flat.league(note.contest.league)
+    assert weight.red_zone is not None and weight.b0 is not None and weight.mass is not None and plain is not None
+    return (
+        f" | RZ {weight.red_zone.value:.2f} b {weight.b0:.3f} turn {weight.b:.3f} mass {weight.mass:.3f}"
+        f" | league flat {plain.share:.2%}"
+    )

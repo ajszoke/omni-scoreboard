@@ -50,6 +50,16 @@ the policy's factors as fields and the "why this card" sentence last:
 - A **lease** line is a favorite's break lease opened, revoked, ended, lapsed or refused; a **guest** line is a
   card admitted into a break or refused, and a **yield** line one giving the board back when the break closed.
 - A **card** line is an ordinary card's turn, and a **cap** line the non-base cap binding.
+
+Beside a shadow (`omni.tower.shadow`, ``--shadow-policy 5``), what the candidate decided is written too, each line
+marked ``shadow`` and naming its policy: its base, card and promotion lines, its leases and guests, and the cards it
+would have put up and taken down. A **shadow** line names the policy and the one it layers over, the board's own
+(``shadow omni-board-policy/5 over omni-board-policy/4: beside the board, for the trace alone``), before its first other
+line, and again if that changes. Under `omni-board-policy/5` a base line adds the game's red-zone factor and both its
+weights (``RZ 1.19 b 3.21 turn 3.82 mass 3.36``) and its league's target with every factor at 1, and an **rz** line
+is a game's factor changing: why it's 1 if it is, the touchdown reference's figures (``W 36.9% -> 46.3%
+(+9.4 pp, S 9.4 pp)``), the model, the branch and the release generation, both weights, and the game's and its
+league's shares with the factor and without it, before and after the favorite floor.
 """
 
 from __future__ import annotations
@@ -58,7 +68,7 @@ from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta, tzinfo
 
 from omni.app.loop import Painted, Presentation, Refresh
-from omni.app.versions import Versions
+from omni.app.versions import ShadowVersion, Versions
 from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.colors import RGBColor
 from omni.core.enum import League
@@ -76,15 +86,19 @@ from omni.tower.decisions import (
     LeaseNote,
     PolicyDecision,
     PromotionNote,
+    RedZoneNote,
     UnspentNote,
     WaitNote,
     YieldNote,
     aired_words,
     event_words,
+    factored_words,
     judged_words,
+    red_zone_words,
     refused_guest,
 )
 from omni.tower.lane import ChangeKind, LaneChange
+from omni.tower.shadow import ShadowStep
 
 __all__ = ["DecisionTracer"]
 
@@ -100,6 +114,7 @@ class DecisionTracer:
         self._stale: bool = False
         self._paint_error: str | None = None
         self._versions: Versions | None = None
+        self._shadows: set[ShadowVersion] = set()  # each shadow policy whose name is written
 
     def versions(self, versions: Versions) -> None:
         """Write what the run decides with: the first time, and after that only when any of it changed."""
@@ -150,6 +165,8 @@ class DecisionTracer:
         for note in painted.notes:
             self._log(f"note {self._clock(painted.at)}: {note.value}")
         self.decided(painted.decisions)
+        for step in painted.shadows:
+            self._shadowed(step)
         if painted.render_error is not None:
             if painted.render_error != self._paint_error:
                 self._paint_error = painted.render_error
@@ -181,6 +198,30 @@ class DecisionTracer:
         swap = interruption.last_swap
         line += f" | last swap {self._clock(swap.utc) if swap is not None else '-'}"
         return line + f" | {len(interruption.outstanding)} in flight"
+
+    def _shadowed(self, step: ShadowStep) -> None:
+        """What the shadow beside the board would have put up and taken down, and what it decided, each marked; first
+        which policy it runs over which, when that's new."""
+        if not step:
+            return
+        named = ShadowVersion(step.policy, step.base)
+        if named not in self._shadows:
+            self._shadows.add(named)
+            self._log(f"shadow {named}: beside the board, for the trace alone")
+        for change in step.changes:
+            payload = change.segment.frames[0]
+            at = self._clock(change.at.utc)
+            name = payload.kind.value if isinstance(payload, BoardFrame) else payload.id.raw
+            if change.kind is ChangeKind.UP:
+                what = f"frame {at} {step.policy.value}: {name}" if isinstance(payload, BoardFrame) else ""
+                self._log(f"shadow {what or f'up {at} {step.policy.value}: {name}'}")
+                continue
+            reason = change.reason.value if change.reason is not None else "-"
+            aired = f", {change.aired.total_seconds():.1f}s" if change.aired is not None else ""
+            word = "down" if change.kind is ChangeKind.DOWN else "drop"
+            self._log(f"shadow {word} {at} {step.policy.value}: {name} ({reason}{aired})")
+        for decision in step.decisions:
+            self._log(f"shadow {self._decision(decision)}")
 
     def failed(self, exc: Exception) -> None:
         self._log(f"refresh failed: {type(exc).__name__}: {exc}")
@@ -219,6 +260,8 @@ class DecisionTracer:
             return f"yield {when}: {note.card.raw} (its host's break closed {closed}{aired_words(note)})"
         if isinstance(note, CapNote):
             return f"cap {when}: the non-base cap is reached; refused {', '.join(rung.name.lower() for rung in note.refused)}"
+        if isinstance(note, RedZoneNote):
+            return f"rz {when} {note.policy.value}: {red_zone_words(note)}"
         return f"clamp {when}: " + "; ".join(_clamp(clamp) for clamp in note.clamps)
 
     def _base(self, note: BaseTurnNote) -> str:
@@ -234,7 +277,7 @@ class DecisionTracer:
         )
         if note.rescue is not None:
             line += f" | rescue {note.rescue.misses}/{note.rescue.threshold} misses"
-        return line + _guest(note.hosts) + f" | why: {note.why}"
+        return line + factored_words(note) + _guest(note.hosts) + f" | why: {note.why}"
 
     def _promotion(self, note: PromotionNote) -> str:
         value = note.value

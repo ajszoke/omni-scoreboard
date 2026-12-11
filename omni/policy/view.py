@@ -2,8 +2,8 @@
 
 Each refresh, the league pipelines describe every game they card from **released** state only (what has cleared
 the viewer's delay), never from a raw receipt: its leverage, whether its state is current, its records and
-stakes, the break evidence and the newest action that have cleared the delay, and the cards they offer for
-promotion. The loop publishes this beside the queue's `CardView` (`omni.tower.board.BoardInput`), so a decision
+stakes, the break evidence and the newest action that have cleared the delay, an NFL game's red-zone measurement when
+a model is loaded for one, and the cards they offer for promotion. The loop publishes this beside the queue's `CardView` (`omni.tower.board.BoardInput`), so a decision
 never reads half a refresh.
 """
 
@@ -21,6 +21,7 @@ from omni.events.break_detection import ActionEvidence
 from omni.policy.leverage import Leverage
 from omni.policy.pool import MatchupRecords
 from omni.policy.promotion import PromotionCandidate
+from omni.policy.red_zone import RedZoneOpportunity
 
 __all__ = ["EMPTY_POLICY_VIEW", "GameFacts", "PolicyView"]
 
@@ -36,6 +37,9 @@ class GameFacts:
     cup_knockout: bool = False  # an NBA Cup knockout game, which the schedule's stage can't say
     breaks: tuple[BreakEvidence, ...] = ()  # released break evidence, the newest revision of each break
     action: ActionEvidence | None = None  # the newest released action
+    # The red-zone measurement of its newest released state, for a policy that weighs it (`omni-board-policy/5`);
+    # None where nothing measured it: another league's game, or a board with no model loaded.
+    red_zone: RedZoneOpportunity | None = None
 
     def __post_init__(self) -> None:
         for evidence in self.breaks:
@@ -43,6 +47,8 @@ class GameFacts:
                 raise ValueError(f"break evidence for {evidence.id.contest} can't describe {self.game.id}")
         if self.action is not None and self.action.contest != self.game.id:
             raise ValueError(f"action in {self.action.contest} can't describe {self.game.id}")
+        if self.red_zone is not None and self.red_zone.contest != self.game.id:
+            raise ValueError(f"a red-zone measurement of {self.red_zone.contest} can't describe {self.game.id}")
 
 
 @dataclass(frozen=True, slots=True)

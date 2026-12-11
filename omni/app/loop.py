@@ -71,6 +71,12 @@ are isolated: a paint reports its failure in `Painted.render_error` and the loop
 
 Each card that reaches the panel is traced at its first committed frame, with how its matchup was drawn
 (`Presentation`).
+
+**Shadows** (`omni.tower.shadow.ShadowLane`), when given, decide beside the board from the very input the board just
+cued from, at each paint, each with its own queue and simulated receipts; the interruptions the board takes in reach
+them at the same point. What each decided comes back on the paint (`Painted.shadows`), for the trace. A shadow reads
+nothing the board doesn't already hold and tells nothing back: no source, pipeline, queue booking or frame changes
+because of it.
 """
 
 from __future__ import annotations
@@ -125,6 +131,7 @@ from omni.tower.board import (
     SourceHealth,
 )
 from omni.tower.interruption import Interruption, InterruptionPolicy, InterruptionWatch
+from omni.tower.shadow import ShadowLane, ShadowStep
 from omni.tower.lane import ChangeKind, LaneChange, earliest
 from omni.tower.segment import Surface
 from omni.policy.names import PolicyName
@@ -219,6 +226,7 @@ class Painted:
     interrupted: tuple[Interruption, ...] = ()  # interruptions the board took in this paint
     resumed: Interruption | None = None  # the paint's first frame up is the first since this interruption
     unknown_display: timedelta = timedelta(0)  # display time unknown after output losses, so far
+    shadows: tuple[ShadowStep, ...] = ()  # what each shadow beside the board decided this paint
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -285,6 +293,7 @@ class AppLoop:
         favorites: Favorites = Favorites(),
         fresh_past_due: timedelta = FRESH_PAST_DUE,
         interruptions: InterruptionPolicy | None = None,
+        shadows: Sequence[ShadowLane] = (),
     ) -> None:
         if not schedules:
             raise ValueError("a board needs at least one schedule source")
@@ -327,6 +336,8 @@ class AppLoop:
         self._fresh_past_due = fresh_past_due
         self._quota = quota  # why a quota holds a scope back; None: no quota is consulted
         self._board = BoardSession(queue, sink.profile, policy=policy, settings=settings, favorites=favorites)
+        self._shadows = tuple(shadows)  # policies beside the board, for the trace alone
+        self._shadowed: tuple[ShadowStep, ...] = ()  # what they decided this paint
         self._frames = BoardFrameRenderer()
         self._health_changes_at: MonotonicTime | None = None  # when a league's health next changes by itself
 
@@ -393,6 +404,7 @@ class AppLoop:
         self._credit(at)
         self._interrupt_board()  # then a loss the display just reported
         cue = self._board.cue(at)
+        self._shadowed = tuple(shadow.step(self._board.input, at) for shadow in self._shadows)
         payload = cue.payload
         lanes = _ShownLines(self._lanes, (Surface.BOARD, cue.occurrence), at.monotonic)
         context = RenderContext(
@@ -518,8 +530,10 @@ class AppLoop:
             "interrupted": tuple(self._interrupted),
             "resumed": self._resumed,
             "unknown_display": self._board.unknown_display,
+            "shadows": self._shadowed,
         }
         self._presented, self._confirmed, self._interrupted, self._resumed = None, [], [], None
+        self._shadowed = ()
         return said
 
     def _failed(self, at: ClockReading, exc: Exception) -> Painted:
@@ -554,6 +568,8 @@ class AppLoop:
         for interruption in self._take(self._for_paint):
             self._sent.clear()  # sent before the interruption: its word renews nothing
             self._board.interrupted(interruption)
+            for shadow in self._shadows:
+                shadow.interrupted(interruption)
             self._resuming = interruption
             self._interrupted.append(interruption)
 

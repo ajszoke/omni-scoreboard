@@ -61,8 +61,16 @@ NFLMeta, and kept under ``--state-dir`` (`omni.app.nfl_records`).
 ``--shadow-model MODEL`` (repeatable) enables a registered game model for shadow traces only
 (`omni.models.registry`): it's checked as the app starts (its manifest, its artifact's hash and size, its rules and
 its pinned parity rows) and named in the versions line with its digest and capability, e.g. ``models NFL
-wp-fastr-2.1.0@f833d26ff10b [candidate] manifest cd285638f9a4``. Nothing reads it yet, so it changes no decision; one
-that fails a check is left out, and the app says why. Without the flag the line reads ``models none``.
+wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4``. On its own it changes no decision; one that
+fails a check is left out, and the app says why. Without the flag the line reads ``models none``.
+
+``--shadow-policy 5`` runs `omni-board-policy/5` (the red-zone factor over the board's own policy, `BOARD_POLICY.md`
+§3.6) beside the board for the trace alone (`omni.tower.shadow`): a second director over the board's own input, with its
+own queue, ledger and simulated receipts, whose decisions are written marked ``shadow``. It never decides what the board
+shows, and it asks no source. It needs ``--board-policy 4`` (or ``3``), whose rules it layers over, so the two differ by
+the factor alone, and ``--shadow-model wp-fastr-2.1.0``, which measures each live NFL game's red-zone moments with the
+schedule's venues; the versions line names it with the policy it layers over (``| shadow omni-board-policy/5 over
+omni-board-policy/4``). A model that fails its checks leaves the shadow off, and the app says so.
 
 Every request is counted against its provider account's quota (`omni.app.quota`), and the month's counts
 are kept under ``--state-dir`` so a restart doesn't forget them. ``--nflmeta-plan`` names the plan of the
@@ -100,6 +108,7 @@ from omni.app.versions import (
     DecisionConfig,
     ModelVersion,
     PolicyName,
+    ShadowVersion,
     SourceRevision,
     Versions,
     read_source_revision,
@@ -108,6 +117,9 @@ from omni.core.enum import League, PanelProfile
 from omni.core.env import read_env_file
 from omni.core.time import DurationSeconds
 from omni.domain.rules import RULES
+from omni.app.nfl_red_zone import RedZoneLens
+from omni.app.nfl_records import NflVenues
+from omni.models.nfl_wp import NflWinProbability, open_nfl_wp
 from omni.models.permissions import ModelId
 from omni.models.registry import LoadRefused, load
 from omni.panels.geometry import geometry_for
@@ -118,6 +130,7 @@ from omni.renderers.image import LogoStore
 from omni.renderers.period_style import PeriodStyle
 from omni.renderers.text_lane import DEFAULT_MARQUEE, ScrollSpeed
 from omni.tower.board import BoardPolicy
+from omni.tower.director import DirectorPolicy, PolicyDirector, v5_rules
 from omni.tower.interruption import InterruptionPolicy
 
 if TYPE_CHECKING:
@@ -138,6 +151,7 @@ __all__ = ["main"]
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _BOARD_LEAGUES = (League.MLB, League.NFL, League.NBA)  # the leagues the shared board can run
 _POLICIES = {"1": PolicyName.BOARD_V1, "3": PolicyName.BOARD_V3, "4": PolicyName.BOARD_V4}
+_SHADOW_POLICIES = {"5": PolicyName.BOARD_V5}  # candidates that run beside the board, never for it
 # Each retired policy's flag, the flag it's read as, and the migration that says so: launch lines written for it run.
 _RETIRED_POLICIES = {"2": ("3", ConfigMigration.BOARD_POLICY_2_IS_3)}
 # Each league that reads a keyed source, and the key's name in the environment or .env.
@@ -268,6 +282,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="check a registered game model at startup and name it in the versions line, for shadow traces only:"
         " it changes no decision (repeatable)",
     )
+    parser.add_argument(
+        "--shadow-policy",
+        choices=sorted(_SHADOW_POLICIES),
+        default=None,
+        help="run a candidate board policy beside the board, for the trace alone: 5, the red-zone factor over the"
+        " board's own policy (needs --board-policy 4 or 3 and --shadow-model wp-fastr-2.1.0); it never decides what"
+        " the board shows",
+    )
     args = parser.parse_args(argv)
     migrations: list[AppliedMigration] = []
 
@@ -288,6 +310,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     except ValueError as exc:
         parser.error(str(exc))
     args.migrations = tuple(migrations)
+    args.shadow = _SHADOW_POLICIES[args.shadow_policy] if args.shadow_policy is not None else None
+    if args.shadow is not None and not PolicyDirector.decides(args.settings):
+        parser.error(f"--shadow-policy {args.shadow_policy} runs beside --board-policy 4 or 3")
+    if args.shadow is not None and ModelId.NFL_WP_FASTR_2_1_0.value not in args.shadow_model:
+        parser.error(f"--shadow-policy {args.shadow_policy} needs --shadow-model {ModelId.NFL_WP_FASTR_2_1_0.value}")
     return args
 
 
@@ -399,9 +426,38 @@ def _shadow_models(names: Iterable[str], say: Callable[[str], None]) -> tuple[Mo
     return tuple(models)
 
 
-def _versions(args: argparse.Namespace, source: SourceRevision, models: tuple[ModelVersion, ...] = ()) -> Versions:
-    """What a run with these flags decides with, and the models it loaded. The display target and the frame rate
-    aren't settings that change a decision, so they're left out; neither is a shadow model, which decides nothing."""
+def _shadow_policy(
+    args: argparse.Namespace,
+    models: tuple[ModelVersion, ...],
+    venues: NflVenues | None,
+    *,
+    say: Callable[[str], None],
+) -> tuple[DirectorPolicy | None, RedZoneLens | None]:
+    """The candidate ``--shadow-policy`` runs beside the board, and what measures NFL's games for it; both None without
+    the flag, or when its model didn't pass its checks (``say`` is told why)."""
+    if args.shadow is None:
+        return None, None
+    model = open_nfl_wp() if any(each.model is ModelId.NFL_WP_FASTR_2_1_0 for each in models) else None
+    if not isinstance(model, NflWinProbability):
+        say(f"omni.app: {args.shadow} isn't running in shadow: its model didn't pass its checks")
+        return None, None
+    rules = v5_rules(args.settings.policy)  # over the board's own policy, so the two differ by the factor alone
+    say(
+        f"omni.app: {args.shadow} runs in shadow over {rules.base}, beside the board, for the trace alone: it decides"
+        " nothing shown"
+    )
+    return rules, RedZoneLens(model, venues=venues)
+
+
+def _versions(
+    args: argparse.Namespace,
+    source: SourceRevision,
+    models: tuple[ModelVersion, ...] = (),
+    shadow: DirectorPolicy | None = None,
+) -> Versions:
+    """What a run with these flags decides with, the models it loaded and the candidate it runs in shadow. The display
+    target and the frame rate aren't settings that change a decision, so they're left out; neither is a shadow model
+    or policy, which decides nothing the board shows."""
     board = _board_policy(args)
     settings: PolicySettings = args.settings
     return Versions(
@@ -427,6 +483,7 @@ def _versions(args: argparse.Namespace, source: SourceRevision, models: tuple[Mo
         ),
         rules=RULES,
         models=models,
+        shadow=ShadowVersion(shadow.name, shadow.base) if shadow is not None else None,
         source=source,
         migrations=args.migrations,
     )
@@ -543,6 +600,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
         # the emulator's own canvas type and extra args — broader than our minimal MatrixDevice
         # protocol. Assert the boundary match precisely instead of blanket-ignoring the whole call.
         sink = MatrixDisplaySink(cast(MatrixDevice, matrix), profile)
+    shadow, red_zone = _shadow_policy(args, models, nfl.venues if nfl is not None else None, say=print)
     loop = build_planned_loop(
         planned,
         sink,
@@ -560,6 +618,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
         policy=_board_policy(args),
         settings=args.settings,
         interruptions=InterruptionPolicy(),  # a sleep, a stall or a lost panel is noticed and taken in
+        shadow=shadow,
+        red_zone=red_zone,
     )
     on = ", ".join(league.value for league in League if league in leagues)
     target = f"the board's receiver ({args.sink_command})" if board is not None else "http://localhost:8888/"
@@ -582,7 +642,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
             log=lambda line: print(line, flush=True),
             timezone=zone,
             poller=Poller(plan, clock),
-            versions=_versions(args, source, models),
+            versions=_versions(args, source, models, shadow),
         )
     except KeyboardInterrupt:
         pass

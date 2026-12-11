@@ -16,6 +16,7 @@ import pytest
 from omni.app.football_board import METER_LAG, METER_MAX_AGE
 from omni.app.nfl_feeds import NflReading
 from omni.app.nfl_pipeline import LiveFootballPipeline, NflCardPolicy
+from omni.app.nfl_red_zone import RedZoneLens
 from omni.app.pipeline import MeterReading, PipelineResult
 from omni.cards.base import CardId, CardKind, DedupeKey, EndBasis, GameEnd, ScoreboardCard
 from omni.cards.football import LiveFootballCardPayload
@@ -27,6 +28,7 @@ from omni.domain.baseball import WinProbability
 from omni.domain.contest import TeamGame
 from omni.domain.football import FootballGameState, FootballInterval, PlaySummary, PlayTone, SetPiece
 from omni.events.football import EntryLabel, FootballEvent, FootballEventKind
+from omni.models.states import HalfReceiver
 from omni.preferences.favorites import Favorites
 from omni.providers.nfl_teams import NflTeamRegistry
 from omni.providers.nflmeta import NFLMETA_SOURCE, FeedNote, FeedNoteKind, NflLiveSnapshot, NflPhase
@@ -122,6 +124,7 @@ class FakeNflFeeds:
         current_for: timedelta | None = LONG,
         poll_every: int = 10,
         notes: tuple[FeedNote, ...] = (),
+        receiver: HalfReceiver | None = None,
     ) -> None:
         snapshot = NflLiveSnapshot(
             game=game,
@@ -133,6 +136,7 @@ class FakeNflFeeds:
             observed_at=observed if observed is not None else arrived.utc,
             poll_every=DurationSeconds(poll_every),
             notes=notes,
+            receiver=receiver,
         )
         reading = NflReading(snapshot, arrived, current_for)
         self.waiting[game.id].append(reading)
@@ -157,7 +161,12 @@ class Board:
     """The pipeline, its feeds and its queue on a fake clock that starts at ``T``."""
 
     def __init__(
-        self, *, favorites: Favorites = Favorites(), lag: int = LAG, policy: NflCardPolicy = NflCardPolicy()
+        self,
+        *,
+        favorites: Favorites = Favorites(),
+        lag: int = LAG,
+        policy: NflCardPolicy = NflCardPolicy(),
+        red_zone: RedZoneLens | None = None,
     ) -> None:
         self.clock = FakeClock(T)
         self.feeds = FakeNflFeeds()
@@ -168,6 +177,7 @@ class Board:
             queue=self.queue,
             favorites=favorites,
             policy=policy,
+            red_zone=red_zone,
         )
 
     @property

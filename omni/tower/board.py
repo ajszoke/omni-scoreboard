@@ -267,11 +267,10 @@ class BoardSession:
         self._settings = settings
         self._director: PolicyDirector | None = None
         if settings is not None:
-            from omni.tower.director import DirectorPolicy, PolicyDirector  # deferred: the settings import the app
+            from omni.tower.director import PolicyDirector  # deferred: the settings import the app
 
             policy = replace(policy, slot=settings.slot)
-            if PolicyDirector.decides(settings):
-                rules = rules if rules is not None else DirectorPolicy()
+            if PolicyDirector.decides(settings):  # ``rules`` are the settings' policy's when left out
                 self._director = PolicyDirector(profile, settings, favorites=favorites, aired=queue.aired, policy=rules)
         self._policy = policy
         self._input = BoardInput(queue.published, BoardHealth())
@@ -293,6 +292,11 @@ class BoardSession:
         return self._input.health
 
     @property
+    def input(self) -> BoardInput:
+        """The input last published: what the next decision reads."""
+        return self._input
+
+    @property
     def unknown_display(self) -> timedelta:
         """The display time unknown after output losses: from each lost display's last word to the next frame
         confirmed. It's never airtime."""
@@ -303,6 +307,12 @@ class BoardSession:
         about each game become the board's input together, as one numbered view. ``after`` is the newest host
         interruption the refresh had taken in."""
         self._input = BoardInput(self._queue.publish(), health, policy, after)
+
+    def follow(self, board: BoardInput) -> None:
+        """Decide from another board's published input (a shadow beside it, `omni.tower.shadow`): its cards become
+        this board's view, with this board's own bookings, and its health and policy view this board's."""
+        self._queue.adopt(board.cards)
+        self._input = board
 
     def interrupted(self, interruption: Interruption) -> None:
         """The board was interrupted: the card up comes down, counted to ``interruption.before`` (the last moment

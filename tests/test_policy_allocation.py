@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -26,6 +27,7 @@ from omni.policy.allocation import (
 )
 from omni.policy.leverage import Leverage, ModelStatus
 from omni.policy.pool import MatchupRecords, PoolEntry, Stakes, StartingRecords, TeamRecord
+from omni.policy.red_zone import RedZoneFactor, RedZoneWeights
 from omni.preferences.favorites import Favorites
 from omni.providers.mlb_teams import MlbTeamRegistry
 
@@ -393,3 +395,40 @@ def test_an_allocation_policy_refuses_constants_that_cant_work(changes: dict[str
 def test_a_pool_entry_refuses_a_rank_below_one() -> None:
     with pytest.raises(ValueError, match="counts from 1"):
         _entry(League.MLB, "a", 0.4, rank=0)
+
+
+# --- policy 5's red-zone factor ------------------------------------------------------------------------------------
+
+_V5 = AllocationPolicy(red_zone=RedZoneWeights())
+
+
+def _factored(league: League, raw: str, g: float, factor: float) -> PoolEntry:
+    entry = _entry(league, raw, g)
+    return dataclasses.replace(entry, red_zone=RedZoneFactor(contest=entry.contest, value=factor, mask=None))
+
+
+def test_policy_5_weighs_the_factor_in_full_within_a_league_58_to_42() -> None:
+    # Two otherwise equal NFL games with factors 1.40 and 1.00 go from 50/50 to about 58/42 within the league.
+    pool = [_factored(League.NFL, "a", 0.4, 1.4), _factored(League.NFL, "b", 0.4, 1.0)]
+    shares = targets(pool, policy=_V5)
+    a, b = shares.game(_id(League.NFL, "a")), shares.game(_id(League.NFL, "b"))
+    assert a is not None and b is not None
+    assert a.within_league == pytest.approx(1.4 / 2.4) and b.within_league == pytest.approx(1.0 / 2.4)
+    assert a.weight.b0 == b.weight.b == pytest.approx(1.6) and a.weight.b == pytest.approx(1.6 * 1.4)
+    assert a.weight.mass == pytest.approx(1.6 * 1.1) and a.weight.league_mass == a.weight.mass
+    plain = targets(pool)  # policy 3 reads no factor
+    assert [game.within_league for game in plain.games] == [0.5, 0.5]
+    assert all(game.weight.red_zone is None and game.weight.b0 is None for game in plain.games)
+    assert plain.games[0].weight.league_mass == plain.games[0].weight.b
+
+
+def test_policy_5_counts_a_quarter_of_the_increment_in_its_league_s_mass() -> None:
+    # A lone capped NFL game against one MLB game: the league's mass rises by a tenth, no more.
+    capped = [_factored(League.NFL, "a", 0.4, 1.4), _entry(League.MLB, "m", 0.4)]
+    flat = [_factored(League.NFL, "a", 0.4, 1.0), _entry(League.MLB, "m", 0.4)]
+    nfl, before = targets(capped, policy=_V5).league(League.NFL), targets(flat, policy=_V5).league(League.NFL)
+    assert nfl is not None and before is not None
+    assert nfl.mass == pytest.approx(before.mass * 1.1)
+    mlb = targets(capped, policy=_V5).game(_id(League.MLB, "m"))
+    assert mlb is not None and mlb.weight.red_zone is None and mlb.weight.b0 == mlb.weight.b  # no factor: 1
+    assert 0 < nfl.share - before.share < 0.0191

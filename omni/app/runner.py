@@ -41,7 +41,8 @@ from omni.app.nba_fouls_store import FoulKeeper
 from omni.app.nba_pipeline import LiveBasketballPipeline
 from omni.app.nfl_feeds import NflFeeds
 from omni.app.nfl_pipeline import LiveFootballPipeline
-from omni.app.nfl_records import NflRecords, PlannedNflRecords
+from omni.app.nfl_red_zone import RedZoneLens
+from omni.app.nfl_records import NflRecords, NflVenues, PlannedNflRecords
 from omni.app.planned_mlb import MLB_POLICIES, PlannedMlb
 from omni.app.planned_nba import (
     MarketReader,
@@ -94,7 +95,9 @@ from omni.renderers.period_style import PeriodStyle
 from omni.renderers.registry import RendererRegistry, default_registry
 from omni.renderers.text_lane import DEFAULT_MARQUEE, MarqueeStyle
 from omni.tower.board import BoardPolicy
+from omni.tower.director import DirectorPolicy
 from omni.tower.interruption import InterruptionPolicy
+from omni.tower.shadow import ShadowLane
 from omni.policy.settings import PolicySettings
 
 __all__ = [
@@ -141,12 +144,14 @@ class NflSource:
 
     ``held_back``, when given, says why a quota is holding one of NFL's scopes back, for the league's health.
     ``records``, when given, counts the clubs' regular-season records for the pregame card; without it they're unknown.
+    ``venues``, when given, says where each game is played, from the same schedule (for a model's support).
     """
 
     schedule: ScopeSource
     feeds: NflFeeds
     held_back: QuotaNote | None = None
     records: NflRecords | None = None
+    venues: NflVenues | None = None
 
 
 def build_loop(
@@ -175,6 +180,8 @@ def build_loop(
     nba_delay: DurationSeconds = DurationSeconds(0),
     settings: PolicySettings | None = None,
     interruptions: InterruptionPolicy | None = None,
+    shadow: DirectorPolicy | None = None,
+    red_zone: RedZoneLens | None = None,
 ) -> AppLoop:
     """Wire the standard spine into an `AppLoop` (deterministic; no I/O performed here).
 
@@ -202,6 +209,9 @@ def build_loop(
     With no ``schedule`` the board is the other leagues'. `settings` are the board policy's user settings (the defaults
     when left out). `interruptions`, when given, has the loop watch for its host sleeping or stalling, and wake at
     least every health tick (`omni.tower.interruption`); the running board always does.
+    `shadow`, when given, is a candidate policy's rules (`omni.tower.director.v5_rules`, over the settings' policy) to run beside the board under
+    ``settings`` (`omni.tower.shadow.ShadowLane`), for the trace alone; `red_zone`, when given, measures NFL's live
+    games for its red-zone factor.
     """
     queue = InterleavedCardQueue()
     pipeline = LiveBaseballPipeline(
@@ -222,6 +232,7 @@ def build_loop(
             queue=queue,
             favorites=favorites,
             records=nfl.records,
+            red_zone=red_zone,
         )
         quota = _first_note(quota, nfl.held_back)
     basketball = None
@@ -235,6 +246,11 @@ def build_loop(
             fouls=nba.fouls,
         )
         quota = _first_note(quota, nba.held_back)
+    lane = None
+    if shadow is not None:
+        if settings is None:
+            raise ValueError("a shadow runs beside the board policy's own settings")
+        lane = ShadowLane(sink.profile, settings, favorites=favorites, rules=shadow)
     return AppLoop(
         schedules=schedules,
         store=ContestStore(),
@@ -258,6 +274,7 @@ def build_loop(
         settings=settings,
         favorites=favorites,
         interruptions=interruptions,
+        shadows=(lane,) if lane is not None else (),
     )
 
 
@@ -290,6 +307,8 @@ def build_planned_loop(
     nba_delay: DurationSeconds = DurationSeconds(0),
     settings: PolicySettings | None = None,
     interruptions: InterruptionPolicy | None = None,
+    shadow: DirectorPolicy | None = None,
+    red_zone: RedZoneLens | None = None,
 ) -> AppLoop:
     """The running MLB board: the slate, feeds, pregame details and odds all read from ``planned``'s plan.
 
@@ -297,8 +316,8 @@ def build_planned_loop(
     beside a score only if it arrived no later than that score's feed answer. ``nfl``, when given, puts NFL
     on the board beside it, held back for ``nfl_delay``, its meter its own source's market's (`planned_nfl_source`);
     with no ``planned``, the board is NFL's alone.
-    ``settings`` are the board policy's user settings, and ``period_style`` and ``interruptions`` as `build_loop` takes
-    them.
+    ``settings`` are the board policy's user settings, and ``period_style``, ``interruptions``, ``shadow`` and
+    ``red_zone`` as `build_loop` takes them.
     """
     if planned is None:
         return build_loop(
@@ -319,6 +338,8 @@ def build_planned_loop(
             nba_delay=nba_delay,
             settings=settings,
             interruptions=interruptions,
+            shadow=shadow,
+            red_zone=red_zone,
         )
     return build_loop(
         planned,  # the slate, date by date, from the plan
@@ -343,6 +364,8 @@ def build_planned_loop(
         nba_delay=nba_delay,
         settings=settings,
         interruptions=interruptions,
+        shadow=shadow,
+        red_zone=red_zone,
     )
 
 
@@ -394,7 +417,7 @@ def planned_nfl_source(
     NFLMeta's account on the ``ledger`` (rows and all, from its headers), as the NFL runner reads it; and, when given,
     the meter from ``market``. With ``release``, the pregame card's records are counted from nflverse's schedule,
     read through it on the same plan (each request charged to nflverse's account, never NFLMeta's) and kept in
-    ``schedule_cache``."""
+    ``schedule_cache``; each game's venue is read from the same schedule."""
     meter = Meter(ledger, ProviderAccount.NFLMETA, clock, billed=nflmeta_billed)
     provider = NflMetaLiveProvider(NflTeamRegistry.default(source=NFLMETA_SOURCE), fetch=MeteredHttp(get, meter))
     planned = PlannedNfl(plan, clock, provider, favorites=favorites, market=market, tier=tier)
@@ -404,7 +427,7 @@ def planned_nfl_source(
         records = PlannedNflRecords(
             plan, clock, lambda fetched: read_release(counted, fetched=fetched), cache=schedule_cache
         )
-    return NflSource(schedule=planned, feeds=planned, held_back=planned.held_back, records=records)
+    return NflSource(schedule=planned, feeds=planned, held_back=planned.held_back, records=records, venues=records)
 
 
 def planned_nba_source(

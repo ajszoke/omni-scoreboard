@@ -52,13 +52,13 @@ scp tools/pi/sshd-omni-keepalive.conf omni-board: && ssh omni-board \
   rollback, and the retired `2` is read as 3 and says so);
 - the user's favorites;
 - `--scroll-speed medium`;
-- 40% brightness.
+- 80% brightness (the owner's default since 2026-12-10).
 
 ```bash
 cd /opt/omni-scoreboard && setsid -f .venv/bin/python -m omni.app --profile quad_128x64 \
     --leagues nfl,nba --board-policy 4 --nflmeta-plan builder --balldontlie-plan all-star --meter \
     --favorite nfl:CAR --favorite nba:CHA --scroll-speed medium --timezone America/Denver \
-    --sink-command "ssh -o ServerAliveInterval=15 omni-board sudo python3 omni/board_frame_sink.py --brightness 40" \
+    --sink-command "ssh -o ServerAliveInterval=15 omni-board sudo python3 omni/board_frame_sink.py --brightness 80" \
     >> build/logs/round-robin-live.log 2>&1
 ```
 

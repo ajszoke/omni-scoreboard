@@ -25,6 +25,7 @@ from omni.domain.contest import Contest, TeamGame
 from omni.domain.primetime import is_primetime
 from omni.policy.leverage import Leverage
 from omni.policy.names import PolicyName
+from omni.policy.red_zone import RedZoneFactor
 from omni.preferences.favorites import Favorites
 
 __all__ = [
@@ -144,12 +145,15 @@ class PoolEntry:
     drawable: bool = True  # the panel has a card to draw for it
     records: MatchupRecords | None = None  # as they stood at the game's start; None when unknown
     stakes: Stakes = Stakes()
+    red_zone: RedZoneFactor | None = None  # policy 5's factor at this decision; None where the policy has none
 
     def __post_init__(self) -> None:
         if self.favorite_rank is not None and self.favorite_rank < 1:
             raise ValueError("a favorite's rank counts from 1")
         if self.primetime and self.favorite_rank is None:
             raise ValueError("a rank from primetime is a favorite's rank")
+        if self.red_zone is not None and self.red_zone.contest != self.contest:
+            raise ValueError("a red-zone factor is its own game's")
 
     @property
     def league(self) -> League:
@@ -169,6 +173,7 @@ class PoolEntry:
         drawable: bool = True,
         records: MatchupRecords | None = None,
         cup_knockout: bool = False,
+        red_zone: RedZoneFactor | None = None,
     ) -> PoolEntry:
         """A team game's entry, ranked by the board's favorites in its own league, or by ``primetime`` (the rank its
         primetime slot counts as, None when it earns none) when that's better, and staked by its schedule."""
@@ -185,6 +190,7 @@ class PoolEntry:
             drawable=drawable,
             records=records,
             stakes=Stakes.of(game, cup_knockout=cup_knockout),
+            red_zone=red_zone,
         )
 
     @property

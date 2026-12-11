@@ -16,7 +16,9 @@ is left out: the replay's header names it.
 - ``lease``: a favorite's break lease opened (what's left, its guests, provisional), revoked, ended, lapsed, or
   refused and why; ``guest``: a card admitted into a break, or refused and why; ``yield``: a guest giving the board
   back when its host's break closed;
-- ``card``: an ordinary card's turn and why; ``cap``: the non-base cap binding; ``clamp``: a debt held at the limit.
+- ``card``: an ordinary card's turn and why; ``cap``: the non-base cap binding; ``clamp``: a debt held at the limit;
+- under `omni-board-policy/5`, a base line adds its game's red-zone factor, both its weights and its league's target with
+  every factor at 1; and ``rz``: a game's factor changing (`omni.tower.decisions.red_zone_words`).
 """
 
 from __future__ import annotations
@@ -33,12 +35,15 @@ from omni.tower.decisions import (
     LeaseNote,
     PolicyDecision,
     PromotionNote,
+    RedZoneNote,
     UnspentNote,
     WaitNote,
     YieldNote,
     aired_words,
     event_words,
+    factored_words,
     judged_words,
+    red_zone_words,
     refused_guest,
 )
 
@@ -69,6 +74,8 @@ def policy_line(note: PolicyDecision) -> str:
         return f"yield   {note.card.raw}  (its host's break closed {_at(note.closed)}{aired_words(note)})"
     if isinstance(note, CapNote):
         return f"cap     refused {', '.join(rung.name.lower() for rung in note.refused)}"
+    if isinstance(note, RedZoneNote):
+        return f"rz      {red_zone_words(note)}"
     assert isinstance(note, ClampNote)
     return "clamp   " + "; ".join(_clamp(clamp) for clamp in note.clamps)
 
@@ -86,7 +93,7 @@ def _base(note: BaseTurnNote) -> str:
     )
     if note.rescue is not None:
         line += f" | rescue {note.rescue.misses}/{note.rescue.threshold} misses"
-    return line + _guest(note.hosts) + f" | why: {note.why}"
+    return line + factored_words(note) + _guest(note.hosts) + f" | why: {note.why}"
 
 
 def _promotion(note: PromotionNote) -> str:

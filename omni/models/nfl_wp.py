@@ -15,7 +15,8 @@ its transforms, from the possession team's view:
 | the two timeouts | each side's timeouts left in the half, in possession order |
 
 It scores only a regular-season regulation scrimmage snap at the home team's site, in the seasons and rules the
-model was checked for, with every input known. Anything else is `Unavailable` with its reason: a set piece, a try,
+model was checked for, with every input known. The site is the released venue fact's (the schedule release's word,
+`omni.models.states.VenueFact`) or the game's own schedule entry's; neutral if either says so. Anything else is `Unavailable` with its reason: a set piece, a try,
 a break between periods, overtime, a neutral or unknown site, an unknown or partly counted value, a clock at a
 period's boundary, or, in the first half, no word on who receives the second half's kickoff. It never fills a gap
 with a stand-in: no first-and-ten, no midfield, no three timeouts. A receiver inferred from the opening kickoff is
@@ -59,7 +60,7 @@ from omni.models.results import (
     WinMeasure,
     WinSemantics,
 )
-from omni.models.states import DecisionState, HypotheticalFootball, ReceiverBasis, ReleasedFootball, Scenario
+from omni.models.states import DecisionState, HypotheticalFootball, ReceiverBasis, ReleasedFootball, Scenario, Venue
 
 __all__ = ["FeatureSlice", "NflWinProbability", "WpFeatures", "features", "open_nfl_wp"]
 
@@ -136,11 +137,21 @@ def _support_gap(decision: DecisionState, identity: ModelIdentity) -> Unavailabl
     first, last = identity.seasons
     if not first <= season_of(game) <= last:
         return _unavailable(UnavailableReason.UNSUPPORTED_SEASON)
-    if game.neutral_site is None:
+    neutral = _neutral(decision)
+    if neutral is None:
         return _unavailable(UnavailableReason.VENUE_UNKNOWN)
-    if game.neutral_site:
+    if neutral:
         return _unavailable(UnavailableReason.NEUTRAL_VENUE)
     return None
+
+
+def _neutral(decision: DecisionState) -> bool | None:
+    """Whether the game is at a neutral site: neutral if its released venue fact or its own schedule entry says so,
+    the home team's site if one of them says that and neither says neutral, and None while neither says."""
+    said = [] if decision.venue is None else [decision.venue.venue is Venue.NEUTRAL_SITE]
+    if decision.game.neutral_site is not None:
+        said.append(decision.game.neutral_site)
+    return any(said) if said else None
 
 
 def _clock_gap(state: FootballGameState) -> Unavailable | None:

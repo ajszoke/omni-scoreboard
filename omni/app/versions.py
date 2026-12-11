@@ -11,6 +11,9 @@ one `Versions` record:
 - **models:** each registered model the run loaded (`omni.models.registry`), by league and id, with its compiled
   artifact's digest, its effective capability and its manifest's digest: ``models NFL wp-fastr-2.1.0@f833d26ff10b
   [candidate] manifest cd285638f9a4``. A run that loads none, the default, reads ``models none``;
+- **shadow:** a candidate policy run beside the board for the trace alone (``--shadow-policy 5``), named last on the
+  header with the policy it layers over: ``| shadow omni-board-policy/5 over omni-board-policy/4``. A run without one
+  leaves it off, so its line reads as it always has;
 - **source:** the running code's git commit, or "unknown" when it can't be read;
 - **migrations:** each older setting a run read as today's, with the entry as it was given.
 
@@ -56,6 +59,7 @@ __all__ = [
     "DecisionConfig",
     "ModelVersion",
     "PolicyName",
+    "ShadowVersion",
     "SourceRevision",
     "Versions",
     "read_source_revision",
@@ -148,6 +152,18 @@ class ModelVersion:
 
 
 @dataclass(frozen=True, slots=True)
+class ShadowVersion:
+    """A policy run in shadow beside the board, and the policy it layers over, if any."""
+
+    policy: PolicyName
+    base: PolicyName | None = None
+
+    def __str__(self) -> str:
+        """``omni-board-policy/5 over omni-board-policy/4``."""
+        return f"{self.policy}" + (f" over {self.base}" if self.base is not None else "")
+
+
+@dataclass(frozen=True, slots=True)
 class SourceRevision:
     """The running code's git commit; None when it couldn't be read."""
 
@@ -165,6 +181,7 @@ class Versions:
     config: DecisionConfig
     rules: RulesVersion
     models: tuple[ModelVersion, ...] = ()
+    shadow: ShadowVersion | None = None  # a candidate run beside the board, for the trace alone
     source: SourceRevision = SourceRevision(None)
     migrations: tuple[AppliedMigration, ...] = ()
     schema: ConfigSchema = CONFIG_SCHEMA
@@ -175,12 +192,13 @@ class Versions:
         return f"{self.header()} | source {self.source} | migrations {migrations}"
 
     def header(self) -> str:
-        """A replay's first line: policy, config schema and digest, rules and models; nothing that changes
-        with each commit."""
+        """A replay's first line: policy, config schema and digest, rules and models, and a shadow beside the policy
+        when one runs; nothing that changes with each commit."""
         models = ", ".join(str(model) for model in self.models) or "none"
+        shadow = f" | shadow {self.shadow}" if self.shadow is not None else ""
         return (
             f"versions: policy {self.policy} | config {self.schema} {self.config.digest} | rules {self.rules}"
-            f" | models {models}"
+            f" | models {models}{shadow}"
         )
 
 

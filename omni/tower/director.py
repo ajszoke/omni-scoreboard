@@ -1,5 +1,6 @@
 """PolicyDirector: how the shared board shares its airtime under `omni-board-policy/3` and `/4` (`BOARD_POLICY.md`
-§3-§6). `/4` is `/3` with a primetime NFL game ranked as a favorite (§3.2, `omni.policy.pool.primetime_rank`).
+§3-§6), or a candidate's in shadow beside it. `/4` is `/3` with a primetime NFL game ranked as a favorite (§3.2,
+`omni.policy.pool.primetime_rank`); `/5` is the red-zone factor over the board's own policy (§3.6, `omni.tower.shadow`).
 
 The board (`omni.tower.board.BoardSession`) keeps the card contract: dwell from the display's commit, a card that
 leaves or expires coming down, a card it can't draw set aside, the explicit frames. Under policy 3 it asks the
@@ -69,6 +70,14 @@ latest start (`StagedCaption.latest_start`, while it's recent) and with `Directo
 Once up, it holds to the turn's end, a newer play the card brings taking its place; the turn's end, the card leaving,
 or the card no longer carrying a line ends it. A line that may not start leaves the card drawn as the field alone (its
 payload without ``last_play``). Any other card, a play's own among them, is drawn as it is.
+
+**The red-zone factor** (`omni-board-policy/5` only, `DirectorPolicy.name`): each pool game's factor comes from its
+released measurement (`GameFacts.red_zone`) through the board's `RedZoneGate`: held at 1 while the game is stale, can't
+be drawn or is in a break (a lease open, or released break evidence no later action has closed), and after a break,
+staleness, an outage or an interruption until a newer state is released. It weighs the game in full within its league
+and a quarter of its increment in the league's mass, before the favorite floor projects. Each base turn's record carries
+the same pool's targets with every factor at 1 beside its own, and each change in a game's factor is written with both
+(`RedZoneNote`). The factor moves rotation weight only: no promotion, reminder or interrupt reads it.
 """
 
 from __future__ import annotations
@@ -107,6 +116,7 @@ from omni.policy.ladder import (
 )
 from omni.policy.leases import LeaseBook, LeaseGrant, LeasePolicy, LeaseRefusal, LeaseState, LeaseVerdict
 from omni.policy.ledger import AirtimeLedger, ChoiceReason, Rescue
+from omni.policy.names import PolicyName
 from omni.policy.pool import PoolEntry, primetime_rank
 from omni.policy.promotion import (
     OfferOutcome,
@@ -118,7 +128,8 @@ from omni.policy.promotion import (
     PromotionPolicy,
     PromotionRefusal,
 )
-from omni.policy.view import PolicyView
+from omni.policy.red_zone import RedZoneGate, RedZoneMask, RedZoneWeights
+from omni.policy.view import GameFacts, PolicyView
 from omni.preferences.favorites import Favorites
 from omni.queue.scheduler import CardView, SelectionReason
 from omni.tower.decisions import (
@@ -136,6 +147,7 @@ from omni.tower.decisions import (
     OfferSkip,
     PolicyDecision,
     PromotionNote,
+    RedZoneNote,
     UnspentNote,
     WaitNote,
     YieldNote,
@@ -151,7 +163,7 @@ from omni.tower.summary import ResultSummary, SummaryPolicy, terminal
 if TYPE_CHECKING:  # the settings' module imports the app's versions, whose package imports the board
     from omni.policy.settings import PolicySettings
 
-__all__ = ["Air", "DirectorPolicy", "PolicyDirector", "Turn"]
+__all__ = ["Air", "DirectorPolicy", "PolicyDirector", "Turn", "v5_rules"]
 
 _ZERO = timedelta(0)
 _BASE_RUNGS = (Rung.BASE_RECOVERY, Rung.RESCUE, Rung.BASE)
@@ -162,8 +174,13 @@ _SHORT = frozenset({LeaseRefusal.NO_ROOM, LeaseRefusal.TURNS_SPENT})  # the brea
 class DirectorPolicy:
     """The policy objects the director runs, and what the board adds to them: the runway an NFL line needs to start
     in rotation, a status card's turn, the poll interval that comes off a break whose onset is uncertain, and the
-    leverage weights the "why" sentence calls a close late game, or a lopsided one."""
+    leverage weights the "why" sentence calls a close late game, or a lopsided one. ``name`` is the published policy
+    they make: a base policy (3, or 4, which ranks a primetime game as a favorite), or policy 5, a layer over the
+    board's own base policy's rules (``base``): its allocation weighs the red-zone factor on top of the base's, and
+    only policy 5's does."""
 
+    name: PolicyName = PolicyName.BOARD_V3
+    base: PolicyName | None = None  # the policy a layered one sits on: policy 5's base; None for a base itself
     allocation: AllocationPolicy = AllocationPolicy()
     promotion: PromotionPolicy = PromotionPolicy()
     leases: LeasePolicy = LeasePolicy()
@@ -185,6 +202,18 @@ class DirectorPolicy:
     def __post_init__(self) -> None:
         if self.line_runway <= _ZERO or self.status <= _ZERO:
             raise ValueError("a line's runway and a status card's run must be positive")
+        if self.name not in _DIRECTED:
+            raise ValueError(f"the director runs {', '.join(name.value for name in _DIRECTED)}, not {self.name.value}")
+        if (self.allocation.red_zone is not None) != (self.name is PolicyName.BOARD_V5):
+            raise ValueError(f"the red-zone factor is {PolicyName.BOARD_V5.value}'s, and only its")
+        if (self.base is not None) != (self.name is PolicyName.BOARD_V5) or self.base not in (None, *_BASES):
+            raise ValueError(f"{PolicyName.BOARD_V5.value} layers over {', '.join(b.value for b in _BASES)}, alone")
+
+    @property
+    def basis(self) -> PolicyName:
+        """The base policy whose rules these carry: a layer's base, or the policy itself. Its ranking of a primetime
+        game is the base's (policy 5 over policy 4 ranks one, over policy 3 doesn't)."""
+        return self.base if self.base is not None else self.name
 
     def poll_interval(self, league: League) -> timedelta:
         """How long one read of a league's live game feed can lag."""
@@ -199,6 +228,17 @@ class DirectorPolicy:
         }.get(card.kind, slot)
 
 
+# The base policies: the board's director decides under one, and policy 5's red-zone layer sits on the board's.
+_BASES = (PolicyName.BOARD_V3, PolicyName.BOARD_V4)
+_DIRECTED = (*_BASES, PolicyName.BOARD_V5)  # the policies a director runs
+
+
+def v5_rules(base: PolicyName) -> DirectorPolicy:
+    """`omni-board-policy/5`: the red-zone factor (`BOARD_POLICY.md` §3.6) over ``base``, the policy the board runs
+    (policy 4, or policy 3), so the shadow differs from the board by the factor alone. Shadow only."""
+    return DirectorPolicy(name=PolicyName.BOARD_V5, base=base, allocation=AllocationPolicy(red_zone=RedZoneWeights()))
+
+
 @dataclass(slots=True, kw_only=True)
 class Turn:
     """One decision's hold on the board: a game's base turn (whichever of its cards is up), a promotion, or an
@@ -211,6 +251,7 @@ class Turn:
     tenure: Tenure
     contest: LeagueScopedId
     targets: Targets | None = None  # a base turn: the targets it was chosen by, which credit it
+    flat: Targets | None = None  # a base turn under policy 5: the same pool's targets with every red-zone factor at 1
     reason: BaseReason | None = None  # a base turn: why its game won
     rescue: Rescue | None = None
     hosts: tuple[LeagueScopedId, ...] = ()  # the favorites whose break it's a guest of
@@ -317,8 +358,11 @@ class PolicyDirector:
         *,
         favorites: Favorites,
         aired: Callable[[str], bool],
-        policy: DirectorPolicy = DirectorPolicy(),
+        policy: DirectorPolicy | None = None,
     ) -> None:
+        policy = policy if policy is not None else DirectorPolicy(name=settings.policy)
+        if policy.basis is not settings.policy:
+            raise ValueError(f"a director under {settings.policy.value} runs its rules, or a layer over them")
         self._profile = profile
         self._settings = settings
         self._favorites = favorites
@@ -355,13 +399,16 @@ class PolicyDirector:
         self._refused: dict[str, LeaseRefusal | None] = {}  # each card's last guest verdict written
         self._capped = False  # the cap's binding is written
         self._notes: list[PolicyDecision] = []
+        weights = policy.allocation.red_zone
+        self._gate = RedZoneGate(weights) if weights is not None else None  # policy 5's red-zone factors
+        self._flat = replace(policy.allocation, red_zone=None)  # the same allocation, every factor at 1
+        self._factors: dict[LeagueScopedId, tuple[object, ...]] = {}  # each game's factor, as last written
 
     @staticmethod
     def decides(settings: PolicySettings) -> bool:
-        """Whether ``settings`` choose this policy: `omni-board-policy/3`, or `/4`, which adds primetime."""
-        from omni.app.versions import PolicyName  # deferred: the versions' package imports the board
-
-        return settings.policy in (PolicyName.BOARD_V3, PolicyName.BOARD_V4)
+        """Whether ``settings`` choose a director's policy: `omni-board-policy/3`, or `/4`, which adds primetime. A
+        candidate (policy 5) runs only in shadow beside it, over the same policy and settings (`omni.tower.shadow`)."""
+        return settings.policy in _BASES
 
     # --- the board's questions ---------------------------------------------------------------------------------
 
@@ -577,18 +624,27 @@ class PolicyDirector:
             facts = self._view.games[contest]
             base[contest] = found
             silenced = self._settings.mutes.mutes(facts.game)
+            in_break = self._leases.in_break(contest, now)
+            drawable = found.dedupe_key.raw in usable
+            red_zone = None
+            if self._gate is not None:
+                breaking = in_break or _open_break(facts)
+                red_zone = self._gate.factor(
+                    contest, facts.red_zone, fresh=facts.fresh, drawable=drawable, in_break=breaking
+                )
             entries.append(
                 PoolEntry.of(
                     facts.game,
                     leverage=facts.leverage,
                     favorites=self._favorites,
-                    primetime=primetime_rank(self._settings.policy, facts.game, muted=silenced),
-                    in_break=self._leases.in_break(contest, now),
+                    primetime=primetime_rank(self._policy.basis, facts.game, muted=silenced),
+                    in_break=in_break,
                     muted=silenced,
                     fresh=facts.fresh,
-                    drawable=found.dedupe_key.raw in usable,
+                    drawable=drawable,
                     records=facts.records,
                     cup_knockout=facts.cup_knockout,
+                    red_zone=red_zone,
                 )
             )
         pool = targets(entries, self._allocation, policy=self._policy.allocation)
@@ -685,11 +741,12 @@ class PolicyDirector:
         hosts = scene.hosts if scene.entry(contest).favorite_rank is None else ()
         refusals = [(host, self._leases.guest_refusal(host, length, scene.now)) for host in hosts]
         refused = [(host, why) for host, why in refusals if why is not None]
+        entries = scene.entries
         if refused:
             host, why = refused[0]
             self._guest_refused(card, hosts, why, scene.at)
-            returning = [replace(e, in_break=False) if e.contest == host else e for e in scene.entries]
-            pool = targets(returning, self._allocation, policy=self._policy.allocation)
+            entries = tuple(replace(e, in_break=False) if e.contest == host else e for e in scene.entries)
+            pool = targets(entries, self._allocation, policy=self._policy.allocation)
             contest, reason, hosts = host, BaseReason.RETURN, ()
             card = scene.base[contest]
             length = _clamped(self._settings.slot, card)
@@ -707,6 +764,7 @@ class PolicyDirector:
             reason=reason,
             rescue=choice.rescue if reason is BaseReason.RESCUE else None,
             hosts=hosts,
+            flat=targets(entries, self._allocation, policy=self._flat) if self._gate is not None else None,
         )
         turn.why = self._base_why(scene, turn)
         play = self._play_in_turn(scene, contest)
@@ -909,10 +967,10 @@ class PolicyDirector:
         return _Option(rung, self._air(card, role, turn, scene.now))
 
     def _related(self, contest: Contest) -> bool:
-        """Whether a card is a favorite's own: a favorite team's, or, under `/4`, a primetime game's."""
+        """Whether a card is a favorite's own: a favorite team's, or, under `/4` (or `/5` over it), a primetime game's."""
         if not isinstance(contest, TeamGame):
             return False
-        night = primetime_rank(self._settings.policy, contest, muted=self._muted(contest))
+        night = primetime_rank(self._policy.basis, contest, muted=self._muted(contest))
         return self._favorites.of(contest) is not None or night is not None
 
     def _air(self, card: ScoreboardCard[Any], role: CardRole, turn: Turn, now: MonotonicTime) -> Air:
@@ -1032,6 +1090,8 @@ class PolicyDirector:
             current.ended = True
             self._run = self._run.aired(current.rung, at.monotonic.since(current.started), live_base=current.live_base)
         self._leases = LeaseBook(self._policy.leases)
+        if self._gate is not None:
+            self._gate.gap()  # an outage: no factor until each game releases a newer state
         for contest in sorted(self._accounts, key=str):
             self._ledger.retire(contest)
         self._accounts.clear()
@@ -1058,6 +1118,9 @@ class PolicyDirector:
         bidding = {offer.key.contest for offer in view.offers if offer.kind is PromotionKind.REMINDER}
         self._bids = {contest: bid for contest, bid in self._bids.items() if contest in bidding}
         self._lapsed = {id for id in self._lapsed if id.contest in view.games}
+        if self._gate is not None:
+            self._gate.forget(view.games)
+            self._factors = {contest: said for contest, said in self._factors.items() if contest in view.games}
         waiting = {candidate.key for candidate in self._broker.pending()} | {offer.key for offer in view.offers}
         waiting |= {_reminder_key(contest, bid) for contest, bid in self._bids.items()}
         for stale in [promotion for promotion in self._waits if promotion not in waiting]:
@@ -1300,7 +1363,7 @@ class PolicyDirector:
         self._note(
             BaseTurnNote(
                 at=at,
-                policy=self._settings.policy,
+                policy=self._policy.name,
                 card=air.card.id,
                 contest=turn.contest,
                 reason=turn.reason,
@@ -1316,13 +1379,45 @@ class PolicyDirector:
                 hosts=turn.hosts,
                 why=turn.why,
                 targets=turn.targets,
+                flat=turn.flat,
             )
         )
+        if turn.flat is not None:
+            self._factors_noted(turn.targets, turn.flat, at)
+
+    def _factors_noted(self, pool: Targets, flat: Targets, at: ClockReading) -> None:
+        """Policy 5: each measured game whose red-zone factor changed since it was last written, with its targets both
+        ways."""
+        for target in pool.games:
+            factor = target.weight.red_zone
+            if factor is None or factor.opportunity is None:
+                continue
+            opportunity = factor.opportunity
+            said = (factor.mask, opportunity.detail, round(factor.value, 2))
+            if self._factors.get(target.contest) == said:
+                continue
+            self._factors[target.contest] = said
+            plain, league, plain_league = (
+                flat.game(target.contest),
+                pool.league(target.league),
+                flat.league(target.league),
+            )
+            assert plain is not None and league is not None and plain_league is not None  # the same pool's games
+            self._note(
+                RedZoneNote(
+                    at=at,
+                    policy=self._policy.name,
+                    target=target,
+                    flat=plain,
+                    league=league,
+                    flat_league=plain_league,
+                )
+            )
 
     def _card_noted(self, turn: Turn, air: Air, at: ClockReading) -> None:
         note = CardNote(
             at=at,
-            policy=self._settings.policy,
+            policy=self._policy.name,
             card=air.card.id,
             role=air.role,
             rung=turn.rung,
@@ -1338,7 +1433,7 @@ class PolicyDirector:
         self._note(
             PromotionNote(
                 at=at,
-                policy=self._settings.policy,
+                policy=self._policy.name,
                 card=air.card.id,
                 key=turn.candidate.key,
                 kind=turn.candidate.kind,
@@ -1425,6 +1520,8 @@ class PolicyDirector:
             started = current.started
             assert started is not None  # a turn is current from its start
             self._end(current, at if at.monotonic >= started else ClockReading(at.project(started), started))
+        if self._gate is not None:
+            self._gate.gap()  # what the factors read before the gap needs a newer release after it
         if not interruption.host:
             return
         self._leases = LeaseBook(self._policy.leases)
@@ -1466,6 +1563,12 @@ _ROTATING = frozenset({CardRole.NEUTRAL, CardRole.FALLBACK})  # roles a lone car
 def _reminder_key(contest: LeagueScopedId, bid: _Bid) -> PromotionKey:
     """The promotion a bid's next reminder is: one per attempt, so a shown or retired one is never offered again."""
     return PromotionKey(contest, f"bid reminder {bid.attempt}")
+
+
+def _open_break(facts: GameFacts) -> bool:
+    """Whether a game's released break evidence shows a break no later released action has closed."""
+    closed = facts.action.closes if facts.action is not None else frozenset()
+    return any(not evidence.ended and evidence.id not in closed for evidence in facts.breaks)
 
 
 def _clamped(nominal: timedelta, card: ScoreboardCard[Any]) -> timedelta:

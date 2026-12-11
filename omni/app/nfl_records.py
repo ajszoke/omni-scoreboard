@@ -17,6 +17,11 @@ earlier week) has no record: None, never a guess, and never a made-up 0-0.
 
 **Counting.** Only complete regular-season finals: each a win and a loss, or a tie for both clubs.
 
+**Venues.** The same match gives a game's venue (`ScheduleBook.venue`): whether the schedule plays it at the home
+team's site or a neutral one, as a fact naming the schedule's game and the snapshot it was read from
+(`omni.models.states.VenueFact`). NFLMeta never says, and the NFL win-probability model scores only a home site. A
+game with no single match, or whose row doesn't say, has no venue: unknown, never home.
+
 **Render-only.** The records ride on the pregame card alone (`omni.cards.football.FootballPregamePayload`). The
 board's policy never reads them: NFL's `GameFacts.records` stays unknown, so they move no share, turn or stake.
 
@@ -24,7 +29,7 @@ board's policy never reads them: NFL's `GameFacts.records` stays unknown, so the
 game's records (`PollSource.SCHEDULE_RELEASE`, backfill, on nflverse's own account, never NFLMeta's): when there's
 no snapshot, or the one in hand was fetched `REFRESH_EVERY` ago. A failed read is asked again on the release's own
 cadence (`SCHEDULE_RELEASE_POLICY`), the snapshot in hand standing meanwhile. Each read is kept in a cache, so a
-restart starts from it.
+restart starts from it. A venue is read from the snapshot in hand alone: asking for one never asks for a read.
 """
 
 from __future__ import annotations
@@ -42,11 +47,13 @@ from omni.core.enum import League, SeasonStage
 from omni.core.ids import LeagueScopedId
 from omni.domain.contest import TeamGame
 from omni.domain.football_records import FootballRecord, RegularSeasonRecords
+from omni.models.states import Venue, VenueFact
 from omni.providers.base import CurrentSlate, PollScope
 from omni.providers.nflverse_schedules import (
     NFLVERSE_SOURCE,
     SCHEDULE_TIMEZONE,
     NflGameType,
+    NflLocation,
     ScheduleCache,
     ScheduleGame,
     ScheduleSnapshot,
@@ -59,6 +66,7 @@ __all__ = [
     "SCHEDULE_RELEASE_POLICY",
     "SETTLED_AFTER",
     "NflRecords",
+    "NflVenues",
     "PlannedNflRecords",
     "ScheduleBook",
     "ScheduleIdentity",
@@ -77,6 +85,8 @@ SCHEDULE_RELEASE_KEY: PollKey[ScheduleSnapshot] = PollKey(
 )
 _FIRST_POSTSEASON_MONTH = 1  # a season's postseason runs into January and February of the next year
 _LAST_POSTSEASON_MONTH = 2
+
+_VENUES = {NflLocation.HOME: Venue.HOME_SITE, NflLocation.NEUTRAL: Venue.NEUTRAL_SITE}
 
 _TYPES: dict[SeasonStage, frozenset[NflGameType]] = {
     SeasonStage.REGULAR: frozenset({NflGameType.REGULAR}),
@@ -127,6 +137,20 @@ class ScheduleBook:
         if len(candidates) != 1:
             return None
         return ScheduleIdentity(game.id, candidates[0])
+
+    def venue(self, game: TeamGame) -> VenueFact | None:
+        """Where the schedule plays ``game``; None when it isn't matched, or its row doesn't say."""
+        identity = self.identify(game)
+        scheduled = identity.scheduled if identity is not None else None
+        location = scheduled.location if scheduled is not None else None
+        if scheduled is None or location is None:
+            return None
+        return VenueFact(
+            venue=_VENUES[location],
+            source=NFLVERSE_SOURCE,
+            revision=self.snapshot.revision,
+            scheduled=scheduled.game_id,
+        )
 
     def records(self, game: TeamGame, as_of: datetime) -> RegularSeasonRecords | None:
         """Both clubs' records for ``game`` as counted at ``as_of``; None when the game isn't matched, no week is
@@ -183,6 +207,14 @@ class NflRecords(Protocol):
         ...  # pragma: no cover
 
 
+class NflVenues(Protocol):
+    """Where the board reads an NFL game's venue: the schedule release's word, as a fact."""
+
+    def venue(self, game: TeamGame) -> VenueFact | None:
+        """Where ``game`` is played; None when nothing says."""
+        ...  # pragma: no cover
+
+
 class PlannedNflRecords:
     """NFL's records on the board: nflverse's schedule read through the plan, at most once a day, and cached."""
 
@@ -218,6 +250,12 @@ class PlannedNflRecords:
         if book is None or at.utc >= book.snapshot.fetched + REFRESH_EVERY:
             self._plan.want(SCHEDULE_RELEASE_KEY, self._fetch, priority=PollPriority.BACKFILL, at=at)
         return book.records(game, as_of) if book is not None else None
+
+    def venue(self, game: TeamGame) -> VenueFact | None:
+        """``game``'s venue from the snapshot in hand; None without one. It asks for no read of its own."""
+        with self._lock:
+            book = self._book
+        return book.venue(game) if book is not None else None
 
     def _fetch(self, asked: datetime) -> ScheduleSnapshot:
         snapshot = self._read(asked)

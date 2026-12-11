@@ -255,6 +255,14 @@ class InterleavedCardQueue:
             self._forget_orphans()
             return self._published
 
+    def adopt(self, view: CardView) -> None:
+        """Take another queue's published ``view`` as this one's, staging nothing: a board in shadow beside another
+        selects and books against that board's very cards, with bookings of its own. What's remembered of cards no
+        longer in it is forgotten, as `publish` forgets."""
+        with self._lock:
+            self._published = view
+            self._forget_orphans()
+
     def __len__(self) -> int:
         with self._lock:
             return len(self._cards)

@@ -1,6 +1,6 @@
 """nflfastR's win probability on released NFL states: the feature adapter, the pinned model's answers and their
-contracts, and a reference table of win figures before and after a touchdown, computed independently from the
-original booster, that the adapter and the compiled model must reproduce."""
+contracts. The reference table of win figures before and after a touchdown is the touchdown reference's
+(`tests.test_models_touchdown`)."""
 
 from __future__ import annotations
 
@@ -26,14 +26,12 @@ from omni.models.results import (
     DriveHorizon,
     DriveOutcome,
     Estimate,
-    GameModel,
     LeverageIndex,
     Perspective,
     Reduction,
     Result,
     ScenarioSwing,
     Subject,
-    TouchdownReference,
     Unavailable,
     UnavailableReason,
     WeightedDriveOutcome,
@@ -41,7 +39,16 @@ from omni.models.results import (
     WinMeasure,
     WinSemantics,
 )
-from omni.models.states import HalfReceiver, HypotheticalFootball, ReceiverBasis, ReleasedFootball, Scenario
+from omni.core.ids import SourceRef
+from omni.models.states import (
+    HalfReceiver,
+    HypotheticalFootball,
+    ReceiverBasis,
+    ReleasedFootball,
+    Scenario,
+    Venue,
+    VenueFact,
+)
 from tests.football_fixtures import nfl_game
 
 GAME = dataclasses.replace(nfl_game(), stage=SeasonStage.REGULAR, neutral_site=False)  # PIT at CIN, 2026
@@ -79,6 +86,7 @@ def _released(
     *,
     receiver: HalfReceiver | None = HOME_RECEIVES,
     generation: int = 7,
+    venue: VenueFact | None = None,
     **game: Any,
 ) -> ReleasedFootball:
     return ReleasedFootball(
@@ -86,7 +94,12 @@ def _released(
         generation=generation,
         state=state if state is not None else _state(),
         receiver=receiver,
+        venue=venue,
     )
+
+
+def _venue(venue: Venue) -> VenueFact:
+    return VenueFact(venue=venue, source=SourceRef("nflverse"), revision="1a71", scheduled="2026_11_PIT_CIN")
 
 
 def _covered(**coverage: FieldCoverage) -> CoverageMap[FootballField]:
@@ -98,86 +111,32 @@ def _estimate(result: Result[WinMeasure]) -> Estimate[WinMeasure]:
     return result
 
 
-# --- the reference table ------------------------------------------------------------------------------------------
-
-
-class _ReferenceBranch:
-    """The touchdown reference branch, built only as far as the table needs: the possession team scores on this
-    snap and makes the kick, and the other team starts first-and-10 at its own 35, six seconds later."""
-
-    def evaluate(self, state: ReleasedFootball, model: GameModel) -> Result[ScenarioSwing]:
-        now, offense = state.state, state.state.possession
-        assert offense is not None
-        scored = {HomeAway.AWAY: now.away_score, HomeAway.HOME: now.home_score}
-        scored[offense] += 7
-        restart = dataclasses.replace(
-            now,
-            clock_seconds=now.clock_seconds - 6,
-            away_score=scored[HomeAway.AWAY],
-            home_score=scored[HomeAway.HOME],
-            possession=HomeAway.HOME if offense is HomeAway.AWAY else HomeAway.AWAY,
-            down=1,
-            distance=10,
-            yards_to_goal=65,
-        )
-        branch = HypotheticalFootball(anchor=state, scenario=Scenario.TOUCHDOWN_REFERENCE, state=restart)
-        before, after = model.win(state), model.win(branch)
-        if isinstance(before, Unavailable):
-            return before
-        if isinstance(after, Unavailable):
-            return after
-        assert after.subject.hypothetical and not before.subject.hypothetical
-        return Estimate(
-            value=ScenarioSwing(
-                scenario=Scenario.TOUCHDOWN_REFERENCE,
-                side=offense,
-                before=before.value.of(offense),
-                after=after.value.of(offense),
-            ),
-            subject=after.subject,
-            model=after.model,
-            artifact=after.artifact,
-            rules=after.rules,
-            coverage=after.coverage,
-            reductions=after.reductions,
-            capability=after.capability,
-        )
+# --- the venue ------------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    "period, clock, margin, now, after, gain",
+    "venue, neutral_site, reason",
     [
-        (1, 720, 0, 54.6, 59.6, 5.0),
-        (2, 120, -3, 46.8, 55.1, 8.3),
-        (3, 480, -7, 33.8, 42.3, 8.5),
-        (4, 300, 0, 66.8, 79.7, 12.9),
-        (4, 300, -4, 53.3, 58.5, 5.2),
-        (4, 300, 3, 86.2, 92.4, 6.2),
-        (4, 120, -6, 36.9, 46.3, 9.4),
-        (4, 300, -14, 7.3, 7.8, 0.5),
+        (Venue.HOME_SITE, None, None),  # NFLMeta never says: the schedule release's fact does
+        (Venue.NEUTRAL_SITE, None, UnavailableReason.NEUTRAL_VENUE),
+        (Venue.HOME_SITE, True, UnavailableReason.NEUTRAL_VENUE),  # either saying neutral keeps it out
+        (Venue.NEUTRAL_SITE, False, UnavailableReason.NEUTRAL_VENUE),
+        (None, None, UnavailableReason.VENUE_UNKNOWN),
+        (None, False, None),
     ],
 )
-def test_the_reference_table_reproduces_from_the_adapter_and_the_compiled_model(
-    period: int, clock: int, margin: int, now: float, after: float, gain: float
+def test_the_site_is_the_released_venue_fact_s_or_the_game_s_own_neutral_if_either_says_so(
+    venue: Venue | None, neutral_site: bool | None, reason: UnavailableReason | None
 ) -> None:
-    # An away offense at the opponent's 15, first-and-10, two timeouts each; in the first half the defense (home)
-    # receives the second half's kickoff. "Model now" and "Reference after TD", from the offense's view.
-    state = _state(period=period, clock_seconds=clock, away_score=21 + margin, home_score=21)
-    reference: TouchdownReference = _ReferenceBranch()
-    swing = reference.evaluate(_released(state), MODEL)
-    assert isinstance(swing, Estimate)
-    assert (round(100 * swing.value.before, 1), round(100 * swing.value.after, 1)) == (now, after)
-    assert round(100 * swing.value.signed, 1) == gain
-    assert swing.subject.scenario is Scenario.TOUCHDOWN_REFERENCE and swing.value.side is HomeAway.AWAY
+    fact = _venue(venue) if venue is not None else None
+    result = MODEL.win(_released(venue=fact, neutral_site=neutral_site))
+    assert (result == Unavailable(reason)) if reason is not None else isinstance(result, Estimate)
 
 
-def test_the_reference_branch_passes_on_a_state_the_model_can_t_score() -> None:
-    reference = _ReferenceBranch()
-    assert isinstance(reference.evaluate(_released(receiver=None), MODEL), Estimate)  # the second half needs none
-    first_half = _released(_state(period=1), receiver=None)
-    assert reference.evaluate(first_half, MODEL) == Unavailable(UnavailableReason.RECEIVER_UNKNOWN)
-    at_the_end = _released(_state(clock_seconds=6))  # the branch would land on 0:00, a period's boundary
-    assert reference.evaluate(at_the_end, MODEL) == Unavailable(UnavailableReason.CLOCK_BOUNDARY)
+def test_a_branch_reads_its_anchor_s_venue() -> None:
+    anchor = _released(venue=_venue(Venue.HOME_SITE), neutral_site=None)
+    branch = HypotheticalFootball(anchor=anchor, scenario=Scenario.TOUCHDOWN_REFERENCE, state=_state(clock_seconds=290))
+    assert branch.venue == anchor.venue and isinstance(MODEL.win(branch), Estimate)
 
 
 # --- the adapter ------------------------------------------------------------------------------------------------------
@@ -363,7 +322,7 @@ def test_a_win_figure_is_the_home_team_s_given_a_winner_with_its_provenance() ->
     assert estimate.subject == Subject(contest=GAME.id, generation=7)
     assert estimate.model is ModelId.NFL_WP_FASTR_2_1_0 and estimate.artifact == NFL_WP.artifact.sha256
     assert estimate.rules is RULES and estimate.coverage is Coverage.COMPLETE
-    assert estimate.capability == Capability(lifecycle=ModelLifecycle.CANDIDATE)  # no use granted
+    assert estimate.capability == NFL_WP.permission  # its model's lifecycle and grants, on every estimate
 
 
 def test_swapping_the_ball_reads_the_raw_figure_from_the_new_offense_s_side() -> None:

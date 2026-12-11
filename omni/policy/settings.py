@@ -11,7 +11,7 @@ from types import MappingProxyType
 
 from omni.core.enum import League
 from omni.domain.contest import TeamGame
-from omni.policy.names import SUPERSEDED, PolicyName
+from omni.policy.names import SHADOW_ONLY, SUPERSEDED, PolicyName
 
 __all__ = ["BOARD_POLICIES", "Mutes", "PolicySettings"]
 
@@ -65,6 +65,8 @@ class PolicySettings:
         successor = SUPERSEDED.get(self.policy)
         if successor is not None:
             raise ValueError(f"{self.policy.value} is retired: no run decides under it (choose {successor.value})")
+        if self.policy in SHADOW_ONLY:
+            raise ValueError(f"{self.policy.value} runs only in shadow, beside the board: it can't decide for it")
         if self.policy not in BOARD_POLICIES:
             raise ValueError(f"{self.policy.value} isn't a shared-board policy")
         low, high = _WEIGHTS
