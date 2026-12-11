@@ -10,6 +10,8 @@ board's abbreviations.
 A `FootballEvent` is what a board's play strip shows: a play, a timeout, a review's result, a conversion
 or an injury, already put into a headline, a description, and the involved players' lines for the game.
 A score, a turnover or a ruling is *major*: still worth showing when the strip has fallen behind the field.
+A play that scored or turned the ball over, or points no play accounts for, is also *must-show*: the shared
+board's line for its game holds it until it has been shown once (`omni.app.nfl_pipeline`).
 """
 
 from __future__ import annotations
@@ -159,6 +161,8 @@ _SPANNING = frozenset(
 # A touchdown or a safety is toned as a score, or as a turnover when the defense scores it (a pick six).
 _MAJOR_TONES = frozenset({PlayTone.SCORE, PlayTone.TURNOVER})
 _MAJOR_KINDS = frozenset({FootballEventKind.SCORE, FootballEventKind.REVIEW})
+# What a must-show can be: a play, or points no play accounts for. A ruling and a try follow a play already told.
+_MUST_SHOW_KINDS = frozenset({FootballEventKind.PLAY, FootballEventKind.SCORE})
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +197,14 @@ class FootballEvent:
         first seen with a ruling on it is toned as the ruling). Everything else is routine: a play, a
         stoppage, a flag, an injury."""
         return self.kind in _MAJOR_KINDS or self.summary.tone in _MAJOR_TONES or self.scored_or_turned_over
+
+    @property
+    def must_show(self) -> bool:
+        """Whether a game's line must show it once: a play that, as it now stands, scored (a touchdown, a made field
+        goal, a safety, a defensive or return score) or turned the ball over (an interception, a lost fumble, or a
+        missed or blocked kick, after which the ball goes over), or points the scoreboard shows that no play accounts
+        for. A ruling and a try are major, but they follow a play the line has told already."""
+        return self.kind in _MUST_SHOW_KINDS and self.major
 
     @property
     def label(self) -> EntryLabel:

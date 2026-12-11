@@ -24,6 +24,8 @@ from omni.cards.football import LiveFootballCardPayload, PlayRef, StagedCaption
 from omni.core.clock import FakeClock, MonotonicTime
 from omni.core.enum import PanelProfile
 from omni.core.time import DurationSeconds
+from omni.domain.football import FootballGameState, PlaySummary, PlayTone
+from omni.events.football import FootballEvent, FootballEventKind
 from omni.policy.settings import PolicySettings
 from omni.providers.nflmeta import NflPhase
 from omni.queue.delay_policy import DelayPolicy
@@ -222,3 +224,113 @@ def test_a_stale_card_whose_feed_goes_quiet_again_before_it_recovers_stays_stale
     card = board.card(GAME)
     assert card is not None and card.stale_since is not None
     assert board.at(105, GAME).stale == (GAME.id,)  # what cleared is from before it went quiet again
+
+
+# --- a score or a turnover holds the line until it's been shown --------------------------------------------------------
+
+
+def _row(key: str, at: float, tone: PlayTone = PlayTone.STANDARD, headline: str = "RUN +4") -> FootballEvent:
+    """A play written at ``at`` past ``T``: with a 45 s delay, it clears at ``at`` + 45."""
+    summary = PlaySummary(tone=tone, headline=headline, detail="A synthetic play.")
+    return FootballEvent(key=key, kind=FootballEventKind.PLAY, summary=summary, written_at=T + at * S)
+
+
+def _read(board: Board, at: float, state: FootballGameState, *events: FootballEvent) -> None:
+    """An answer arriving at ``at``, its state and its plays clearing at ``at`` + 45."""
+    board.to(at)
+    board.answer(GAME, state, events=events)
+    board.refresh(GAME)
+
+
+def _off_air(board: Board) -> None:
+    """The first look at 0, then an interception written at 10 and a routine snap at 40, while the game's card is off
+    the air: the interception clears at 55, the snap at 85."""
+    _read(board, 0, drive())
+    _read(board, 10, drive(down=1, to_go=70), _row("int", 10, PlayTone.TURNOVER, "INTERCEPTION"))
+    _read(board, 40, drive(down=2, to_go=66), _row("run", 40))
+
+
+def test_a_score_or_a_turnover_is_must_show_and_a_ruling_a_try_or_a_routine_play_is_not() -> None:
+    def event(kind: FootballEventKind, tone: PlayTone, *, flagged: bool = False) -> FootballEvent:
+        summary = PlaySummary(tone=tone, headline="X")
+        return FootballEvent(key="1", kind=kind, summary=summary, scored_or_turned_over=flagged)
+
+    play_, score = FootballEventKind.PLAY, FootballEventKind.SCORE
+    assert event(play_, PlayTone.SCORE).must_show and event(play_, PlayTone.TURNOVER).must_show
+    assert event(play_, PlayTone.ALERT, flagged=True).must_show  # a ruling's words, on a play that scored
+    assert event(score, PlayTone.SCORE).must_show  # points no play accounts for
+    assert not event(FootballEventKind.REVIEW, PlayTone.ALERT).must_show
+    assert not event(FootballEventKind.CONVERSION, PlayTone.SCORE).must_show
+    assert not event(play_, PlayTone.STANDARD).must_show and not event(play_, PlayTone.ALERT).must_show
+    assert not event(FootballEventKind.TIMEOUT, PlayTone.ALERT).must_show
+
+
+@pytest.mark.parametrize(
+    ("tone", "headline", "away"), [(PlayTone.TURNOVER, "INTERCEPTION", 0), (PlayTone.SCORE, "TD", 7)]
+)
+def test_a_must_show_released_off_the_air_holds_the_line_until_a_turn_shows_it_then_the_newer_play(
+    tone: PlayTone, headline: str, away: int
+) -> None:
+    board = Board()
+    _read(board, 0, drive())
+    _read(board, 10, drive(away, down=1, to_go=70), _row("big", 10, tone, headline))
+    _read(board, 40, drive(away, down=2, to_go=66), _row("run", 40))
+    assert board.at(55, GAME).skipped == () and board.caption(GAME) == headline
+    assert board.at(85, GAME).skipped == () and board.caption(GAME) == headline  # the snap waits behind it
+    assert board.pipeline.next_deadline(board.now) == MonotonicTime(355)  # its 5 minutes
+    board.at(90, GAME)
+    board.show(GAME)  # the game's next turn: a frame carried it
+    board.refresh(GAME)
+    assert board.pipeline.next_deadline(board.now) == MonotonicTime(120)  # a turn of its card from then
+    assert board.at(119.9, GAME).skipped == () and board.caption(GAME) == headline
+    assert board.at(120, GAME).skipped == () and board.caption(GAME) == "RUN +4"
+
+
+def test_two_must_shows_in_a_row_go_up_oldest_first_then_the_line_catches_up_to_the_newest() -> None:
+    board = Board()
+    _off_air(board)
+    _read(board, 70, drive(7, down=1, to_go=75), _row("td", 70, PlayTone.SCORE, "TD"))
+    _read(board, 100, drive(7, down=2, to_go=70), _row("pass", 100, headline="PASS +5"))
+    assert board.at(145, GAME).skipped == () and board.caption(GAME) == "INTERCEPTION"  # beside a newer score
+    board.show(GAME)
+    board.at(174.9, GAME)
+    assert board.caption(GAME) == "INTERCEPTION"
+    board.at(175, GAME)
+    assert board.caption(GAME) == "TD"
+    board.show(GAME)
+    assert board.at(204.9, GAME).skipped == () and board.caption(GAME) == "TD"
+    assert board.at(205, GAME).skipped == () and board.caption(GAME) == "PASS +5"
+
+
+def test_a_must_show_never_shown_gives_way_to_the_newest_play_once_its_5_minutes_are_over() -> None:
+    board = Board()
+    _off_air(board)
+    board.at(85, GAME)
+    assert board.at(354.9, GAME).skipped == () and board.caption(GAME) == "INTERCEPTION"
+    board.at(355, GAME)
+    assert board.caption(GAME) == "RUN +4"
+    assert board.pipeline.next_deadline(board.now) == MonotonicTime(415)  # the snap's own hard end
+
+
+def test_routine_plays_alone_take_the_line_from_each_other_at_once() -> None:
+    board = Board()
+    _read(board, 0, drive())
+    _read(board, 10, drive(down=1, to_go=70), _row("run", 10))
+    _read(board, 40, drive(down=2, to_go=66), _row("pass", 40, headline="PASS +5"))
+    assert board.at(55, GAME).skipped == () and board.caption(GAME) == "RUN +4"
+    assert board.at(85, GAME).skipped == () and board.caption(GAME) == "PASS +5"
+    assert board.pipeline.next_deadline(board.now) == MonotonicTime(415)
+
+
+def test_a_must_show_holds_past_a_field_that_moved_on_until_it_s_had_its_turn() -> None:
+    board = Board()
+    _read(board, 0, drive())
+    _read(board, 10, drive(down=1, to_go=70), _row("int", 10, PlayTone.TURNOVER, "INTERCEPTION"))
+    _read(board, 20, drive(down=2, to_go=64))  # the next snap, its play not in yet
+    assert board.at(65, GAME).skipped == () and board.caption(GAME) == "INTERCEPTION"
+    board.show(GAME)
+    board.refresh(GAME)
+    assert board.pipeline.next_deadline(board.now) == MonotonicTime(95)  # then the field it no longer describes
+    assert board.at(94.9, GAME).skipped == () and board.caption(GAME) == "INTERCEPTION"
+    board.at(95, GAME)
+    assert board.caption(GAME) is None and board.payload(GAME).state == drive(down=2, to_go=64)

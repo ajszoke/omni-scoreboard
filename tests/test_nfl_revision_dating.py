@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from omni.app.nfl_feeds import NflReading
+from omni.app.nfl_pipeline import NflCardPolicy
 from omni.core.clock import ClockReading
 from omni.core.time import DurationSeconds
 from omni.domain.contest import TeamGame
@@ -39,9 +40,9 @@ def _touchdown(revision: int, extra: str = "", **play: Any) -> dict[str, Any]:
 class _Shared:
     """The provider reading the game, and the shared pipeline its answers go to."""
 
-    def __init__(self, feed: FakeFeed) -> None:
+    def __init__(self, feed: FakeFeed, policy: NflCardPolicy = NflCardPolicy()) -> None:
         self.provider = _provider(feed)
-        self.board = Board()
+        self.board = Board(policy=policy)
         self.game: TeamGame | None = None
         self.read_at: list[tuple[ClockReading, NflLiveSnapshot]] = []
 
@@ -106,7 +107,7 @@ def test_a_try_read_on_its_own_is_dated_by_its_own_write() -> None:
         _page(_written(_touchdown(1), 28)),
         _page(_written(_touchdown(2, " The extra point is GOOD.", extra_point_result="good"), 50)),
     ]
-    shared = _Shared(feed)
+    shared = _Shared(feed, NflCardPolicy(live_max_display=DurationSeconds(10)))  # a score holds 10 s once it's up
     for seconds in (0, 30, 60):
         shared.read(seconds)
     policy = DelayPolicy(broadcast_lag=DurationSeconds(LAG))
@@ -118,7 +119,8 @@ def test_a_try_read_on_its_own_is_dated_by_its_own_write() -> None:
     assert [release.seconds for release in releases] == [73.0, 95.0]  # 2 s old at 30; the try 10 s old at 60
     assert shared.caption(74.9) is None
     touchdown = shared.caption(75)  # with the field its answer showed
-    assert touchdown is not None
+    assert touchdown is not None and shared.game is not None
+    shared.board.show(shared.game)  # a frame carried it: a score holds its place until it's been shown
     assert shared.caption(94.9) == touchdown
     assert shared.caption(95) is None  # the try is out, but not the field that scored it: the field alone
     assert shared.caption(105) not in (None, touchdown)  # the try, beside the field that scored it
