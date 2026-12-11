@@ -5,7 +5,7 @@ favorite rank, whether it's in action or a confirmed break, whether it's muted, 
 teams' records and the game's stakes. The allocation (`omni.policy.allocation`) turns the pool into shares.
 
 A favorite's rank is its better team's among the board's favorites. Under `omni-board-policy/4` a primetime game (its
-league's national night window, `omni.domain.primetime`) counts as a favorite of `PRIMETIME_RANK` too, unless it's
+league's national window, `omni.domain.primetime`) counts as a favorite of `PRIMETIME_RANK` too, unless it's
 muted (`primetime_rank`): the better rank counts, once, and the game is then a favorite in every respect, its entry
 saying its rank is primetime's.
 

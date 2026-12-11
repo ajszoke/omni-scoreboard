@@ -2,7 +2,9 @@
 
 **Version:** `omni-board-policy/4` = `/3` + primetime: a primetime NFL game ranks as a favorite (§3.2), from the
 user's dogfooding on 2026-12-07. `/3` stays selectable (`--board-policy 3`), unchanged, for rollback. The rest of
-this document is `/3`'s, which `/4` keeps.
+this document is `/3`'s, which `/4` keeps. `/4` was amended 2026-12-10, the day it went live, to count every non-Sunday
+game; no `/4` decision recorded before the change differs (the one NFL game it had decided, that Thursday night's, is
+primetime under both), so it keeps its name, against the rule that changed arithmetic gets a new one.
 
 **`omni-board-policy/3`:** v2's design with the 60–90% favorite floor (§3.4), adopted 2026-11-28.
 - **Why a new name:** the floor rose from 30–70% to 60–90% on 2026-11-22 (#129), and the name stayed
@@ -187,11 +189,14 @@ F = 1 + 3/rank   for a favorite in action  (rank 1: 4, rank 2: 2.5);  F = 1 othe
 **Primetime (`/4` only).** The user asked on 2026-12-07 that a national night game get about as much of the board
 as a favorite playing at the same time ("'favorite' vs 'primetime game' should get similar play"), always, not as a
 setting. Under `/3`, Monday Night Football beside a Hornets game gets about 8% to the Hornets' 72%.
-- **Primetime:** an NFL game whose scheduled kickoff, read in Eastern time (the league's own), is at or after
-  6:00 PM, the user's cutoff: Thursday, Sunday and Monday nights (a doubleheader's both), late-season Saturday
-  nights, Thanksgiving and Christmas night; never an afternoon game (4:05–4:30 PM at the latest). The start is an
-  instant, so the reading follows daylight saving time; a start still to be set isn't primetime
-  (`omni/domain/primetime.py`).
+- **Primetime:** an NFL game whose scheduled kickoff, read in Eastern time (the league's own), is on any day but
+  Sunday, whatever the hour, or on a Sunday at or after 6:00 PM (the user's rule, 2026-12-07, widened 2026-12-10 to
+  every game off Sunday). So Thursday, Monday (a doubleheader's both), Saturday and Friday games count, Thanksgiving's
+  and Christmas's afternoons among them, and on Sunday only the night game does: never Sunday's 1:00 and 4:05–4:25 PM
+  windows, nor a Sunday-morning international game. The day and the hour are both read in Eastern time (a kickoff
+  late on a Saturday night Eastern is Saturday's, though it's Sunday in UTC), and the start is an instant, so the
+  reading follows daylight saving time; a start still to be set isn't primetime (`omni/domain/primetime.py`). Most
+  preseason games are played off Sunday, so they count too.
 - **The rule:** under `/4` a primetime game counts as a **second favorite** (`F = 2.5`), as if one of its teams
   were that favorite (`omni/policy/pool.py`, `primetime_rank`). It's a favorite in every respect: it shares the
   floor (§3.4), rests in a confirmed break, sets the favorites' moment for promotions (§4), and its own cards are
@@ -363,7 +368,7 @@ values, and the game's and its league's shares with and without the factor, befo
   it as shadows of one board, on the committed mixed days and eleven synthetic pathologies. Over /4 the guard holds:
   with a factor above 1 in the pool, the per-league target change after the floor is p95 1.72 points and at most
   1.75, and no game waits longer by more than a turn. 66 of 73 released red-zone moments qualify; the mixed days' NFL
-  games have no season stage, so none of theirs do, and there the two policies turn alike to the second. Their
+  games have no season stage, so none of theirs do, and there the two policies turn alike to the second. Their Sunday
   afternoon games aren't primetime, so those runs are the same over /3.
 - **A primetime night** (the owner's Monday, Thursday and Sunday nights): a primetime game, tied late with a
   red-zone drive each way, while CHA plays. Under /4 the two share the floor, so the bump moves 0.67 to 1.13 points

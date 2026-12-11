@@ -1,12 +1,14 @@
-"""Primetime: a league's national night window, read from a game's scheduled start (`BOARD_POLICY.md` §3.2).
+"""Primetime: a league's national window, read from a game's scheduled start (`BOARD_POLICY.md` §3.2).
 
-An NFL game is primetime when its scheduled kickoff, read in Eastern time (the league's own time zone), is at or after
-6:00 PM, the user's cutoff (2026-12-07). Every national night game kicks off after it (Thursday, Sunday and Monday
-nights, a Monday doubleheader's both, late-season Saturday nights, Thanksgiving and Christmas night) and no afternoon
-game does: Sunday's early and late windows start at 1:00 and 4:05-4:25 PM, a holiday or late-season Saturday's late
-game at 4:30 PM, and an international game in the morning. The schedule's start is an instant, so the reading follows
-daylight saving time. A start still to be set (`Contest.start_tbd`) or without a time zone can't be placed, so it
-isn't primetime.
+An NFL game is primetime when its scheduled kickoff, read in Eastern time (the league's own time zone), falls on any day
+but Sunday, whatever the hour, or on a Sunday at or after 6:00 PM: the user's rule (2026-12-07, widened 2026-12-10 to
+every game off Sunday). Off Sunday every game is a national window: Thursday's, Monday's (a doubleheader's both),
+Saturday's and Friday's, Thanksgiving's and Christmas's afternoons among them. On Sunday only the night game is: the
+early and late windows start at 1:00 and 4:05-4:25 PM, and an international game in the morning. The day and the hour
+are both read in Eastern time, so a kickoff late on a Saturday night Eastern is Saturday's, though it's already Sunday
+in UTC; the schedule's start is an instant, so the reading follows daylight saving time. Most preseason games are
+played off Sunday, so they count too. A start still to be set (`Contest.start_tbd`) or without a time zone can't be
+placed, so it isn't primetime.
 
 Only the NFL has a window. The NBA's national games have none (most of its games tip at 7:00 PM Eastern or later) and
 its source carries no national-TV flag, so no NBA game is primetime; nor is any other league's.
@@ -14,6 +16,7 @@ its source carries no national-TV flag, so no NBA game is primetime; nor is any 
 
 from __future__ import annotations
 
+from calendar import Day
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, time
@@ -28,14 +31,18 @@ __all__ = ["PRIMETIME_WINDOWS", "PrimetimeWindow", "is_primetime"]
 
 @dataclass(frozen=True, slots=True)
 class PrimetimeWindow:
-    """A league's national night: a start at or after ``opens``, read in the league's own ``zone``, until midnight."""
+    """A league's national window, read in the league's own ``zone``: a start on any day but ``regional``, whatever
+    the hour, and on that day one at or after ``opens``, until midnight."""
 
     zone: ZoneInfo
     opens: time
+    regional: Day = Day.SUNDAY  # the day whose games before ``opens`` are regional, not national
 
     def holds(self, start: datetime) -> bool:
-        """Whether a game starting at ``start`` (timezone-aware) is in the window."""
-        return start.astimezone(self.zone).time() >= self.opens
+        """Whether a game starting at ``start`` (timezone-aware) is in the window: its day and its hour both read in
+        the league's zone."""
+        local = start.astimezone(self.zone)
+        return local.weekday() != self.regional or local.time() >= self.opens
 
 
 PRIMETIME_WINDOWS: Mapping[League, PrimetimeWindow] = MappingProxyType(

@@ -14,8 +14,8 @@ them is the factor. Each run names its base (`PacketRun.base`): `/4` unless it s
 - **synthetic pathologies** (`SCENARIOS`, `run_scenario`), at the board's level (`MatchedRun`): typed cards and
   released facts published at set times to a board with both shadows beside it. Each NFL state is measured as the
   pipeline measures it: the pinned model through the touchdown reference, at the schedule's home site, with a
-  generation counted per new released state. Their afternoon games are never primetime, so `/4` ranks them as `/3`
-  does; the primetime night runs over both, to show what `/4`'s ranking changes about the bump.
+  generation counted per new released state. Their Sunday afternoon games are never primetime, so `/4` ranks them as
+  `/3` does; the primetime night runs over both, to show what `/4`'s ranking changes about the bump.
 
 **What it measures** (`PacketRun`):
 - **the target change from the bump:** at each `/5` base turn, each league's share of the base airtime with the

@@ -1,5 +1,6 @@
-"""Primetime (`BOARD_POLICY.md` §3.2): under `omni-board-policy/4`, an NFL game kicking off at 6:00 PM Eastern or later
-counts as a second favorite; `/3` stays as it was. The window across daylight saving time and at its edge, choosing
+"""Primetime (`BOARD_POLICY.md` §3.2): under `omni-board-policy/4`, an NFL game kicking off on any day but Sunday, or on
+a Sunday at 6:00 PM Eastern or later, counts as a second favorite; `/3` stays as it was. The window by its Eastern day,
+across daylight saving time and at its edge, choosing
 `/4` and its versions line, the rank, ``F`` and the floor's split, mutes, the trace and a primetime game's own play;
 then an hour of a primetime night through the board, under `/3` and `/4`."""
 
@@ -74,15 +75,20 @@ MNF = _nfl(_eastern(2026, 12, 7, 20, 15))  # a Monday night
         (_eastern(2026, 12, 7, 20, 15), True),  # Monday night, in standard time
         (_eastern(2026, 12, 19, 20, 0), True),  # a late-season Saturday night
         (_eastern(2026, 12, 25, 20, 15), True),  # Christmas night
-        (_eastern(2026, 12, 19, 16, 30), False),  # that Saturday's late afternoon
-        (_eastern(2026, 12, 25, 16, 30), False),  # Christmas afternoon
-        (_eastern(2026, 11, 27, 15, 0), False),  # Black Friday
+        (_eastern(2026, 12, 10, 20, 15), True),  # Thursday night
+        (_eastern(2026, 12, 14, 20, 15), True),  # Monday night
+        (_eastern(2026, 12, 14, 19, 15), True),  # and a Monday doubleheader's first, at 7:15
+        (_eastern(2026, 12, 19, 13, 0), True),  # a late-season Saturday's early game: off Sunday, whatever the hour
+        (_eastern(2026, 12, 19, 16, 30), True),  # and its late afternoon
+        (_eastern(2026, 11, 26, 12, 30), True),  # Thanksgiving's first game, at half past noon
+        (_eastern(2026, 12, 25, 16, 30), True),  # a Christmas afternoon game, on a Friday
+        (_eastern(2026, 11, 27, 15, 0), True),  # Black Friday
         (_eastern(2026, 9, 20, 13, 0), False),  # Sunday's early window
         (_eastern(2026, 9, 20, 16, 25), False),  # and its late one
-        (_eastern(2026, 10, 11, 9, 30), False),  # London, in the morning
+        (_eastern(2026, 10, 11, 9, 30), False),  # London, on a Sunday morning
     ],
 )
-def test_an_nfl_game_is_primetime_when_it_kicks_off_at_6_pm_eastern_or_later(
+def test_an_nfl_game_is_primetime_off_sunday_whatever_the_hour_and_on_sunday_from_6_pm_eastern(
     kickoff: datetime, primetime: bool
 ) -> None:
     assert is_primetime(_nfl(kickoff.astimezone(timezone.utc))) is primetime
@@ -91,20 +97,25 @@ def test_an_nfl_game_is_primetime_when_it_kicks_off_at_6_pm_eastern_or_later(
 @pytest.mark.parametrize(
     ("utc", "eastern", "primetime"),
     [
-        (datetime(2026, 9, 21, 22, 30, tzinfo=timezone.utc), "18:30 EDT", True),
-        (datetime(2026, 12, 7, 22, 30, tzinfo=timezone.utc), "17:30 EST", False),  # the same instant of day, in winter
-        (datetime(2026, 9, 21, 22, 0, tzinfo=timezone.utc), "18:00 EDT", True),  # the window's edge is in it
-        (datetime(2026, 9, 21, 21, 59, tzinfo=timezone.utc), "17:59 EDT", False),
-        (datetime(2026, 12, 7, 23, 0, tzinfo=timezone.utc), "18:00 EST", True),
-        (datetime(2026, 12, 7, 22, 59, tzinfo=timezone.utc), "17:59 EST", False),
-        (datetime(2026, 11, 1, 22, 59, tzinfo=timezone.utc), "17:59 EST", False),  # the day the clocks fall back
-        (datetime(2026, 11, 1, 23, 0, tzinfo=timezone.utc), "18:00 EST", True),
+        (datetime(2026, 9, 20, 22, 30, tzinfo=timezone.utc), "Sun 18:30 EDT", True),
+        (datetime(2026, 12, 6, 22, 30, tzinfo=timezone.utc), "Sun 17:30 EST", False),  # the same instant, in winter
+        (datetime(2026, 9, 20, 22, 0, tzinfo=timezone.utc), "Sun 18:00 EDT", True),  # Sunday's edge is in it
+        (datetime(2026, 9, 20, 21, 59, tzinfo=timezone.utc), "Sun 17:59 EDT", False),
+        (datetime(2026, 12, 6, 23, 0, tzinfo=timezone.utc), "Sun 18:00 EST", True),
+        (datetime(2026, 12, 6, 22, 59, tzinfo=timezone.utc), "Sun 17:59 EST", False),
+        (datetime(2026, 11, 1, 22, 59, tzinfo=timezone.utc), "Sun 17:59 EST", False),  # the day the clocks fall back
+        (datetime(2026, 11, 1, 23, 0, tzinfo=timezone.utc), "Sun 18:00 EST", True),
+        (datetime(2026, 12, 7, 22, 30, tzinfo=timezone.utc), "Mon 17:30 EST", True),  # off Sunday, whatever the hour
+        # The day is Eastern's too: just before midnight on a Saturday is Saturday's, though Sunday's in UTC; just after
+        # it is Sunday's morning.
+        (datetime(2026, 12, 6, 4, 55, tzinfo=timezone.utc), "Sat 23:55 EST", True),
+        (datetime(2026, 12, 6, 5, 5, tzinfo=timezone.utc), "Sun 00:05 EST", False),
     ],
 )
-def test_the_window_is_read_in_eastern_time_across_daylight_saving_and_its_edge_is_in_it(
+def test_the_window_is_read_in_eastern_time_its_day_too_across_daylight_saving_and_its_edge_is_in_it(
     utc: datetime, eastern: str, primetime: bool
 ) -> None:
-    assert utc.astimezone(EASTERN).strftime("%H:%M %Z") == eastern
+    assert utc.astimezone(EASTERN).strftime("%a %H:%M %Z") == eastern
     assert is_primetime(_nfl(utc)) is primetime
 
 

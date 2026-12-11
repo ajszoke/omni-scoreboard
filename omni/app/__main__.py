@@ -24,8 +24,8 @@ the default, or ``pips`` (four quarter pips). Each live NBA game's foul count is
 
 The board policy's settings (`omni.policy.settings.PolicySettings`): ``--board-policy`` picks the policy
 (``1``, `omni-board-policy/1`, unless you say ``3`` or ``4``: the ranked policies are opt-in until their live path has
-passed a staffed dogfood). ``4`` is ``3`` with each NFL game kicking off at 6:00 PM Eastern or later ranked as a
-favorite (`BOARD_POLICY.md` §3.2); ``3`` stays for rollback. ``2`` is retired but still accepted, so a launch line
+passed a staffed dogfood). ``4`` is ``3`` with each primetime NFL game (off Sunday, or on a Sunday from 6:00 PM Eastern)
+ranked as a favorite (`BOARD_POLICY.md` §3.2); ``3`` stays for rollback. ``2`` is retired but still accepted, so a launch line
 written for it runs: it's read as ``3``, and the app says so as it starts and records the migration in the versions
 line, so no run passes for one under policy 2.
 ``--mute LEAGUE`` or ``--mute LEAGUE:TEAM`` keeps a league or a team off the board (repeatable; a team is checked as a
