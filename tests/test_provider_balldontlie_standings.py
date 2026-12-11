@@ -158,18 +158,18 @@ def test_a_club_with_no_games_is_0_0_and_ranks_among_its_equals() -> None:
     assert _ranks(_standings(), "ATL") == (1, 1)
 
 
-def test_a_final_folds_in_as_it_happens_without_a_reread() -> None:
+def test_a_final_counts_as_it_happens_without_a_reread() -> None:
     standings = _standings()
     provider, _ = _provider(ok(_final(20, "LAL", "PHX", AWAY)))
     (game,) = provider.poll_slate(date(2026, 11, 18)).games
     assert game.result is not None
-    assert standings.fold(game.result) and _record(standings, "LAL") == "3-0" and _record(standings, "PHX") == "1-2"
-    assert not standings.fold(game.result) and _record(standings, "LAL") == "3-0"
+    assert standings.revise(game.result) and _record(standings, "LAL") == "3-0" and _record(standings, "PHX") == "1-2"
+    assert not standings.revise(game.result) and _record(standings, "LAL") == "3-0"
     standings.replace(_standings_results())  # a full read made before it went final: it stays counted
     assert _record(standings, "LAL") == "3-0"
     standings.replace((*_standings_results(), game.result))  # the next day's read has it: counted once
     assert _record(standings, "LAL") == "3-0"
-    assert not standings.fold(game.result)
+    assert not standings.revise(game.result)
     standings.replace(_standings_results())  # once a read has had it, it's the read's to count
     assert _record(standings, "LAL") == "2-0"
 
@@ -217,7 +217,7 @@ def test_a_result_is_between_two_nba_clubs() -> None:
     stranger = dataclasses.replace(lal, abbreviation="SEA")
     standings = NbaStandings(REGISTRY)
     with pytest.raises(ValueError, match="SEA"):
-        standings.fold(GameResult(game=game, away=stranger, home=uta, winner=HomeAway.HOME))
+        standings.revise(GameResult(game=game, away=stranger, home=uta, winner=HomeAway.HOME))
     with pytest.raises(ValueError, match="SEA"):
         standings.replace([GameResult(game=game, away=uta, home=stranger, winner=HomeAway.HOME)])
     with pytest.raises(ValueError, match="SEA"):
