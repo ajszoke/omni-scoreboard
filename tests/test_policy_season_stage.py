@@ -1,8 +1,13 @@
-"""The season stage (`BOARD_POLICY.md` §3.2, `omni.policy.season_stage`): the preseason nerf drops a game in the
-preseason one tier after its ranking is decided. Which stages are the preseason; each tier's step down, its ``F`` and
-the floor; a favorite in a preseason primetime game; what the weight says; mutes, an unknown stage and the setting
-off; then through the board: the trace's note, the "why" sentence and the card's name, a card's own game, breaks, and
-the shadow beside the board."""
+"""The season stage (`BOARD_POLICY.md` §3.2, `omni.policy.season_stage`).
+
+The preseason nerf drops a game in the preseason one tier after its ranking is decided. Which stages are the
+preseason; each tier's step down, its ``F`` and the floor; a favorite in a preseason primetime game; what the weight
+says; mutes, an unknown stage and the setting off; then through the board: the trace's note, the "why" sentence and
+the card's name, a card's own game, breaks, and the shadow beside the board.
+
+The postseason buff, its twin, weighs a postseason game's stage in its stakes, and an NBA Cup knockout's: ``J`` is 0
+for every game with it off, and its arithmetic is as it always was with it on, through the allocation and the board.
+"""
 
 from __future__ import annotations
 
@@ -13,16 +18,28 @@ import pytest
 from omni.core.enum import League, SeasonStage
 from omni.domain.breaks import BreakKind
 from omni.domain.contest import TeamGame
-from omni.policy.allocation import AllocationPolicy, SetAside, SetAsideReason, targets, weigh
+from omni.policy.allocation import (
+    AllocationPolicy,
+    AllocationSettings,
+    SetAside,
+    SetAsideReason,
+    stakes_factor,
+    targets,
+    weigh,
+)
 from omni.policy.leverage import Leverage, ModelStatus
 from omni.policy.names import PolicyName
-from omni.policy.pool import PRIMETIME_RANK, PoolEntry, Ranking
+from omni.policy.pool import PRIMETIME_RANK, PoolEntry, Ranking, Stakes
 from omni.policy.promotion import PromotionRefusal
 from omni.policy.season_stage import (
+    CUP_KNOCKOUT_J,
     NERFED_RANK,
+    POSTSEASON_J,
     PRESEASON_MATINEE_F,
     PRESEASON_STAGES,
     PreseasonNerf,
+    buff,
+    in_postseason,
     in_preseason,
     nerf,
 )
@@ -311,3 +328,119 @@ def test_policy_3_has_no_primetime_tier_so_its_preseason_night_game_is_a_preseas
         True,
         "Eagles at Commanders: preseason",
     )
+
+
+# --- the postseason buff -------------------------------------------------------------------------------------------
+
+
+def _postseason(game: TeamGame) -> TeamGame:
+    return dataclasses.replace(game, stage=SeasonStage.POSTSEASON)
+
+
+@pytest.mark.parametrize("stage", list(SeasonStage))
+def test_the_postseason_is_the_schedule_s_own_stage_and_an_unknown_stage_isn_t_in_it(stage: SeasonStage) -> None:
+    game = dataclasses.replace(NIGHT, stage=stage)
+    assert in_postseason(game) is (stage is SeasonStage.POSTSEASON)
+    assert Stakes.of(game).postseason is in_postseason(game)
+
+
+@pytest.mark.parametrize(
+    ("stakes", "j"),
+    [
+        (Stakes(), 0.0),
+        (Stakes(postseason=True), POSTSEASON_J),
+        (Stakes(cup_knockout=True), CUP_KNOCKOUT_J),
+        (Stakes(postseason=True, cup_knockout=True), POSTSEASON_J),  # a postseason game isn't a Cup game too
+        (Stakes(season_decider=True, national_tv=True), 0.0),  # the rest of the stakes are no stage
+    ],
+)
+def test_the_buff_is_the_stage_s_j_on_and_nothing_off(stakes: Stakes, j: float) -> None:
+    assert (POSTSEASON_J, CUP_KNOCKOUT_J) == (1.0, 0.5)
+    assert buff(stakes, on=True) == j
+    assert buff(stakes, on=False) == 0.0
+
+
+@pytest.mark.parametrize(
+    ("stakes", "on", "off"),
+    [
+        (Stakes(postseason=True), 1.15, 1.0),
+        (Stakes(cup_knockout=True), 1.075, 1.0),
+        (Stakes(postseason=True, national_tv=True), 1.18, 1.03),  # off takes the stage's part, and only that
+        (Stakes(), 1.0, 1.0),
+    ],
+)
+def test_with_the_buff_off_a_postseason_or_cup_knockout_game_s_stakes_weigh_as_the_regular_season_s(
+    stakes: Stakes, on: float, off: float
+) -> None:
+    assert stakes_factor(stakes, 0.5) == stakes_factor(stakes, 0.5, postseason_buff=True) == pytest.approx(on)
+    assert stakes_factor(stakes, 0.5, postseason_buff=False) == pytest.approx(off)
+
+
+def test_the_allocation_weighs_the_buff_as_its_settings_say_and_on_it_s_as_it_always_was() -> None:
+    playoff = PoolEntry.of(_postseason(NIGHT), leverage=LEVERAGE, favorites=Favorites())
+    cup = PoolEntry.of(AFTERNOON, leverage=LEVERAGE, favorites=Favorites(), cup_knockout=True)
+    other = PoolEntry.of(_nfl(EARLY.scheduled_start, "NYG", "DAL", "404"), leverage=LEVERAGE, favorites=Favorites())
+    pool = [playoff, cup, other]
+    assert AllocationSettings().postseason_buff is True
+    on, off = targets(pool), targets(pool, AllocationSettings(postseason_buff=False))
+    assert on == targets(pool, AllocationSettings(postseason_buff=True))
+    assert {game.contest: round(game.weight.t, 3) for game in on.games} == {
+        playoff.contest: 1.15,
+        cup.contest: 1.075,
+        other.contest: 1.0,
+    }
+    assert {round(game.weight.t, 3) for game in off.games} == {1.0}
+    assert len({round(game.share, 9) for game in off.games}) == 1  # three alike games, alike shares
+    assert weigh(playoff, postseason_buff=False) == weigh(dataclasses.replace(playoff, stakes=Stakes()))
+
+
+@pytest.mark.parametrize(
+    ("on", "t", "why"),
+    [(True, "T 1.150", "Giants at Cowboys: postseason"), (False, "T 1.000", "Giants at Cowboys: in rotation")],
+)
+def test_the_board_weighs_a_postseason_game_s_stakes_and_says_so_only_with_the_buff_on(
+    on: bool, t: str, why: str
+) -> None:
+    run = Run(settings=dataclasses.replace(V4, postseason_buff=on), favorites=CHA)
+    game = _postseason(EARLY)
+    run.stage(_card(HORNETS), _card(game))
+    run.describe(facts(HORNETS, 0.4), facts(game, 0.4))
+    run.publish()
+    run.run(0, 300)
+    [turn, *_] = [note for note in run.of(BaseTurnNote) if note.contest == game.id]
+    assert f"| G 0.400 proxy F 1.00 {t} Q 0.500 |" in policy_line(turn)
+    assert turn.why == why  # off, its stage weighed nothing, so it isn't a reason
+
+
+@pytest.mark.parametrize(("on", "t"), [(True, 1.075), (False, 1.0)])
+def test_the_board_weighs_a_cup_knockout_s_stakes_only_with_the_buff_on(on: bool, t: float) -> None:
+    run = Run(settings=dataclasses.replace(V3, postseason_buff=on), favorites=CHA)
+    game = EARLY
+    run.stage(_card(HORNETS), _card(game))
+    run.describe(facts(HORNETS, 0.4), dataclasses.replace(facts(game, 0.4), cup_knockout=True))
+    run.publish()
+    run.run(0, 300)
+    [turn, *_] = [note for note in run.of(BaseTurnNote) if note.contest == game.id]
+    assert turn.weight.t == pytest.approx(t)
+
+
+@pytest.mark.parametrize(("on", "t"), [(True, 1.15), (False, 1.0)])
+def test_the_shadow_beside_the_board_weighs_a_postseason_game_by_the_board_s_own_buff(on: bool, t: float) -> None:
+    run = Run(settings=dataclasses.replace(V4, postseason_buff=on), favorites=CHA)
+    shadow = ShadowLane(run.profile, run.settings, favorites=CHA, rules=v5_rules(PolicyName.BOARD_V4))
+    game = _postseason(EARLY)
+    run.stage(_card(HORNETS), _card(game))
+    run.describe(facts(HORNETS, 0.4), facts(game, 0.4))
+    run.publish()
+    run.run(0, 120)
+    decided = [note for second in range(0, 121, 4) for note in shadow.step(run.board.input, at(second)).decisions]
+    shadowed = [note for note in decided if isinstance(note, BaseTurnNote) and note.contest == game.id]
+    assert shadowed and {note.policy for note in shadowed} == {PolicyName.BOARD_V5}
+    assert {round(note.weight.t, 3) for note in [*shadowed, *run.of(BaseTurnNote)] if note.contest == game.id} == {t}
+
+
+def test_the_twins_are_set_apart_and_each_is_on_by_default() -> None:
+    settings = PolicySettings()
+    assert (settings.preseason_nerf, settings.postseason_buff) == (True, True)
+    nerfed_only = dataclasses.replace(settings, postseason_buff=False)
+    assert (nerfed_only.preseason_nerf, nerfed_only.postseason_buff) == (True, False)

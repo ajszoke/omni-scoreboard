@@ -6,9 +6,10 @@ this document is `/3`'s, which `/4` keeps. `/4` was amended 2026-12-10, the day 
 game; no `/4` decision recorded before the change differs (the one NFL game it had decided, that Thursday night's, is
 primetime under both), so it keeps its name, against the rule that changed arithmetic gets a new one.
 
-**The preseason nerf** (§3.2), added 2026-12-10, is a user setting (§8), on by default, not a policy constant, so `/3`
-and `/4` keep their names: the config line says how it's set (`preseason_nerf=on`). A config line without the key
-predates it, and its run ranked a preseason game as any other.
+**The preseason nerf and the postseason buff** (§3.2), settings since 2026-12-10, are user settings (§8), both on by
+default, not policy constants, so `/3` and `/4` keep their names: the config line says how each is set
+(`postseason_buff=on;preseason_nerf=on`). A config line without a key predates its setting: its run ranked a preseason
+game as any other, and weighed a postseason game's stakes as the buff on does.
 
 **`omni-board-policy/3`:** v2's design with the 60–90% favorite floor (§3.4), adopted 2026-11-28.
 - **Why a new name:** the floor rose from 30–70% to 60–90% on 2026-11-22 (#129), and the name stayed
@@ -216,9 +217,14 @@ setting. Under `/3`, Monday Night Football beside a Hornets game gets about 8% t
 - **NFL only.** The NBA has no such window (most of its games tip at 7:00 PM Eastern or later) and BALLDONTLIE
   carries no national-TV flag, so no NBA game is primetime, nor any MLB game.
 
-**Season stage: the preseason nerf (a setting, on by default).** The user's rule (2026-12-10): the preseason nerf
-"downgrades each preseason game one full tier (pre-season primetime = reg-season matinee)", on with no flag
-(`omni/policy/season_stage.py`).
+**Season stage: the preseason nerf and the postseason buff.** Two user settings (§8), both on by default, so neither
+needs a flag: `--no-preseason-nerf` turns the nerf off, and `--no-postseason-buff` the buff. `/3` and `/4` honor both,
+and so does `/5` in shadow, which reads the board's own settings. The config line always carries both, `on` or `off`
+(`postseason_buff=on;preseason_nerf=on`). Both read the stage the schedule files a game under, and they live side by
+side, with their constants, in `omni/policy/season_stage.py`.
+
+*The preseason nerf.* The user's rule (2026-12-10): the nerf "downgrades each preseason game one full tier (pre-season
+primetime = reg-season matinee)", on with no flag (`PolicySettings.preseason_nerf`).
 - **The tiers,** top to bottom: (1) a first favorite, `F = 4`; (2) a second or lower favorite (`F = 1 + 3/rank`), or
   a primetime game under `/4` (`F = 2.5`); (3) a matinee, `F = 1`; (4) a preseason matinee, `F = 0.4`, which is
   `1/2.5`, the matinee-to-primetime ratio. The first two are favorites, in the floor; the last two aren't.
@@ -236,12 +242,20 @@ setting. Under `/3`, Monday Night Football beside a Hornets game gets about 8% t
   `postseason` flag alone, so a preseason NFL or NBA game, if one is listed, reads as the regular season's and isn't
   nerfed. None of it has been seen live: spring training starts in late February, the NFL's and NBA's preseasons in
   August and October.
-- **The setting:** `PolicySettings.preseason_nerf`, on unless `--no-preseason-nerf`. `/3` and `/4` honor it, and so
-  does `/5` in shadow, which reads the board's own settings. The config line always carries it, `on` or `off`.
 - **The trace** says when the nerf set a game's tier: the base line's `F 2.50 preseason`, `F 1.00 preseason` or
   `F 0.40 preseason`, and "preseason" in the "why" sentence (`Panthers: second favorite, preseason`, `Eagles at
   Commanders: preseason`). A nerfed first favorite resting in a break weighs 1 for its break, as any favorite does,
   unmarked.
+
+*The postseason buff,* the nerf's twin (2026-12-10): the stakes' stage term `J` (below), as a setting
+(`PolicySettings.postseason_buff`).
+- **On,** the default, `J` is what it always was: 1 for a confirmed postseason game, 0.5 for an NBA Cup knockout,
+  else 0.
+- **Off,** `J = 0` for every game, so a postseason game or a Cup knockout weighs as a regular-season game would, and
+  the "why" sentence doesn't give "postseason" as a reason.
+- **The base weight's alone:** an interrupt's `I` keeps its own `0.35*J` (§4) either way.
+- **The trace** has no note for it; the base line's `T` shows what it weighed (a postseason game at `Q = 0.5`:
+  `T 1.150` on, `T 1.000` off).
 
 **Matchup quality `Q`.**
 - Each team's shrunk win fraction is `(W + 0.5*T + 4) / (games + 8)`, from complete, permitted records.
@@ -250,7 +264,8 @@ setting. Under `/3`, Monday Night Football beside a Hornets game gets about 8% t
 - Records freeze at the game's start.
 
 **Stakes:**
-- **`J`:** 1 for a confirmed postseason game, 0.5 for an NBA Cup knockout, else 0.
+- **`J`:** 1 for a confirmed postseason game, 0.5 for an NBA Cup knockout, else 0: the postseason buff, so 0 for
+  every game with it off.
 - **`C_season`:** 1 only for a verified clinch or elimination game, else 0. Never inferred from a record,
   games back or the week.
 - **`N`:** 1 only for verified US national TV, else 0. Today only MLB has it (`schedule?hydrate=broadcasts`).
@@ -605,7 +620,7 @@ recovery survives an outage, and a short or failed one stays owed.
 - league weights (0.5–2.0);
 - the turn length, within safe bounds;
 - promotions on or off. Off keeps weighted live rotation;
-- the preseason nerf on (the default) or off (§3.2).
+- the preseason nerf and the postseason buff, each on (the default) or off (§3.2).
 
 A team mute excludes the contest even when the other team is a favorite. Everything else in this document
 is the versioned policy.

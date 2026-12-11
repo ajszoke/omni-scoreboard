@@ -3,7 +3,9 @@
 `omni.policy.pool.primetime_rank`); `/5` is the red-zone factor over the board's own policy (§3.6, `omni.tower.shadow`).
 Each ranks a game in the preseason one tier lower while the settings' preseason nerf is on (`omni.policy.season_stage`):
 every place it reads a favorite (the pool, a card's own game, its name in the "why" sentence) reads the nerfed ranking
-(`omni.policy.pool.Ranking`), so a game the nerf leaves no favorite is a favorite in no respect.
+(`omni.policy.pool.Ranking`), so a game the nerf leaves no favorite is a favorite in no respect. The settings'
+postseason buff goes to the allocation, which weighs a postseason game's stakes only while it's on, and the "why"
+sentence says "postseason" only then.
 
 The board (`omni.tower.board.BoardSession`) keeps the card contract: dwell from the display's commit, a card that
 leaves or expires coming down, a card it can't draw set aside, the explicit frames. Under policy 3 it asks the
@@ -371,7 +373,9 @@ class PolicyDirector:
         self._favorites = favorites
         self._aired = aired  # whether the queue has booked a card
         self._policy = policy
-        self._allocation = AllocationSettings(settings.league_weights, slot=settings.slot)
+        self._allocation = AllocationSettings(
+            settings.league_weights, slot=settings.slot, postseason_buff=settings.postseason_buff
+        )
         self._seasons = frozenset(league for league, _ in policy.allocation.season_games)
         self._ledger = AirtimeLedger(policy=policy.allocation)
         self._broker = PromotionBroker[DedupeKey](policy.promotion)
@@ -1492,7 +1496,7 @@ class PolicyDirector:
             parts.append("lopsided game")
         if entry.preseason is not None:
             parts.append("preseason")
-        if entry.stakes.postseason:
+        if entry.stakes.postseason and self._settings.postseason_buff:
             parts.append("postseason")
         parts.extend(_REASON_WORDS.get(turn.reason, ()))
         if self._play_in_turn(scene, turn.contest) is not None:

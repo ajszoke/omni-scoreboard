@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from omni.core.enum import League, SeasonStage
+from omni.core.enum import League
 from omni.core.ids import LeagueScopedId
 from omni.domain.baseball import WinLossRecord
 from omni.domain.contest import Contest, TeamGame
@@ -29,7 +29,7 @@ from omni.domain.primetime import is_primetime
 from omni.policy.leverage import Leverage
 from omni.policy.names import PolicyName
 from omni.policy.red_zone import RedZoneFactor
-from omni.policy.season_stage import PreseasonNerf, nerf
+from omni.policy.season_stage import PreseasonNerf, in_postseason, nerf
 from omni.preferences.favorites import Favorites
 
 __all__ = [
@@ -138,7 +138,8 @@ class StartingRecords:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Stakes:
-    """What a game is worth beyond its own score, only from verified facts."""
+    """What a game is worth beyond its own score, only from verified facts. The allocation weighs its postseason and
+    Cup knockout with the postseason buff (`omni.policy.season_stage.buff`), which may count them for nothing."""
 
     postseason: bool = False  # a confirmed postseason game
     cup_knockout: bool = False  # an NBA Cup knockout game, which `SeasonStage` can't say yet
@@ -150,7 +151,7 @@ class Stakes:
         """A contest's stakes from its schedule: the postseason from its stage, national TV only when the
         source says so."""
         return cls(
-            postseason=contest.stage is SeasonStage.POSTSEASON,
+            postseason=in_postseason(contest),
             cup_knockout=cup_knockout,
             national_tv=contest.national_broadcast is True,
         )

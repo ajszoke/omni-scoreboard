@@ -99,6 +99,7 @@ def test_a_setting_a_runner_doesn_t_have_is_left_out_and_no_favorites_reads_none
         ["--league-weight", "nfl=1.5"],
         ["--no-promotions"],
         ["--no-preseason-nerf"],
+        ["--no-postseason-buff"],
         ["--nfl-delay", "30"],
     ],
 )
@@ -187,15 +188,16 @@ def test_a_header_written_under_the_retired_policy_2_still_reads_back_as_its_nam
 
 def test_the_mlb_board_s_settings_render_the_board_policy_s_own() -> None:
     flags = ["--mute", "nfl:dal", "--mute", "nba", "--league-weight", "nfl=1.5", "--no-promotions", "--nfl-delay", "30"]
-    canonical = _mlb(*flags, "--no-preseason-nerf").config.canonical()
+    canonical = _mlb(*flags, "--no-preseason-nerf", "--no-postseason-buff").config.canonical()
     assert canonical == (
         "delay=45s;favorites=mlb:ATL,mlb:COL;league_weights=nfl=1.5;meter=off;mutes=nba,nfl:DAL;nfl_delay=30s;odds=on;"
-        "policy=omni-board-policy/1;preseason_nerf=off;profile=quad_128x64;promotions=off;scroll_speed=slow;"
-        "takeover_cap=30s;timezone=America/New_York;turn=12s"
+        "policy=omni-board-policy/1;postseason_buff=off;preseason_nerf=off;profile=quad_128x64;promotions=off;"
+        "scroll_speed=slow;takeover_cap=30s;timezone=America/New_York;turn=12s"
     )
     default = _mlb().config.canonical()
     assert "league_weights=none;" in default and "mutes=none;" in default
-    assert "preseason_nerf=on;" in default  # on unless turned off, and said either way
+    # Each season-stage setting is on unless turned off, and said either way.
+    assert "postseason_buff=on;preseason_nerf=on;" in default
 
 
 def test_the_preseason_nerf_is_on_unless_turned_off_and_said_as_given() -> None:
@@ -203,6 +205,15 @@ def test_the_preseason_nerf_is_on_unless_turned_off_and_said_as_given() -> None:
     assert mlb_app._parse_args([*MLB_BASE, "--no-preseason-nerf"]).settings.preseason_nerf is False
     assert _mlb("--preseason-nerf").config == _mlb().config  # given as its default, it's the default
     assert _mlb("--no-preseason-nerf", "--preseason-nerf").config == _mlb().config  # the last one given stands
+
+
+def test_the_postseason_buff_is_on_unless_turned_off_and_said_as_given() -> None:
+    assert mlb_app._parse_args(MLB_BASE).settings.postseason_buff is True
+    off = mlb_app._parse_args([*MLB_BASE, "--no-postseason-buff"]).settings
+    assert off.postseason_buff is False and off.preseason_nerf is True  # the twins are set apart
+    assert _mlb("--postseason-buff").config == _mlb().config  # given as its default, it's the default
+    assert _mlb("--no-postseason-buff", "--postseason-buff").config == _mlb().config  # the last one given stands
+    assert _mlb("--no-postseason-buff").config.digest != _mlb("--no-preseason-nerf").config.digest
 
 
 def test_nba_s_delay_tier_and_period_style_render_only_on_a_board_that_runs_nba() -> None:
