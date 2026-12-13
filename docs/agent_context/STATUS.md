@@ -4,12 +4,12 @@ _Living status doc: what runs today, what's open, and what's next. Keep it short
 changes, and move finished detail out instead of piling it up here. The history is in git (`git log`, the PRs) and
 in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.md`, machine-local)._
 
-## Now (2026-11-29)
+## Now (2026-12-13)
 
 **Where things stand:**
-- **`main`** @ `46bc7be`: PRs #1–#150 are merged.
-- **Gates:** 4,898 tests; `omni/` and `cloud.market_service` at 100% line and branch (`fail_under = 100`); mypy strict and black clean.
-- **External review:** rounds 1–9 are done. Round 9 (2026-11-28) designed the family service (ratified in #145) and set a safety batch, now merged (#147–#149). Its second follow-up, on the RESET button, paper-free setup and the Danger Zone, is settled (2026-11-30).
+- **`main`** @ `4256b32`: PRs #1–#160 are merged.
+- **Gates:** 5,710 tests; `omni/` and `cloud.market_service` at 100% line and branch (`fail_under = 100`); mypy strict and black clean.
+- **External review:** rounds 1–10 are done. Round 9 (2026-11-28) designed the family service (ratified in #145) and set a safety batch, now merged (#147–#149); its follow-ups on setup, the RESET button and the Danger Zone are settled (2026-11-30). Round 10 (2026-11-30) made leverage the core of card selection: the model registry and the pinned NFL win probability (#154), the NFL pregame card (#156), and the red-zone factor the owner ratified (G105), running as policy 5 in shadow (#159). Round 11, briefed 2026-12-13, reviews every change since round 10 and designs the new telemetry.
 
 ### What runs
 
@@ -90,7 +90,6 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
   - one app per board (BACKLOG M5-009): the newest app takes the board, and the one it replaces exits;
   - the stateless decide-every-tick board, which the user parked on 2026-11-25.
 - **NFL:**
-  - a pregame card;
   - a persisted play cursor, to save a full re-read (about 280 rows a game) at each restart;
   - playoff overtime, where the pips are hidden and the rules not modeled.
 - **NBA,** from dogfooding:
@@ -112,7 +111,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 
   Upstream code itself isn't merged: Omni runs none of it, and `upstream/dev` drops `bdfparser`, which Omni's renderers use.
 
-## Next (review round 9's sequence, 2026-11-28)
+## Next (review rounds 9 and 10, 2026-11-28 and 2026-11-30)
 
 Its first step, safety and policy identity, is done (#147–#149).
 
@@ -126,8 +125,10 @@ Its first step, safety and policy identity, is done (#147–#149).
 3. **The enclosure** (M5-005), once the panels arrive to measure. A quad of Waveshare P4 64x32 panels is 512×256 mm, so it prints in sections.
 4. **NBA and NFL presentation:**
    - the player-line selector (contribution first, then plus-minus);
-   - cue the foul count as an estimate;
-   - an NFL pregame card from an authorized record source.
+   - cue the foul count as an estimate.
+5. **Leverage live:** policy 5 (the red-zone factor) drives the board only once its gates pass: the model's holdout
+   and calibration, the Pi's timing budget, physical frame receipts, and the owner's acceptance.
+6. **The new telemetry:** round 11's design.
 
 ## Milestones
 
@@ -143,6 +144,9 @@ Its first step, safety and policy identity, is done (#147–#149).
 | 2026-11-25 | NFL Sunday dogfood fixes; NBA events and NBA on the shared board; clash, logos, no `i/N`, render caching, meter floor, MLB statuses, NFLMeta redaction | #124–#135 |
 | 2026-11-28 | Forward-only marquees; one sink at a time; Pacers and Grizzlies tiles; the NBA batch (fouls and timeouts in the lanes, the period in words, observed runs, captions with stat lines); division labels | #136–#141 |
 | 2026-11-29 | Design records; the ratified family-service policy and design; one app per board (backlog); round 9's safety batch: policy /3, NBA timeout inference, the frame path's rechecks, NBA records from released finals, finals across a gap | #142–#150 |
+| 2026-11-30 | Round 9's setup follow-ups folded in; NFL dogfood visuals (penalty lines, the halftime pair, the timeout lane); NBA ±0; the model registry and the pinned NFL win probability | #151–#154 |
+| 2026-12-07 | NBA stack names scroll; the NFL pregame card with nflverse records | #155–#156 |
+| 2026-12-10 | NBA fouls across restarts; policy /4 (NFL primetime as a favorite); policy /5, the red-zone factor in shadow; policy defaults on, NFL's must-show line, the older-answer guard, whole log lines | #157–#160 |
 
 ## Environment
 
