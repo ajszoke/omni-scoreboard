@@ -64,6 +64,7 @@ Raw JSON stays in this module: what leaves it is a `NflLiveSnapshot`, or a `NflS
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -262,6 +263,13 @@ _INTERVALS: tuple[tuple[str, FootballInterval], ...] = (  # by how the status te
     ("end of 2nd", FootballInterval.HALFTIME),
     ("end of", FootballInterval.END_OF_QUARTER),
 )
+# An end-of status in words that name the period it ends: "End of 1st", "End of 4th Quarter", "End of Regulation",
+# "End of OT", "End of 2nd Overtime", "End of 2OT". NFLMeta types the status as free text and documents no wording
+# for it, so anything else is read by how it starts (`_INTERVALS`).
+_ENDED = re.compile(
+    r"end of (?:(?P<regulation>regulation)|(?:(?P<ordinal>\d)(?:st|nd|rd|th)?\s*)?(?P<unit>quarter|qtr|overtime|ot)?)"
+)
+_OVERTIME_UNITS = frozenset({"overtime", "ot"})
 _REGULATION_PERIODS = 4
 _HALFTIME_PERIOD = 2
 _FIELD = 100  # goal line to goal line
@@ -1015,6 +1023,27 @@ def _interval(status_detail: str) -> FootballInterval | None:
     return next((interval for start, interval in _INTERVALS if detail.startswith(start)), None)
 
 
+def _ended_period(status_detail: str, period: int) -> int | None:
+    """The period an end-of status says has just ended, or None where its words name none (``period`` is the row's).
+
+    A bare ordinal is a quarter, unless the row's period is the overtime it would count (``End of 2nd`` in the
+    second overtime): there the two agree, where a quarter would put the break four periods back."""
+    match = _ENDED.fullmatch(status_detail.strip().lower())
+    if match is None:
+        return None
+    if match["regulation"]:
+        return _REGULATION_PERIODS
+    ordinal, unit = match["ordinal"], match["unit"]
+    if unit in _OVERTIME_UNITS:
+        return _REGULATION_PERIODS + int(ordinal or 1)
+    if ordinal is None:
+        return None  # "End of Quarter" doesn't say which
+    nth = int(ordinal)
+    if unit is None and period == _REGULATION_PERIODS + nth:
+        return period
+    return nth if 1 <= nth <= _REGULATION_PERIODS else None
+
+
 def _state(row: Mapping[str, Any], game: TeamGame) -> FootballGameState:
     """The scoreboard row as a football state, with what each field rests on.
 
@@ -1023,12 +1052,22 @@ def _state(row: Mapping[str, Any], game: TeamGame) -> FootballGameState:
     possession, down and spot are None when the row doesn't place them, and mean nothing over halftime or after
     the final. Over halftime what's left to tell is who receives the second half's kickoff, which only the plays
     may (`receiving`); at the end of a tied regulation, overtime's coin toss hasn't said yet.
+
+    A break whose words name the period it ends (`_ended_period`) is that period's, whatever the row's period says:
+    the row's can already read the period to come, as at a tied regulation's end, which then drew as overtime's.
     """
     final = row["phase"] == NflPhase.POST
     detail = row.get("status_detail")
-    interval = FootballInterval.FINAL if final else _interval(str(detail or ""))
-    if interval is FootballInterval.HALFTIME and int(row["period"]) > _HALFTIME_PERIOD:
-        interval = FootballInterval.END_OF_QUARTER  # "End of 2nd" in overtime: its second period, no halftime
+    period, clock = int(row["period"]), row.get("clock")
+    ended = None if final else _ended_period(str(detail or ""), period)
+    interval: FootballInterval | None
+    if ended is not None:
+        period = ended
+        interval = FootballInterval.HALFTIME if ended == _HALFTIME_PERIOD else FootballInterval.END_OF_QUARTER
+    else:
+        interval = FootballInterval.FINAL if final else _interval(str(detail or ""))
+        if interval is FootballInterval.HALFTIME and period > _HALFTIME_PERIOD:
+            interval = FootballInterval.END_OF_QUARTER  # words that read as halftime past the 2nd: overtime has none
     # Between quarters the situation is the next snap's, by the same team; over halftime it's stale.
     live = row["phase"] == NflPhase.IN and interval is not FootballInterval.HALFTIME
     situation = row.get("situation") if live else None
@@ -1043,7 +1082,6 @@ def _state(row: Mapping[str, Any], game: TeamGame) -> FootballGameState:
             yards_to_goal = raw_yards
             if isinstance(raw_down, int) and 1 <= raw_down <= 4 and isinstance(raw_distance, int):
                 down, distance = raw_down, max(raw_distance, 0)
-    period, clock = int(row["period"]), row.get("clock")
     coverage = {
         FootballField.PERIOD: FieldCoverage.REPORTED if period >= 1 else FieldCoverage.DEFAULTED,
         FootballField.CLOCK: FieldCoverage.REPORTED if clock else FieldCoverage.DEFAULTED,
