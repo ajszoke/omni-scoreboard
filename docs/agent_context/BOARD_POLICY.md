@@ -122,8 +122,9 @@ on-device or downloaded automatically. Each needs a model registry entry (below)
   it may do. Only a validated reading its own model granted the competitive-promotion use, approved for live
   decisions, can let an event cut into a favorite's action.
 - **The versions line** names each model a run loaded, with its artifact digest and effective capability:
-  `models NFL wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4`. A model loads only with
-  `--shadow-model`, and only policy 5 in shadow reads it. Without the flag the line reads `models none`.
+  `models NFL wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4`. A model loads with the policy 5
+  shadow, which a ranked board runs by default (`--no-shadow` turns it off), or with `--shadow-model`; only policy 5
+  in shadow reads it. With neither, the line reads `models none`.
 
 **Attribution:**
 - Retrosheet's notice ships with the MLB asset and in About.
