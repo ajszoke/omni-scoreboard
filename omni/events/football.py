@@ -11,9 +11,11 @@ A `FootballEvent` is what a board's play strip shows: a play, a timeout, a revie
 or an injury, already put into a headline, a description, and the involved players' lines for the game.
 A score, a turnover or a ruling is *major*: still worth showing when the strip has fallen behind the field.
 A play that scored or turned the ball over, or points no play accounts for, is also *must-show*: the shared
-board's line for its game holds it until it has been shown once (`omni.app.nfl_pipeline`). An event says, as
-its play now stands, whether it put points on the board (``scored``) and whether the ball went to the other
-side (``changes_hands``: a kick, a punt or a turnover), so the line knows when the game has moved past it.
+board's line for its game holds it until it has been shown once (`omni.app.nfl_pipeline`). So is a ruling that
+leaves its play a score or a turnover, so the correction airs. An event says, as its play now stands, whether it
+put points on the board (``scored``) and whether the ball went to the other side (``changes_hands``: a kick, a
+punt or a turnover), so the line knows when the game has moved past it; a ruling says so of the play as it leaves
+it, so the line knows whether the call it held still stands.
 """
 
 from __future__ import annotations
@@ -192,8 +194,8 @@ class FootballEvent:
     play: int | None = None  # the number of the play-by-play row it's about; None when no row is behind it
     written_at: datetime | None = None  # when the feed wrote that row (or the correction this entry announces)
     scored_or_turned_over: bool = False  # the play behind it did, however its summary is toned
-    # Points on the board, either side's: the play behind it put them there as it now stands, or no play accounts for
-    # them. A try is its own entry, and a ruling follows a play already told, so neither carries this or the next.
+    # Points on the board, either side's: the play behind it put them there as it now stands (a ruling's, as the ruling
+    # leaves it), or no play accounts for them. A try is its own entry, and carries neither this nor the next.
     scored: bool = False
     changes_hands: bool = False  # the play behind it gave the ball to the other side: a kick, a punt or a turnover
 
@@ -209,7 +211,10 @@ class FootballEvent:
         """Whether a game's line must show it once: a play that, as it now stands, scored (a touchdown, a made field
         goal, a safety, a defensive or return score) or turned the ball over (an interception, a lost fumble, or a
         missed or blocked kick, after which the ball goes over), or points the scoreboard shows that no play accounts
-        for. A ruling and a try are major, but they follow a play the line has told already."""
+        for. A ruling that leaves its play one of those is too, so the correction airs; any other ruling, and a try,
+        are major, but follow a play the line has told already."""
+        if self.kind is FootballEventKind.REVIEW:
+            return self.scored_or_turned_over
         return self.kind in _MUST_SHOW_KINDS and self.major
 
     @property

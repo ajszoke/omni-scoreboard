@@ -41,17 +41,20 @@ the game for its phase:
     field moved on, the game moved past it (superseded), or it was too late to start. It names the play by its game
     and its label alone (`EntryLabel`: its weight, kind and play number), never the feed's words, so the log can say
     whether a play the panel never showed was in the feed.
-  - **A must-show holds the line** (`FootballEvent.must_show`: a score or a turnover; a kickoff or a punt is routine,
-    and never does). Until a confirmed frame has carried it, neither a newer play nor a field that moved on takes its
-    place while it's recent; once one has, it holds a turn of its card longer (`NflCardPolicy.must_show_hold`), so it
-    stays up through the turn it went up in. The lines behind it wait their turn, oldest first: another must-show
-    holds its place the same way, and the newest play's line comes last, replaced by a newer play as ever. A
-    must-show beside a newer field than its own answer's is history, and airs whatever that field's score. Past its 5
-    minutes it gives way, as any line would.
+  - **A must-show holds the line** (`FootballEvent.must_show`: a score or a turnover, and a ruling that leaves its
+    play one; a kickoff or a punt is routine, and never does). Until a confirmed frame has carried it, neither a newer
+    play nor a field that moved on takes its place while it's recent; once one has, it holds a turn of its card longer
+    (`NflCardPolicy.must_show_hold`), so it stays up through the turn it went up in. The lines behind it wait their
+    turn, oldest first: another must-show holds its place the same way, and the newest play's line comes last,
+    replaced by a newer play as ever. A must-show beside a newer field than its own answer's is history, and airs
+    whatever that field's score. Past its 5 minutes it gives way, as any line would.
     - **Superseded.** So a held line never contradicts the field beside it, it gives way once the game has moved past
       it: a score once a newer score is released (its own try is none), a turnover once the ball has changed hands
       again (a punt, a kickoff after a score, another turnover; `FootballEvent.scored`, `changes_hands`). One the
       field still reflects holds as above.
+    - **Ruled out.** A ruling on a held play (a review of that same play, at a newer revision) that changes whether it
+      scored or gave the ball over ends its place at once: a reversed interception or touchdown no longer happened,
+      and the ruling takes the line. One that upholds the call leaves it holding, and waits behind it.
   - The plays in a game's first answer are from before the board tuned in, and what an outage's catch-up brings is
     history: none of them captions the card, nor is offered.
 - **final** — a result comes only from an answer that itself says the game is over. The first is held for the TV
@@ -222,6 +225,7 @@ class CaptionMiss(StrEnumMixin, str, Enum):
     OUT_OF_ORDER = "a newer play cleared the delay first"  # the line never goes back in the game
     NEWER_SCORE = "superseded: a newer score"  # a held score, once a newer one cleared the delay
     HANDS_CHANGED = "superseded: the ball changed hands again"  # a held turnover, once a play gave the ball over
+    RULED_OUT = "ruled out: a ruling changed the call"  # a held play, once a ruling on it changed what it was
     FINAL_OVER = "its final's window is over"  # the drain brought the deciding play after its final had gone
     FINAL_DECIDED = "its final already names the play that decided it"
 
@@ -841,8 +845,8 @@ class LiveFootballPipeline:
         return caption
 
     def _give_way(self, game: TeamGame, live: _Live, newer: _Play, now: MonotonicTime, out: _Pass) -> None:
-        """Each must-show holding its place that ``newer`` has moved the game past gives way (`_superseded`), so a
-        held line never contradicts the field beside it."""
+        """Each must-show holding its place that ``newer`` has moved the game past, or ruled out, gives way
+        (`_superseded`), so a held line never contradicts the field beside it."""
         kept: list[_Caption] = []
         for line in live.lines:
             why = _superseded(line.play, newer) if self._holding(line, now) else None
@@ -1380,12 +1384,28 @@ def _superseded(held: _Play, newer: _Play) -> CaptionMiss | None:
     """Why a newer play ends a held must-show's place, or None while the field still reflects it: a score's once a newer
     score is out (its own try is no score of its own), and a turnover's once the ball has changed hands again (a punt,
     a kickoff after a score, another turnover). A must-show that put points up is a score, a defense's touchdown too;
-    every other is a turnover."""
+    every other is a turnover. A ruling on the held play itself ends it only if it changed the call (`_rules_on`)."""
     if newer.order < held.order:
         return None
+    if _rules_on(newer, held):
+        return CaptionMiss.RULED_OUT if _standing(newer.event) != _standing(held.event) else None
     if held.event.scored:
         return CaptionMiss.NEWER_SCORE if newer.event.scored else None
     return CaptionMiss.HANDS_CHANGED if newer.event.changes_hands else None
+
+
+def _rules_on(newer: _Play, held: _Play) -> bool:
+    """Whether ``newer`` is a ruling on ``held``'s own play: a review of the same play, at a newer revision. A try
+    shares its touchdown's play and revision, and is no ruling."""
+    return (
+        newer.event.kind is FootballEventKind.REVIEW and newer.moment == held.moment and newer.revision > held.revision
+    )
+
+
+def _standing(event: FootballEvent) -> tuple[bool, bool, bool]:
+    """What a play stands as, for whether a ruling changed the call: whether it scored, gave the ball over, and was a
+    score or a turnover at all (`FootballEvent.must_show`)."""
+    return event.scored, event.changes_hands, event.scored_or_turned_over
 
 
 def _moved(shown: Held[_Field], line: _Caption) -> bool:
