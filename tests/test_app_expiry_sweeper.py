@@ -18,8 +18,8 @@ from omni.app.expiry import SWEEP_EVERY, ExpirySweeper, expire
 from omni.app.run_log import RUN_LOG_FILE
 from omni.core.clock import FakeClock
 from omni.providers.rights import DataSource, stamp_recording
+from omni.telemetry.digest import MINED_FILE
 from omni.telemetry.miners import NflMetaMiner
-from omni.telemetry.runner_log_redact import lines_to_redact
 from tests.nflmeta_recording import PHRASE
 from tests.test_telemetry_runner_log import NIGHT_ONE
 
@@ -61,14 +61,38 @@ def test_the_sweep_runs_as_the_app_starts_and_as_it_stops_mining_a_run_s_log_bef
     sweeper = ExpirySweeper(FakeClock(NOW), lines.append, roots=(recordings, logs), sweep=sweep)
     sweeper.start()
     assert not folder.exists()
-    digest = telemetry / "runner-log" / folder.name / "2026-11-15.json"
+    digest = telemetry / "nfl-runner" / "2026-11-15.json"
     assert lines == [
         f"expiry under {logs}: 2026-11-15-PIT-CIN  nflmeta  deleted: due 2026-11-22 21:00 UTC; mined to {digest}"
     ]
-    redacted = digest.with_name("2026-11-15.redacted.log").read_text().splitlines()
-    assert lines_to_redact(redacted) == 0 and PHRASE not in "\n".join(redacted)
+    assert PHRASE not in digest.read_text()
+    assert sorted(path.name for path in digest.parent.iterdir()) == ["2026-11-15.json", "2026-11-15.md"]  # no log
     sweeper.stop()
     assert len(lines) == 1  # nothing more was due: the exit's sweep said nothing
+
+
+def test_a_folder_the_sweep_couldn_t_delete_isn_t_counted_twice(tmp_path: Path) -> None:
+    logs = tmp_path / "logs"
+    folder = logs / "2026-11-15-PIT-CIN"
+    stamp_recording(folder, DataSource.NFLMETA, NOW - timedelta(days=10))
+    (folder / RUN_LOG_FILE).write_text("\n".join(NIGHT_ONE) + "\n")
+    telemetry = tmp_path / "telemetry"
+    miners = {DataSource.NFLMETA: NflMetaMiner(telemetry)}
+
+    def refuse(path: Path) -> None:
+        raise PermissionError(f"{PHRASE}: {path}")
+
+    lines: list[str] = []
+    expire((logs,), NOW, lines.append, miners=miners, remove=refuse)
+    expire((logs,), NOW, lines.append, miners=miners, remove=refuse)
+    digest = telemetry / "nfl-runner" / "2026-11-15.json"
+    assert lines == [
+        f"expiry under {logs}: 2026-11-15-PIT-CIN  nflmeta  not deleted (PermissionError): due 2026-11-22 21:00 UTC;"
+        f" mined to {digest}",
+        f"expiry under {logs}: 2026-11-15-PIT-CIN  nflmeta  not deleted (PermissionError): due 2026-11-22 21:00 UTC;"
+        f" already mined to {folder / MINED_FILE}",
+    ]
+    assert '"mined": 1' in digest.read_text()
 
 
 def test_the_sweep_runs_on_its_cadence_until_stopped_with_the_clock_s_time_and_the_roots() -> None:

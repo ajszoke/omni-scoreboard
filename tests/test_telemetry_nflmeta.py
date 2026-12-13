@@ -1,4 +1,4 @@
-"""Mining an NFLMeta recording: our own telemetry about the feed and its breaks, and none of its words."""
+"""Mining an NFLMeta recording: our own counts about the feed and its breaks, and none of its words or its game."""
 
 from __future__ import annotations
 
@@ -10,22 +10,12 @@ from typing import Any
 import pytest
 
 from omni.providers.rights import DataSource, stamp_recording
-from omni.telemetry.digest import DigestLeak, check_digest
-from omni.telemetry.nflmeta_mine import MEASURES, allowed, mine, mine_recording, summary
+from omni.telemetry.digest import MINED_FILE, DigestLeak, check_digest, read_digest
+from omni.telemetry.nflmeta_mine import MEASURES, mine, mine_recording, recording_day
 from tests.nflmeta_recording import PHRASE, Recording, change, game_row, injury
 
 FOLDER = "2026-11-15-PIT-CIN"
 NOW = datetime(2026, 11, 17, 21, 0, tzinfo=timezone.utc)
-
-
-def _spread(count: int, *values: float) -> dict[str, Any]:
-    """A spread's record: its count, then its min, p25, median, p75 and max (none when it's empty)."""
-    least, p25, median, p75, most = values if values else (None,) * 5
-    return {"count": count, "min": least, "p25": p25, "median": median, "p75": p75, "max": most}
-
-
-def _same(value: float) -> dict[str, Any]:
-    return _spread(1, value, value, value, value, value)
 
 
 C = {
@@ -137,177 +127,141 @@ def _game(root: Path) -> Path:
 
 
 @pytest.fixture
-def digest(tmp_path: Path) -> dict[str, Any]:
+def counts(tmp_path: Path) -> dict[str, Any]:
     return mine(_game(tmp_path))
 
 
-def test_a_recording_is_named_by_its_folder_and_its_game(digest: dict[str, Any]) -> None:
-    assert (digest["schema"], digest["kind"], digest["folder"], digest["date"]) == (
-        "omni-mined/1",
-        "nflmeta recording",
-        FOLDER,
-        "2026-11-15",
-    )
-    assert (digest["away"], digest["home"]) == ("PIT", "CIN")
-    assert digest["replay"] == {"scoreboards": 31, "looks_failed": 0, "unreadable_lines": 0, "unreadable_rows": 0}
+def test_a_recording_is_counted_without_its_game(counts: dict[str, Any]) -> None:
+    assert counts["replay"] == {"scoreboards": 31, "looks_failed": 0, "unreadable_lines": 0, "unreadable_rows": 0}
+    assert recording_day(Path(FOLDER)).isoformat() == "2026-11-15"
+    written = json.dumps(counts)
+    for named in ("PIT", "CIN", FOLDER, "2026-11-15", '"quarter"', "score_rows", "scoring", "touchdown", "halves"):
+        assert named not in written
 
 
-def test_each_break_is_measured_from_its_onset_to_its_receipt_and_the_next_snap(digest: dict[str, Any]) -> None:
-    def row(kind: str, quarter: int, *spans: float | None) -> dict[str, Any]:
-        onset, residual, receipt = spans
+def test_each_break_s_spans_are_counted_by_bucket_from_its_onset_to_its_receipt_and_the_next_snap(
+    counts: dict[str, Any],
+) -> None:
+    def kind(count: int, onset: str | None, residual: str | None, receipt: str) -> dict[str, Any]:
         return {
-            "kind": kind,
-            "quarter": quarter,
-            "onset_to_receipt": onset,
-            "onset_to_next_action": residual,
-            "receipt_to_next_action_receipt": receipt,
+            "count": count,
+            "onsets_observed": 0,
+            "onset_to_receipt": {onset: count} if onset else {},
+            "onset_to_next_action": {residual: count} if residual else {},
+            "receipt_to_next_action_receipt": {receipt: count},
         }
 
-    assert digest["break_rows"] == [
-        row("nfl halftime", 2, 5.0, 789.0, 790.5),
-        row("nfl injury timeout", 4, None, None, 90.5),  # a report: no onset, and the next snap after it
-        row("nfl official timeout", 1, 6.5, 170.0, 170.0),
-        row("nfl quarter break", 1, 5.0, 99.0, 100.5),
-        row("nfl quarter break", 3, 5.0, 99.0, 100.5),
-        row("nfl review", 2, 6.5, 40.0, 40.0),  # from the ruling's own write
-        row("nfl team timeout", 1, 6.5, 90.0, 90.0),
-        row("nfl two-minute warning", 2, 6.5, 100.0, 100.0),
-    ]
-    quarters = next(kind for kind in digest["breaks"] if kind["kind"] == "nfl quarter break")
-    assert quarters == {
-        "kind": "nfl quarter break",
-        "count": 2,
-        "onsets_observed": 0,
-        "onset_to_receipt": _spread(2, 5.0, 5.0, 5.0, 5.0, 5.0),
-        "onset_to_next_action": _spread(2, 99.0, 99.0, 99.0, 99.0, 99.0),
-        "receipt_to_next_action_receipt": _spread(2, 100.5, 100.5, 100.5, 100.5, 100.5),
+    assert counts["breaks"] == {
+        "nfl halftime": kind(1, "5-10s", "10-30m", "10-30m"),  # 5 s, 789 s, 790.5 s
+        "nfl injury timeout": kind(1, None, None, "1-2m"),  # a report: no onset, and the next snap 90.5 s after it
+        "nfl official timeout": kind(1, "5-10s", "2-5m", "2-5m"),  # 6.5 s, then 170 s
+        "nfl quarter break": kind(2, "5-10s", "1-2m", "1-2m"),  # 5 s, 99 s and 100.5 s, twice
+        "nfl review": kind(1, "5-10s", "30-60s", "30-60s"),  # from the ruling's own write: 6.5 s, then 40 s
+        "nfl team timeout": kind(1, "5-10s", "1-2m", "1-2m"),  # 6.5 s, then 90 s
+        "nfl two-minute warning": kind(1, "5-10s", "1-2m", "1-2m"),  # 6.5 s, then 100 s
     }
-    injuries = next(kind for kind in digest["breaks"] if kind["kind"] == "nfl injury timeout")
-    assert injuries["onset_to_receipt"] == _spread(0) and injuries["receipt_to_next_action_receipt"] == _same(90.5)
-    assert [kind["kind"] for kind in digest["breaks"]] == sorted({row["kind"] for row in digest["break_rows"]})
 
 
-def test_feed_latency_and_whether_the_scoreboard_moved_before_its_play(digest: dict[str, Any]) -> None:
-    assert digest["latency"] == {
+def test_feed_latency_and_whether_the_scoreboard_moved_before_its_play(counts: dict[str, Any]) -> None:
+    assert counts["latency"] == {
         "plays": 22,
-        "write_to_receipt": _spread(22, 1.5, 6.5, 6.5, 6.5, 16.5),
+        "write_to_receipt": {"1-2s": 1, "5-10s": 20, "10-20s": 1},  # 1.5 s, 6.5 s for most, and 16.5 s
         "score_moves": 2,
         "scoreboard_first": 1,  # the touchdown: its row came 10.5 s after the scoreboard showed it
         "plays_first": 1,  # the extra point: its revision came 9.5 s before the scoreboard
         "together": 0,
         "never_explained": 0,
-        "scoreboard_lead": _spread(2, -9.5, -4.5, 0.5, 5.5, 10.5),
+        "scoreboard_lead": {"minus 5-10s": 1, "10-20s": 1},
     }
-    assert digest["score_rows"] == [{"quarter": 2, "scoreboard_lead": -9.5}, {"quarter": 2, "scoreboard_lead": 10.5}]
 
 
-def test_late_plays_revisions_and_a_play_gone_from_a_later_whole_read(digest: dict[str, Any]) -> None:
-    assert digest["order"] == {
+def test_late_plays_revisions_and_a_play_gone_from_a_later_whole_read(counts: dict[str, Any]) -> None:
+    assert counts["order"] == {
         "late_plays": 1,
-        "late_lag": _same(10.0),
+        "late_lag": {"10-20s": 1},  # 10 s
         "revised_plays": 3,
         "revisions": 3,
-        "revision_delay": _spread(3, 40.0, 50.0, 60.0, 65.0, 70.0),
+        "revision_delay": {"30-60s": 1, "1-2m": 2},  # 40, 60 and 70 s
         "history_reads": 2,
         "vanished_plays": 1,
         "returned_plays": 0,
     }
 
 
-def test_cadence_by_quarter_half_and_game(digest: dict[str, Any]) -> None:
-    def quarter(number: int, wall: float, ratio: float, gaps: dict[str, Any]) -> dict[str, Any]:
-        return {"quarter": number, "wall": wall, "game_clock": 900, "wall_per_clock_second": ratio, "snap_gap": gaps}
-
-    assert digest["cadence"] == {
-        "quarters": [
-            quarter(1, 330.0, 0.367, _spread(4, 5.0, 23.75, 65.0, 122.5, 190.0)),
-            quarter(2, 480.0, 0.533, _spread(4, 70.0, 92.5, 100.0, 125.0, 200.0)),
-            quarter(3, 100.0, 0.111, _spread(2, 10.0, 22.5, 35.0, 47.5, 60.0)),
-            quarter(4, 200.0, 0.222, _same(100.0)),
-        ],
-        "halves": [{"half": 1, "wall": 910.0}, {"half": 2, "wall": 400.0}],
-        "game_wall": 2100.0,
+def test_cadence_pools_the_snap_gaps_and_the_quarters_walls(counts: dict[str, Any]) -> None:
+    assert counts["cadence"] == {
+        "snap_gap": {"5-10s": 1, "10-20s": 1, "30-60s": 1, "1-2m": 6, "2-5m": 2},  # eleven gaps, every quarter's
+        "quarter_wall": {"1-2m": 1, "2-5m": 1, "5-10m": 2},  # 330, 480, 100 and 200 s
     }
 
 
-def test_the_event_mix_notes_and_scoring_plays(digest: dict[str, Any]) -> None:
-    events = {(row["quarter"], row["kind"]): row["count"] for row in digest["events"]["events"]}
-    assert events == {
-        (1, "official_timeout"): 1,
-        (1, "play"): 5,
-        (1, "timeout"): 1,
-        (2, "conversion"): 1,
-        (2, "play"): 5,
-        (2, "review"): 1,
-        (2, "two_minute_warning"): 1,
-        (3, "play"): 2,  # the late play is held back
-        (4, "injury"): 1,
-        (4, "play"): 2,
+def test_the_event_mix_and_notes_by_kind_alone(counts: dict[str, Any]) -> None:
+    assert counts["events"] == {
+        "conversion": 1,
+        "injury": 1,
+        "official_timeout": 1,
+        "play": 14,  # the late play is held back
+        "review": 1,
+        "timeout": 1,
+        "two_minute_warning": 1,
     }
-    assert digest["events"]["notes"] == [{"kind": "late play", "count": 1}]
-    assert digest["events"]["scoring"] == [{"kind": "touchdown", "count": 1}, {"kind": "extra point", "count": 1}]
+    assert counts["notes"] == {"late play": 1}
 
 
-def test_billing_and_polling_per_endpoint(digest: dict[str, Any]) -> None:
-    assert digest["billing"] == [
-        {
-            "endpoint": "live-scores",
+def test_billing_and_polling_per_endpoint(counts: dict[str, Any]) -> None:
+    gaps = {"0-1s": 1, "10-20s": 7, "20-30s": 1, "30-60s": 6, "1-2m": 12, "2-5m": 2, "10-30m": 1}
+    assert counts["billing"] == {
+        "live-scores": {
             "requests": 31,
             "billed_rows": 34,
-            "billed_per_read": _spread(31, 1, 1, 1, 1, 2),
-            "rows_per_read": _spread(31, 1, 1, 1, 1, 2),
+            "billed_per_read": {"1": 28, "2-4": 3},
+            "rows_per_read": {"1": 30, "2-4": 1},
             "empty_reads": 0,
+            "answer_gap": gaps,
         },
-        {
-            "endpoint": "play-changes",
+        "play-changes": {
             "requests": 31,
             "billed_rows": 39,
-            "billed_per_read": _spread(31, 0, 1, 1, 1, 7),
-            "rows_per_read": _spread(31, 0, 1, 1, 1, 7),
+            "billed_per_read": {"0": 5, "1": 23, "2-4": 1, "5-9": 2},
+            "rows_per_read": {"0": 5, "1": 23, "2-4": 1, "5-9": 2},
             "empty_reads": 5,
+            "answer_gap": gaps,
         },
-    ]
-    assert digest["polling"] == {
-        "endpoints": [
-            {"endpoint": "live-scores", "answer_gap": _spread(30, 0.2, 12.5, 55.0, 100.0, 705.8)},
-            {"endpoint": "play-changes", "answer_gap": _spread(30, 0.3, 12.5, 55.0, 100.0, 705.7)},
-        ],
-        "recommended": [{"seconds": 10, "answers": 31}],
     }
+    assert counts["recommended_pace"] == {"10-20s": 31}
 
 
-def test_coverage_counts_every_snapshot_with_a_state(digest: dict[str, Any]) -> None:
-    coverage = digest["coverage"]
+def test_coverage_counts_every_snapshot_with_a_state(counts: dict[str, Any]) -> None:
+    coverage = counts["coverage"]
     assert coverage["snapshots"] == 30  # all but the pregame look
-    period = next(field for field in coverage["fields"] if field["field"] == "period")
-    assert period == {
-        "field": "period",
-        "reported": 1.0,
-        "inferred": 0.0,
-        "defaulted": 0.0,
-        "unavailable": 0.0,
-        "not_applicable": 0.0,
-    }
+    assert coverage["period"] == {"reported": 30}
 
 
-def test_no_provider_words_reach_the_digest_or_its_summary(tmp_path: Path) -> None:
-    path = mine_recording(_game(tmp_path), tmp_path / "out")
-    assert path == tmp_path / "out" / f"{FOLDER}.json"
+def test_no_provider_words_or_game_reach_the_day_s_digest_or_its_summary(tmp_path: Path) -> None:
+    folder = _game(tmp_path)
+    path = mine_recording(folder, tmp_path / "out")
+    assert path == tmp_path / "out" / "nflmeta" / "2026-11-15.json"
     written = path.read_text()
     words = path.with_suffix(".md").read_text()
     for text in (written, words):
-        assert PHRASE not in text and "Velvet" not in text and "Quokka" not in text
-    assert "Breaks" in words and "nfl team timeout" in words
-    check_digest(json.loads(written), measures=MEASURES, values=allowed(json.loads(written)))
+        for named in (PHRASE, "Velvet", "Quokka", "PIT", "CIN", FOLDER):
+            assert named not in text
+    assert "## breaks" in words and "nfl team timeout" in words
+    digest = read_digest(path, measures=MEASURES)
+    assert (digest["kind"], digest["date"], digest["mined"]) == ("nflmeta recordings", "2026-11-15", 1)
+    assert json.loads((folder / MINED_FILE).read_text())["digests"] == ["nflmeta/2026-11-15.json"]
 
 
-def test_a_mined_folder_is_not_mined_again(tmp_path: Path) -> None:
+def test_a_mined_folder_is_not_counted_again_and_another_game_that_day_pools_with_it(tmp_path: Path) -> None:
     folder = _game(tmp_path)
     path = mine_recording(folder, tmp_path / "out")
-    assert path is not None
-    path.write_text("kept as it was\n")
-    assert mine_recording(folder, tmp_path / "out") == path
-    assert path.read_text() == "kept as it was\n"
+    assert path is not None and mine_recording(folder, tmp_path / "out") == path
+    assert read_digest(path, measures=MEASURES)["mined"] == 1
+    other = _game(tmp_path / "another")  # the same day's other game
+    assert mine_recording(other, tmp_path / "out") == path
+    pooled = read_digest(path, measures=MEASURES)
+    assert pooled["mined"] == 2 and pooled["counts"]["latency"]["plays"] == 44
+    assert pooled["counts"]["breaks"]["nfl quarter break"]["count"] == 4
 
 
 def test_only_an_nflmeta_recording_is_mined(tmp_path: Path) -> None:
@@ -330,6 +284,13 @@ def test_a_stamped_recording_is_mined_and_an_unreadable_stamp_is_judged_by_its_f
     garbled = _game(tmp_path / "garbled")
     (garbled / "RETENTION.json").write_text("{")
     assert mine_recording(garbled, tmp_path / "out2") is not None
+
+
+def test_a_garbled_mark_still_says_the_folder_was_counted(tmp_path: Path) -> None:
+    folder = _game(tmp_path)
+    (folder / MINED_FILE).write_text("{")
+    assert mine_recording(folder, tmp_path / "out") is None
+    assert not (tmp_path / "out").exists()
 
 
 @pytest.mark.parametrize("name", ["PIT-CIN", "2026-11-15-PIT-XYZ", "2026-13-45-PIT-CIN"])
@@ -366,69 +327,60 @@ def _small(root: Path) -> Path:
     return rec.folder
 
 
-def test_coverage_shares_per_field_across_live_halftime_and_final(tmp_path: Path) -> None:
-    fields = {field.pop("field"): field for field in mine(_small(tmp_path))["coverage"]["fields"]}
-    third, two_thirds = 0.3333, 0.6667
-
-    def shares(**levels: float) -> dict[str, float]:
-        return {
-            level: levels.get(level, 0.0)
-            for level in ("reported", "inferred", "defaulted", "unavailable", "not_applicable")
-        }
-
-    assert fields["score"] == fields["period"] == fields["clock"] == fields["interval"] == shares(reported=1.0)
-    assert fields["possession"] == shares(reported=third, not_applicable=two_thirds)  # no one has it over halftime
-    assert fields["receiving"] == shares(unavailable=third, not_applicable=two_thirds)  # halftime's, unseen here
-    assert fields["down_distance"] == fields["spot"] == shares(reported=third, not_applicable=two_thirds)
-    assert fields["timeouts"] == shares(inferred=third, not_applicable=two_thirds)
-    assert fields["challenges"] == shares(inferred=two_thirds, not_applicable=third)
+def test_coverage_counts_per_field_across_live_halftime_and_final(tmp_path: Path) -> None:
+    coverage = mine(_small(tmp_path))["coverage"]
+    assert coverage["snapshots"] == 3
+    for field in ("score", "period", "clock", "interval"):
+        assert coverage[field] == {"reported": 3}
+    assert coverage["possession"] == {"reported": 1, "not_applicable": 2}  # no one has it over halftime
+    assert coverage["receiving"] == {"unavailable": 1, "not_applicable": 2}  # halftime's, unseen here
+    assert coverage["down_distance"] == coverage["spot"] == {"reported": 1, "not_applicable": 2}
+    assert coverage["timeouts"] == {"inferred": 1, "not_applicable": 2}
+    assert coverage["challenges"] == {"inferred": 2, "not_applicable": 1}
 
 
 def test_failed_looks_unreadable_lines_and_rows_and_a_recording_without_whole_reads(tmp_path: Path) -> None:
-    digest = mine(_small(tmp_path))
-    assert digest["replay"] == {"scoreboards": 4, "looks_failed": 1, "unreadable_lines": 5, "unreadable_rows": 3}
-    assert digest["order"]["history_reads"] == 0
-    assert digest["order"]["vanished_plays"] is None and digest["order"]["returned_plays"] is None
-    assert digest["billing"][0]["billed_rows"] == 3 and digest["billing"][0]["billed_per_read"]["count"] == 3
-    assert digest["billing"][1] == {
-        "endpoint": "play-changes",
+    counts = mine(_small(tmp_path))
+    assert counts["replay"] == {"scoreboards": 4, "looks_failed": 1, "unreadable_lines": 5, "unreadable_rows": 3}
+    assert counts["order"]["history_reads"] == 0
+    assert "vanished_plays" not in counts["order"] and "returned_plays" not in counts["order"]
+    assert counts["billing"]["live-scores"]["billed_rows"] == 3
+    assert counts["billing"]["live-scores"]["billed_per_read"] == {"1": 3}
+    assert counts["billing"]["play-changes"] == {
         "requests": 3,
         "billed_rows": 1,  # an unreadable count isn't billed
-        "billed_per_read": _spread(2, 0, 0.25, 0.5, 0.75, 1),
-        "rows_per_read": _spread(3, 0, 0.5, 1, 1.5, 2),
+        "billed_per_read": {"0": 1, "1": 1},
+        "rows_per_read": {"0": 1, "1": 1, "2-4": 1},
         "empty_reads": 1,
+        "answer_gap": {"0-1s": 1, "20-30s": 1},
     }
-    assert digest["polling"]["endpoints"][0]["answer_gap"] == _spread(3, 10.0, 10.0, 10.0, 12.5, 15.0)
-    assert digest["polling"]["recommended"] == [{"seconds": 10, "answers": 2}, {"seconds": 15, "answers": 1}]
-    assert digest["breaks"] == [  # the halftime row doesn't say when it was written: NFLMeta's observation dates it
-        {
-            "kind": "nfl halftime",
+    assert counts["billing"]["live-scores"]["answer_gap"] == {"10-20s": 3}
+    assert counts["recommended_pace"] == {"10-20s": 3}  # 10 s twice and 15 s once
+    assert counts["breaks"] == {  # the halftime row doesn't say when it was written: NFLMeta's observation dates it
+        "nfl halftime": {
             "count": 1,
             "onsets_observed": 1,
-            "onset_to_receipt": _same(20.0),
-            "onset_to_next_action": _spread(0),
-            "receipt_to_next_action_receipt": _spread(0),
+            "onset_to_receipt": {"20-30s": 1},
+            "onset_to_next_action": {},
+            "receipt_to_next_action_receipt": {},
         }
-    ]
-    assert digest["latency"]["plays"] == 0 and digest["latency"]["score_moves"] == 0
-    assert digest["cadence"] == {
-        "quarters": [],
-        "halves": [{"half": 1, "wall": None}, {"half": 2, "wall": None}],
-        "game_wall": None,
     }
-    assert "plays gone from one: -" in summary(digest)
+    assert counts["latency"]["plays"] == 0 and counts["latency"]["score_moves"] == 0
+    assert counts["cadence"] == {"snap_gap": {}, "quarter_wall": {}}
 
 
 def test_the_guard_refuses_a_digest_holding_anything_off_its_lists(tmp_path: Path) -> None:
-    digest = mine(_game(tmp_path))
-    values = allowed(digest)
-    check_digest(digest, measures=MEASURES, values=values)
-    with pytest.raises(DigestLeak, match=r"string at digest\.away"):
-        check_digest({**digest, "away": PHRASE}, measures=MEASURES, values=values)
-    with pytest.raises(DigestLeak, match="a key in digest.latency isn't a declared measure"):
-        check_digest({**digest, "latency": {PHRASE: 1}}, measures=MEASURES, values=values)
-    with pytest.raises(DigestLeak, match=r"value at digest\.breaks\[0\]"):
-        check_digest({**digest, "breaks": [object()]}, measures=MEASURES, values=values)
+    path = mine_recording(_game(tmp_path), tmp_path / "out")
+    assert path is not None
+    digest = read_digest(path, measures=MEASURES)
+    check_digest(digest, measures=MEASURES)
+    counts = digest["counts"]
+    with pytest.raises(DigestLeak, match="a name in counts isn't a declared measure"):
+        check_digest({**digest, "counts": {**counts, "PIT": 1}}, measures=MEASURES)
+    with pytest.raises(DigestLeak, match=r"the value at counts\.latency\.plays isn't a count"):
+        check_digest({**digest, "counts": {**counts, "latency": {"plays": PHRASE}}}, measures=MEASURES)
+    with pytest.raises(DigestLeak, match=r"the value at counts\.latency\.plays isn't a count"):
+        check_digest({**digest, "counts": {**counts, "latency": {"plays": 6.5}}}, measures=MEASURES)
 
 
 def test_every_kind_of_score_and_a_play_a_penalty_wiped_out(tmp_path: Path) -> None:
@@ -472,22 +424,17 @@ def test_every_kind_of_score_and_a_play_a_penalty_wiped_out(tmp_path: Path) -> N
         rec.scoreboard(at, game_row(**teams, scores=(0, 13), injuries=(injury(at - 5, state),)))
         rec.plays(at + 0.5, row)
     rec.scoreboard(75, game_row(**teams, scores=(0, 13), injuries=(injury(74),)))
-    rec.scoreboard(110, game_row(**teams, scores=(3, 13)))
-    digest = mine(rec.folder)
-    assert digest["events"]["scoring"] == [
-        {"kind": "touchdown", "count": 1},
-        {"kind": "field goal", "count": 1},
-        {"kind": "safety", "count": 1},
-        {"kind": "two-point try", "count": 1},
-    ]
-    latency = digest["latency"]
+    rec.scoreboard(105, game_row(**teams, scores=(0, 13), period=2))
+    rec.plays(105.5, change(7, 60, written=105, quarter=2))  # a quarter of one play has no wall to measure
+    rec.scoreboard(110, game_row(**teams, scores=(3, 13), period=2))
+    counts = mine(rec.folder)
+    assert sum(counts["cadence"]["quarter_wall"].values()) == 1
+    latency = counts["latency"]
     assert (latency["score_moves"], latency["scoreboard_first"], latency["never_explained"]) == (4, 3, 1)
-    assert latency["scoreboard_lead"] == _spread(3, 0.5, 0.5, 0.5, 0.5, 0.5)
-    assert digest["score_rows"][0] == {"quarter": 1, "scoreboard_lead": None}
-    assert digest["order"]["revision_delay"] == _same(20.0)  # by arrival, the rows not saying when written
-    assert digest["order"]["history_reads"] == 0
-    injuries = [row for row in digest["break_rows"] if row["kind"] == "nfl injury timeout"]
-    assert len(injuries) == 2  # questionable, out, then questionable again: the same report twice
+    assert latency["scoreboard_lead"] == {"0-1s": 3}  # 0.5 s each
+    assert counts["order"]["revision_delay"] == {"20-30s": 1}  # 20 s, by arrival, the rows not saying when written
+    assert counts["order"]["history_reads"] == 0
+    assert counts["breaks"]["nfl injury timeout"]["count"] == 2  # questionable, out, then questionable again
 
 
 def test_a_recording_the_provider_cant_read_cant_be_mined(tmp_path: Path) -> None:

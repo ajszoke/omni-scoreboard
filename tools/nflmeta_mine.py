@@ -1,19 +1,18 @@
-"""Mine an NFLMeta recording, or the NFL runner's log, into our own telemetry before the raw data has to go.
+"""Mine an NFLMeta recording, or a run of the NFL runner, into our own counts before the raw data has to go.
 
     .venv/bin/python tools/nflmeta_mine.py recording build/recordings/nflmeta/2026-11-15-PIT-CIN
-    .venv/bin/python tools/nflmeta_mine.py runner-log build/logs/football-live.log --first-date 2026-11-15
+    .venv/bin/python tools/nflmeta_mine.py runner-log build/logs/nflmeta/2026-11-19-NYJ-NE
 
-A recording becomes ``build/telemetry/nflmeta/<folder>.json``, and the runner's log one
-``build/telemetry/runner-log/<date>.json`` a night, each with a Markdown summary beside it (`omni.telemetry`). They
-hold only our own measurements (counts, our kinds, spans), never the provider's words, so they may be kept after
-the recording and the log are deleted. A digest already written is left as it is. This prints the paths and a few
-counts from the digests, nothing from the recording or the log.
+A recording's counts go into its day's digest, ``build/telemetry/nflmeta/<date>.json``, and a run's log's, night by
+night, into ``build/telemetry/nfl-runner/<date>.json``, each with a Markdown summary beside it (`omni.telemetry`).
+They hold counts alone (no ids, times of day or scores, and spans counted in buckets), pooled with everything else
+mined for the day, so they may be kept after the recording and the log are deleted. The folder is marked mined, so
+the expiry sweep doesn't count it again. This prints the digests' paths and nothing from the recording or the log.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from collections.abc import Sequence
 from datetime import date
@@ -22,39 +21,34 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT))  # so `omni` resolves when this script is run directly
 
+from omni.app.expiry import TELEMETRY
+from omni.telemetry.digest import folder_day
 from omni.telemetry.nflmeta_mine import mine_recording
 from omni.telemetry.runner_log_mine import mine_runner_log
-
-_TELEMETRY = _ROOT / "build" / "telemetry"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--out", type=Path, default=TELEMETRY, help="the telemetry root (default build/telemetry)")
     kinds = parser.add_subparsers(dest="what", required=True)
     recording = kinds.add_parser("recording", help="mine one NFLMeta recording folder")
     recording.add_argument("folder", type=Path)
-    recording.add_argument("--out", type=Path, default=_TELEMETRY / "nflmeta")
-    log = kinds.add_parser("runner-log", help="mine the NFL runner's log, a digest per night")
-    log.add_argument("log", type=Path)
-    log.add_argument("--first-date", type=date.fromisoformat, required=True, help="the date of the log's first night")
-    log.add_argument("--out", type=Path, default=_TELEMETRY / "runner-log")
+    log = kinds.add_parser("runner-log", help="mine a run's log folder (its runner.log), night by night")
+    log.add_argument("folder", type=Path)
+    log.add_argument("--first-date", type=date.fromisoformat, help="its first night (default: the folder's date)")
     args = parser.parse_args(argv)
     if args.what == "recording":
         path = mine_recording(args.folder, args.out)
         if path is None:
-            print(f"{args.folder.name}: not an NFLMeta recording; nothing written")
+            print(f"{args.folder.name}: not an NFLMeta recording, or marked mined already; nothing written")
             return 1
-        digest = json.loads(path.read_text())
-        breaks = sum(kind["count"] for kind in digest["breaks"])
-        print(
-            f"{path}\n{path.with_suffix('.md')}\n{digest['replay']['scoreboards']} scoreboards,"
-            f" {digest['latency']['plays']} plays, {breaks} breaks"
-        )
+        print(f"{path}\n{path.with_suffix('.md')}")
         return 0
-    for path in mine_runner_log(args.log, args.out, args.first_date):
-        digest = json.loads(path.read_text())
-        lines = digest["lines"]
-        print(f"{path}  {digest['runs']} runs, {lines['parsed']} lines read, {lines['unparsed']} not")
+    first = args.first_date or folder_day(args.folder, date.min)
+    if first == date.min:
+        parser.error("give --first-date: the folder isn't named for its first night")
+    for path in mine_runner_log(args.folder, args.out, first):
+        print(f"{path}\n{path.with_suffix('.md')}")
     return 0
 
 

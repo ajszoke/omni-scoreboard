@@ -83,9 +83,16 @@ are kept under ``--state-dir`` so a restart doesn't forget them. ``--nflmeta-pla
 NFLMeta key, free unless you say otherwise. On Builder every live NFL game's plays are read, so each card has its
 timeouts, challenges and play line; on Free only a favorite's are.
 
-The app runs the expiry sweep (`omni.app.expiry.ExpirySweeper`) over ``build/recordings/`` and the NFL runner's log
-folder as it starts, every hour while it runs, and as it stops: each stamped folder past its delete-by is mined into
-our own telemetry, then deleted, with a line naming it. A sweep that fails is logged, and the board carries on.
+The app runs the expiry sweep (`omni.app.expiry.ExpirySweeper`) over ``build/recordings/``, the NFL runner's log
+folder and the shared app's as it starts, every hour while it runs, and as it stops: each stamped folder past its
+delete-by is mined into our own counts, then deleted, with a line naming it. A sweep that fails is logged, and the
+board carries on.
+
+The log names NFLMeta's games and plays and the time of day, so it's a copy of NFLMeta's data to keep no longer than
+its recordings. ``--log-dir build/logs/shared`` has the app write it itself (`omni.app.app_log`): before anything else
+it points its stdout and stderr at ``app.log`` in a new folder under the root, stamped to expire with NFLMeta's
+recordings when NFL is among the leagues, and moves to a new folder every day. Never append its output to a file of
+your own: nothing sweeps it. A root outside the sweep's gets a line saying the folders are the user's to delete.
 """
 
 from __future__ import annotations
@@ -103,8 +110,9 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence, cast
 from zoneinfo import ZoneInfo
 
 from omni.core.clock import SystemClock
+from omni.app.app_log import AppLog
 from omni.app.display import MatrixDevice, MatrixDisplaySink
-from omni.app.expiry import ExpirySweeper
+from omni.app.expiry import EXPIRY_ROOTS, ExpirySweeper
 from omni.app.frame_stream import StreamDisplay, StreamDisplaySink, stream_display
 from omni.app.planned_mlb import MarketReader
 from omni.app.planned_nfl import PLAY_MARKET_POLICY
@@ -169,6 +177,13 @@ _KEYS = {League.NFL: "NFLMETA_API_KEY", League.NBA: "BALLDONTLIE_API_KEY"}
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="omni.app", description="Run the Omni scoreboard loop.")
     parser.add_argument("--profile", required=True, choices=[profile.value for profile in PanelProfile])
+    parser.add_argument(
+        "--log-dir",
+        type=Path,
+        default=None,
+        help="write the log to app.log in a new folder under this root, stamped to expire when NFL is on, and a new"
+        " folder every day (use build/logs/shared, the root the expiry sweep covers; default: stdout)",
+    )
     display = parser.add_mutually_exclusive_group()
     display.add_argument("--emulated", action="store_true", help="render on the RGBMatrixEmulator (the default)")
     display.add_argument(
@@ -353,6 +368,26 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     return args
 
 
+def _log_args(argv: Sequence[str] | None) -> tuple[Path | None, bool]:
+    """The log's root (``--log-dir``), and whether its folders are stamped: when NFL is among the leagues, or the
+    leagues can't be read (the full parse will say why, into the stamped log). Read before anything is written, so
+    that nothing is."""
+    early = argparse.ArgumentParser(add_help=False)
+    early.add_argument("--log-dir", type=Path, default=None)
+    early.add_argument("--leagues", default="mlb")
+    known, _ = early.parse_known_args(argv)
+    try:
+        stamped = League.NFL in _parse_leagues(known.leagues)
+    except ValueError:
+        stamped = True
+    return known.log_dir, stamped
+
+
+def _swept(root: Path, roots: Iterable[Path] = EXPIRY_ROOTS) -> bool:
+    """Whether the expiry sweep covers log folders under ``root``."""
+    return root.resolve() in {swept.resolve() for swept in roots}
+
+
 def _policy_flag(flag: str, *, note: Callable[[AppliedMigration], None]) -> str:
     """The ``--board-policy`` flag a run decides with: ``flag``, or the policy a retired one is read as, which ``note``
     is handed as a migration."""
@@ -534,6 +569,14 @@ def _board_policy(args: argparse.Namespace) -> BoardPolicy:
 
 
 def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives the live emulator + network
+    log_dir, stamped = _log_args(argv)
+    app_log = None
+    if log_dir is not None:
+        app_log = AppLog(log_dir, SystemClock(), stamped=stamped, say=log_line)
+        app_log.open()  # before anything else is written, so all of it lands in the stamped folder
+        app_log.start()
+        if stamped and not _swept(log_dir):
+            log_line(f"omni.app: the sweep doesn't cover {log_dir}: delete its folders by hand within the week")
     args = _parse_args(argv)
     profile = PanelProfile(args.profile)
     keys = _keys(args.leagues)
@@ -691,6 +734,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
         if nba_fouls is not None:
             nba_fouls.flush(clock.read())  # each live NBA game's foul count, for the next run to take up
         sweeper.stop()
+        if app_log is not None:
+            app_log.stop()
     return 0
 
 

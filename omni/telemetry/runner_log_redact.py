@@ -1,9 +1,8 @@
 """A redacted run log: the NFL runner's log line for line, in our own words, with none of NFLMeta's text or ids.
 
-A night's digest (`runner_log_mine`) keeps its counts and spreads, but a review sometimes needs the timeline itself,
-line by line. NFLMeta's terms allow no standing copy of its data, so the runner's own log goes at its delete-by;
-the same log in our own words can stay. `redact` writes each line from what `runner_log_mine.read_line` read in
-it, in any of the runner's formats, one line out for each line in, in order, under the same stamp. It keeps:
+A night's digest (`runner_log_mine`) keeps counts alone, but a review sometimes needs the timeline itself, line by
+line, in a one-off bundle. `redact` writes each line from what `runner_log_mine.read_line` read in it, in any of the
+runner's formats, one line out for each line in, in order, under the same stamp. It keeps:
 - each line's kind and our own words: the fixed lines, the display's, the halftime hold's and the final's, and the
   versions, config and quota lines;
 - a strip entry's mark (``>``, ``=``, ``-``, ``x``, ``~``) and our kind for the entry (`FootballEventKind`, read
@@ -24,8 +23,12 @@ the schema, the nights, the formats read, and the promise:
 A redacted log reads the same when redacted again. That is the check: `lines_to_redact` counts the lines a log
 would change under redaction, and a log that carries no provider words or ids has none. Every redaction is
 checked that way before it's handed back (`RedactionLeak`), and ``tools/redact_run_log.py --check`` runs it over
-anything before it's bundled or shared. The expiry sweep's miner (`omni.telemetry.miners`) writes each night's
-redacted log beside its digest (`write_redacted_nights`).
+anything before it's bundled or shared.
+
+A redacted log still retells the game in order (its clubs, score, clock and plays), and the owner's rule
+(2026-12-13) holds that a trail like that is a copy of NFLMeta's data whatever words it's in. So nothing keeps one:
+the expiry sweep mines counts alone, and a redaction made for a bundle goes with the bundle, within the raw log's
+week.
 """
 
 from __future__ import annotations
@@ -34,7 +37,6 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from pathlib import Path
 
 from omni.telemetry.runner_log_mine import (
     IdKind,
@@ -47,19 +49,9 @@ from omni.telemetry.runner_log_mine import (
     read_nights,
 )
 
-__all__ = [
-    "REDACTED_SUFFIX",
-    "SCHEMA",
-    "Redaction",
-    "RedactionLeak",
-    "lines_to_redact",
-    "redact",
-    "redact_nights",
-    "write_redacted_nights",
-]
+__all__ = ["SCHEMA", "Redaction", "RedactionLeak", "lines_to_redact", "redact"]
 
 SCHEMA = "omni-redacted-run-log/1"
-REDACTED_SUFFIX = ".redacted.log"  # a night's redacted log, named for its date, beside its digest
 _PROMISE = "no NFLMeta text or ids"
 _NO_FORMAT = "none"  # a log with no run in it
 _DAY = r"\d{4}-\d{2}-\d{2}"
@@ -146,18 +138,6 @@ def redact(lines: Sequence[str], *, first_date: date | None = None) -> Redaction
     return _redaction(lines, read_nights(lines), first_date)
 
 
-def redact_nights(lines: Sequence[str], first_date: date) -> list[tuple[date, Redaction]]:
-    """Each night of the runner's log ``lines`` redacted as a log of its own, dated from ``first_date``. A night's
-    lines are one stretch of the log, so together the nights' lines are the log's."""
-    nights: list[tuple[date, Redaction]] = []
-    start = 0
-    for night in read_nights(lines):
-        day = first_date + timedelta(days=night.day)
-        nights.append((day, _redaction(lines[start : start + night.size], [night], first_date)))
-        start += night.size
-    return nights
-
-
 def lines_to_redact(lines: Sequence[str]) -> int:
     """How many of a log's lines would change under redaction: none for a log that carries no NFLMeta text or id.
 
@@ -168,21 +148,3 @@ def lines_to_redact(lines: Sequence[str]) -> int:
     header = _HEADER.fullmatch(lines[0])
     sound = header is not None and set(header["formats"].split(", ")) <= _FORMATS
     return (0 if sound else 1) + _changed(lines[1:])
-
-
-def write_redacted_nights(log: Path, out_dir: Path, first_date: date) -> list[Path]:
-    """Write each night of the runner's log at ``log`` redacted, to ``out_dir/<date>.redacted.log``: the paths.
-
-    A night already written isn't written again: its redacted log stays as it is.
-    """
-    paths: list[Path] = []
-    lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
-    for day, redaction in redact_nights(lines, first_date):
-        target = out_dir / f"{day.isoformat()}{REDACTED_SUFFIX}"
-        if not target.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            partial = target.with_name(target.name + ".partial")
-            partial.write_text("\n".join(redaction.lines) + "\n", encoding="utf-8")
-            partial.replace(target)
-        paths.append(target)
-    return paths

@@ -107,7 +107,7 @@ sources as authoritative; cite `path:line`. <Prior verdict at round-(N-1)-verdic
 ## 2. What's in the bundle
 ```
 plans/    <trio>
-sources/  kernel/ (frozen) · AGENTS.md · STATUS.md · ARCHITECTURE (as-built) · omni-tree.txt · <key modules> · test-snapshot.md
+sources/  repo/ (kernel/ frozen · AGENTS.md · STATUS.md · ARCHITECTURE as-built · <key modules>) · omni-tree.txt · test-snapshot.md
 ```
 
 ## 3. Drift catalog (my self-review)

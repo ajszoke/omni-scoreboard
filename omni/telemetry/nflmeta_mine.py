@@ -3,8 +3,8 @@
 NFLMeta's terms allow ordinary caching but no standing copy, so a recording (`tools/nflmeta_record.py`, or
 ``python -m omni.app.football --record``) is deleted by its stamp's date. What may be kept is what we measured
 about it (`omni.providers.rights.Telemetry.OWN_DECISIONS`): how the feed and the game's breaks behaved, as our
-own kinds, counts and spans. `mine_recording` turns a recording folder into that digest
-(`build/telemetry/nflmeta/<folder>.json`, schema ``omni-mined/1``) and a short Markdown summary beside it.
+own kinds and counts. `mine` counts a recording folder, and `mine_recording` adds the counts to the day's digest
+(schema ``omni-mined/2``).
 
 **Through the provider.** The recorded scoreboards are replayed in arrival order through `NflMetaLiveProvider`,
 behind a fetcher that answers as the recording did: each scoreboard as it arrived, and the play feed with every
@@ -14,7 +14,7 @@ sees each row when the recording first had it. Each change row is also typed on 
 reader, to follow every play's revisions; only what the provider doesn't type (a row's change id and the time the
 feed wrote it) is read raw, in `_untyped`.
 
-**What it measures:**
+**What it counts:**
 - **Breaks**, per `BreakKind`: a team or official timeout, the two-minute warning, a review's ruling (a play
   first seen with its ruling counts too), an injury report, a quarter break and halftime. For each, its onset (the
   feed's write time for the break's row: the play row, or for a quarter break or halftime the scoreboard row),
@@ -27,24 +27,23 @@ feed wrote it) is read raw, in `_untyped`.
   scoreboard, how long before (or after) the plays accounted for it.
 - **Order and corrections:** plays first seen after a later play; revisions after a play was first seen; plays
   missing from a later read of the whole feed (a read from its start, paged to its end), and whether they came back.
-- **Cadence:** the gaps between snaps, by when the feed wrote them, each quarter's wall length against its game
-  clock, the halves' and the game's.
-- **Event mix:** the provider's events per kind and quarter, its notes per kind, and scoring plays per kind.
+- **Cadence:** the gaps between snaps, by when the feed wrote them, and each quarter's wall length.
+- **Event mix:** the provider's events and notes per kind.
 - **Billing and polling:** requests, billed rows, rows per read and empty reads per endpoint; the gaps between
   answers; the pace the feed recommended.
-- **Coverage:** per `FootballField`, the share of snapshots where it was reported, inferred, defaulted,
-  unavailable or not applicable (`FieldCoverage`).
+- **Coverage:** per `FootballField`, how many snapshots had it reported, inferred, defaulted, unavailable or not
+  applicable (`FieldCoverage`).
 
-**What the digest never holds:** a play's description or any other provider string, a player, a score, yards,
-down and distance, or a per-play sequence. Per-break and per-score rows keep only our kind, the quarter and spans,
-and are sorted, so their order doesn't retell the game. `omni.telemetry.digest.check_digest` enforces the strings.
+**Counts, never a timeline** (`omni.telemetry.digest`). Every span is kept only as a count in its bucket, and every
+count is pooled into the day's digest (`build/telemetry/nflmeta/<date>.json`) with every other recording mined for
+that day. Nothing names the game: no clubs, no ids, no folder name, no score or scoring by kind, no quarter, no
+time of day, no order. A play's description or any other provider string has nowhere to go.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -66,17 +65,16 @@ from omni.providers.nflmeta import _play as provider_play  # the provider's own 
 from omni.providers.nflmeta import NFLMETA_SOURCE, FeedNoteKind, NflLiveSnapshot, NflMetaLiveProvider, PlayFeedPace
 from omni.providers.rights import DataSource, read_stamp
 from omni.telemetry.digest import (
-    SCHEMA,
-    SPREAD_MEASURES,
     DigestKind,
-    Spread,
-    allowed_values,
-    figure,
-    seconds,
-    write_digest,
+    count_histogram,
+    counted,
+    measures_of,
+    mined_into,
+    pool,
+    span_histogram,
 )
 
-__all__ = ["MEASURES", "Endpoint", "ScoringKind", "mine", "mine_recording", "summary"]
+__all__ = ["MEASURES", "Endpoint", "mine", "mine_recording", "recording_day"]
 
 
 class Endpoint(StrEnumMixin, str, Enum):
@@ -84,16 +82,6 @@ class Endpoint(StrEnumMixin, str, Enum):
 
     LIVE_SCORES = "live-scores"
     PLAY_CHANGES = "play-changes"
-
-
-class ScoringKind(StrEnumMixin, str, Enum):
-    """What a scoring play scored."""
-
-    TOUCHDOWN = "touchdown"
-    FIELD_GOAL = "field goal"
-    SAFETY = "safety"
-    EXTRA_POINT = "extra point"
-    TWO_POINT = "two-point try"
 
 
 _EVENT_BREAKS = {
@@ -119,27 +107,25 @@ _NOT_ACTION = frozenset(
         FootballPlayType.COIN_TOSS,
     }
 )
-_HALVES = ((1, frozenset({1, 2})), (2, frozenset({3, 4})))
 _FOLDER = re.compile(r"(?P<date>\d{4}-\d{2}-\d{2})-(?P<away>[A-Za-z]{2,3})-(?P<home>[A-Za-z]{2,3})")
-_SHARE_PLACES = 4
+_PLACES = 3  # spans keep millisecond precision, as the recordings stamp arrivals
 
-MEASURES = SPREAD_MEASURES | frozenset(
-    {
-        "schema",
-        "kind",
-        "folder",
-        "date",
-        "away",
-        "home",
+MEASURES = measures_of(
+    BreakKind,
+    Endpoint,
+    FeedNoteKind,
+    FieldCoverage,
+    FootballEventKind,
+    FootballField,
+    names=(
         "replay",
         "scoreboards",
         "looks_failed",
         "unreadable_lines",
         "unreadable_rows",
         "breaks",
-        "break_rows",
+        "count",
         "onsets_observed",
-        "quarter",
         "onset_to_receipt",
         "onset_to_next_action",
         "receipt_to_next_action_receipt",
@@ -152,7 +138,6 @@ MEASURES = SPREAD_MEASURES | frozenset(
         "together",
         "never_explained",
         "scoreboard_lead",
-        "score_rows",
         "order",
         "late_plays",
         "late_lag",
@@ -163,46 +148,26 @@ MEASURES = SPREAD_MEASURES | frozenset(
         "vanished_plays",
         "returned_plays",
         "cadence",
-        "quarters",
-        "wall",
-        "game_clock",
-        "wall_per_clock_second",
         "snap_gap",
-        "halves",
-        "half",
-        "game_wall",
+        "quarter_wall",
         "events",
         "notes",
-        "scoring",
         "billing",
-        "endpoint",
         "requests",
         "billed_rows",
         "billed_per_read",
         "rows_per_read",
         "empty_reads",
-        "polling",
         "answer_gap",
-        "endpoints",
-        "recommended",
-        "seconds",
-        "answers",
+        "recommended_pace",
         "coverage",
         "snapshots",
-        "fields",
-        "field",
-        *(level.value for level in FieldCoverage),
-    }
+    ),
 )
-_ENUMS: tuple[type[Enum], ...] = (
-    BreakKind,
-    Endpoint,
-    FeedNoteKind,
-    FieldCoverage,
-    FootballEventKind,
-    FootballField,
-    ScoringKind,
-)
+
+
+def _seconds(span: float) -> float:
+    return round(span, _PLACES)
 
 
 # --- reading the recording: the only code here that touches the recorded JSON --------------------------------
@@ -484,14 +449,14 @@ def _plays(changes: Iterable[_Change]) -> dict[int, _Play]:
 
 
 def _span(later: datetime | None, earlier: datetime | None) -> float | None:
-    return seconds((later - earlier).total_seconds()) if later is not None and earlier is not None else None
+    return _seconds((later - earlier).total_seconds()) if later is not None and earlier is not None else None
 
 
 def _between(later: _Change, earlier: _Change) -> float:
     """How long after ``earlier`` the feed wrote ``later``; by when they arrived, if either row doesn't say."""
     if later.written is not None and earlier.written is not None:
-        return seconds((later.written - earlier.written).total_seconds())
-    return seconds((later.received - earlier.received).total_seconds())
+        return _seconds((later.written - earlier.written).total_seconds())
+    return _seconds((later.received - earlier.received).total_seconds())
 
 
 # --- breaks ------------------------------------------------------------------------------------------------------
@@ -499,41 +464,27 @@ def _between(later: _Change, earlier: _Change) -> float:
 
 @dataclass(frozen=True, slots=True)
 class _BreakRow:
-    """One break: its kind, its quarter, and its spans in seconds (None where a time isn't known).
+    """One break: its kind, and its spans in seconds (None where a time isn't known).
 
     ``observed`` marks an onset taken from when NFLMeta observed the scoreboard, its row not saying when it was
-    written; it's counted per kind, not kept per row.
+    written; it's counted per kind.
     """
 
     kind: BreakKind
-    quarter: int
     onset_to_receipt: float | None
     onset_to_next_action: float | None
     receipt_to_next_action_receipt: float | None
     observed: bool = False
 
-    def record(self) -> dict[str, Any]:
-        return {
-            "kind": self.kind.value,
-            "quarter": self.quarter,
-            "onset_to_receipt": self.onset_to_receipt,
-            "onset_to_next_action": self.onset_to_next_action,
-            "receipt_to_next_action_receipt": self.receipt_to_next_action_receipt,
-        }
+
+_BREAK_SPANS = ("onset_to_receipt", "onset_to_next_action", "receipt_to_next_action_receipt")
 
 
 def _break_row(
-    kind: BreakKind,
-    quarter: int,
-    onset: datetime | None,
-    receipt: datetime,
-    after: _Play | None,
-    *,
-    observed: bool = False,
+    kind: BreakKind, onset: datetime | None, receipt: datetime, after: _Play | None, *, observed: bool = False
 ) -> _BreakRow:
     return _BreakRow(
         kind=kind,
-        quarter=quarter,
         onset_to_receipt=_span(receipt, onset),
         onset_to_next_action=_span(after.written if after else None, onset),
         receipt_to_next_action_receipt=_span(after.received if after else None, receipt),
@@ -565,7 +516,7 @@ def _breaks(looks: Sequence[_Look], plays: Mapping[int, _Play]) -> list[_BreakRo
                 after = next((play for play in actions if play.quarter > period), None)
                 onset = look.written or look.snapshot.observed_at
                 observed = look.written is None and onset is not None
-                rows.append(_break_row(kind, period, onset, look.received, after, observed=observed))
+                rows.append(_break_row(kind, onset, look.received, after, observed=observed))
         for event in look.snapshot.events:
             kind = _event_break(event, plays)
             if kind is None:
@@ -573,55 +524,44 @@ def _breaks(looks: Sequence[_Look], plays: Mapping[int, _Play]) -> list[_BreakRo
             if event.play is None:  # an injury report: no play behind it, no onset the feed gives
                 key: tuple[BreakKind, object] = (kind, event.key)
                 after = next((play for play in actions if play.written > look.received), None)
-                row = _break_row(kind, period, None, look.received, after)
+                row = _break_row(kind, None, look.received, after)
             else:
                 key = (kind, event.play)
                 brought = [change.received for change in look.served if change.play.number == event.play]
                 receipt = min(brought, default=look.received)
                 number = event.play
                 after = next((play for play in actions if play.number > number), None)
-                quarter = plays[number].quarter if number in plays else period
-                row = _break_row(kind, quarter, event.written_at, receipt, after)
+                row = _break_row(kind, event.written_at, receipt, after)
             if key not in seen:
                 seen.add(key)
                 rows.append(row)
-    return sorted(rows, key=_break_order)
+    return rows
 
 
-def _break_order(row: _BreakRow) -> tuple[str, int, float, float, float]:
-    """Rows sorted by what they say, not by when they happened, so their order doesn't retell the game."""
-    spans = [row.onset_to_receipt, row.onset_to_next_action, row.receipt_to_next_action_receipt]
-    first, second, third = (span if span is not None else float("-inf") for span in spans)
-    return row.kind.value, row.quarter, first, second, third
-
-
-def _breaks_by_kind(rows: Sequence[_BreakRow]) -> list[dict[str, Any]]:
-    kinds = sorted({row.kind for row in rows}, key=lambda kind: kind.value)
-    summaries = []
-    for kind in kinds:
+def _breaks_by_kind(rows: Sequence[_BreakRow]) -> dict[str, Any]:
+    """Each kind's breaks counted, and their spans counted by bucket."""
+    tally: dict[str, Any] = {}
+    for kind in sorted({row.kind for row in rows}, key=lambda kind: kind.value):
         mine = [row for row in rows if row.kind is kind]
-        summaries.append(
-            {
-                "kind": kind.value,
-                "count": len(mine),
-                "onsets_observed": sum(row.observed for row in mine),
-                **{
-                    name: Spread.of(v for row in mine if (v := getattr(row, name)) is not None).record()
-                    for name in ("onset_to_receipt", "onset_to_next_action", "receipt_to_next_action_receipt")
-                },
-            }
-        )
-    return summaries
+        tally[kind.value] = {
+            "count": len(mine),
+            "onsets_observed": sum(row.observed for row in mine),
+            **{
+                name: span_histogram(v for row in mine if (v := getattr(row, name)) is not None)
+                for name in _BREAK_SPANS
+            },
+        }
+    return tally
 
 
 # --- feed latency, order and corrections ---------------------------------------------------------------------
 
 
-def _score_leads(looks: Sequence[_Look], changes: Sequence[_Change], game: TeamGame) -> list[tuple[int, float | None]]:
-    """For each move of a side's score on the scoreboard (after the first look), its quarter and how long after
-    it the plays accounted for the new total (negative: the plays had it first; None: they never did)."""
+def _score_leads(looks: Sequence[_Look], changes: Sequence[_Change], game: TeamGame) -> list[float | None]:
+    """For each move of a side's score on the scoreboard (after the first look), how long after it the plays
+    accounted for the new total (negative: the plays had it first; None: they never did)."""
     accounted = _accounted(changes, game)
-    moves: list[tuple[int, float | None]] = []
+    moves: list[float | None] = []
     shown: dict[HomeAway, int] | None = None
     for look in looks:
         state = look.snapshot.state
@@ -631,8 +571,7 @@ def _score_leads(looks: Sequence[_Look], changes: Sequence[_Change], game: TeamG
         if shown is not None:
             for side, score in scores.items():
                 if score > shown[side]:
-                    reached = accounted[side].get(score)
-                    moves.append((state.period, _span(reached, look.received)))
+                    moves.append(_span(accounted[side].get(score), look.received))
         shown = {side: max(score, shown[side]) if shown else score for side, score in scores.items()}
     return moves
 
@@ -644,7 +583,7 @@ def _accounted(changes: Sequence[_Change], game: TeamGame) -> dict[HomeAway, dic
     scoring: set[int] = set()  # plays that scored, at some revision: only they can move a total
     for change in sorted(changes, key=lambda change: (change.received, change.change_id)):
         ledger.absorb([change.play])
-        if _scored(change.play):
+        if _scores(change.play):
             scoring.add(change.play.number)
         if change.play.number not in scoring:
             continue
@@ -654,48 +593,33 @@ def _accounted(changes: Sequence[_Change], game: TeamGame) -> dict[HomeAway, dic
     return reached
 
 
-def _scored(play: FootballPlay) -> list[ScoringKind]:
-    """What a play scored as it stands (a play a penalty wiped out scored nothing)."""
+def _scores(play: FootballPlay) -> bool:
+    """Whether a play scored as it stands (a play a penalty wiped out scored nothing)."""
     if play.text.nullified:
-        return []
-    kinds: list[ScoringKind] = []
-    if play.touchdown:
-        kinds.append(ScoringKind.TOUCHDOWN)
-    elif play.play_type is FootballPlayType.SAFETY:
-        kinds.append(ScoringKind.SAFETY)
-    elif play.field_goal is FieldGoalResult.MADE or play.play_type is FootballPlayType.FIELD_GOAL_GOOD:
-        kinds.append(ScoringKind.FIELD_GOAL)
-    if play.extra_point is not None and play.extra_point.scored:
-        kinds.append(ScoringKind.EXTRA_POINT)
-    if play.two_point is not None and play.two_point.scored:
-        kinds.append(ScoringKind.TWO_POINT)
-    return kinds
+        return False
+    return bool(
+        play.touchdown
+        or play.play_type in (FootballPlayType.SAFETY, FootballPlayType.FIELD_GOAL_GOOD)
+        or play.field_goal is FieldGoalResult.MADE
+        or (play.extra_point is not None and play.extra_point.scored)
+        or (play.two_point is not None and play.two_point.scored)
+    )
 
 
-def _latency(
-    looks: Sequence[_Look], changes: Sequence[_Change], plays: Mapping[int, _Play]
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _latency(looks: Sequence[_Look], changes: Sequence[_Change], plays: Mapping[int, _Play]) -> dict[str, Any]:
     published = [_span(play.received, play.first.written) for play in plays.values()]
-    game = looks[0].snapshot.game
-    moves = _score_leads(looks, changes, game)
-    leads = [lead for _, lead in moves if lead is not None]
-    summary = {
+    moves = _score_leads(looks, changes, looks[0].snapshot.game)
+    leads = [lead for lead in moves if lead is not None]
+    return {
         "plays": len(plays),
-        "write_to_receipt": Spread.of(span for span in published if span is not None).record(),
+        "write_to_receipt": span_histogram(span for span in published if span is not None),
         "score_moves": len(moves),
         "scoreboard_first": sum(lead > 0 for lead in leads),
         "plays_first": sum(lead < 0 for lead in leads),
         "together": sum(lead == 0 for lead in leads),
         "never_explained": len(moves) - len(leads),
-        "scoreboard_lead": Spread.of(leads).record(),
+        "scoreboard_lead": span_histogram(leads),
     }
-    rows = sorted(({"quarter": quarter, "scoreboard_lead": lead} for quarter, lead in moves), key=_row_order)
-    return summary, rows
-
-
-def _row_order(row: Mapping[str, Any]) -> tuple[int, float]:
-    lead = row["scoreboard_lead"]
-    return row["quarter"], lead if lead is not None else float("-inf")
 
 
 @dataclass(frozen=True, slots=True)
@@ -728,13 +652,14 @@ def _history_reads(pages: Sequence[_Page]) -> list[_HistoryRead]:
 
 
 def _order_and_corrections(plays: Mapping[int, _Play], pages: Sequence[_Page]) -> dict[str, Any]:
+    """Late plays, revisions and plays gone from a whole read; the last two only when a whole read was made."""
     lags: list[float] = []
     for play in plays.values():
         ahead = [
             other.received for other in plays.values() if other.number > play.number and other.received < play.received
         ]
         if ahead:
-            lags.append(seconds((play.received - min(ahead)).total_seconds()))
+            lags.append(_seconds((play.received - min(ahead)).total_seconds()))
     delays: list[float] = []
     revised = 0
     for play in plays.values():
@@ -749,75 +674,41 @@ def _order_and_corrections(plays: Mapping[int, _Play], pages: Sequence[_Page]) -
             vanished += 1
             gone = min(missing)
             returned += any(page.answer.received > gone and play.number in page.numbers for page in pages)
-    return {
+    order = {
         "late_plays": len(lags),
-        "late_lag": Spread.of(lags).record(),
+        "late_lag": span_histogram(lags),
         "revised_plays": revised,
         "revisions": len(delays),
-        "revision_delay": Spread.of(delays).record(),
+        "revision_delay": span_histogram(delays),
         "history_reads": len(reads),
-        "vanished_plays": vanished if reads else None,
-        "returned_plays": returned if reads else None,
     }
+    if reads:
+        order |= {"vanished_plays": vanished, "returned_plays": returned}
+    return order
 
 
 # --- cadence, events, billing, polling, coverage -------------------------------------------------------------
 
 
-def _wall(plays: Iterable[_Play]) -> float | None:
-    writes = sorted(play.written for play in plays)
-    return _span(writes[-1], writes[0]) if len(writes) > 1 else None
-
-
-def _cadence(looks: Sequence[_Look], plays: Mapping[int, _Play]) -> dict[str, Any]:
-    quarters = []
+def _cadence(plays: Mapping[int, _Play]) -> dict[str, Any]:
+    """The gaps between snaps and each quarter's wall length, counted by bucket across the quarters."""
+    gaps: list[float] = []
+    walls: list[float] = []
     for quarter in sorted({play.quarter for play in plays.values()}):
         mine = [play for play in plays.values() if play.quarter == quarter]
         snaps = sorted(play.written for play in mine if play.action)
-        gaps = [(later - earlier).total_seconds() for earlier, later in zip(snaps, snaps[1:])]
-        clocks = [
-            look.snapshot.state.clock_seconds
-            for look in looks
-            if look.snapshot.state is not None and look.snapshot.state.period == quarter
-        ]
-        elapsed = max(clocks) - min(clocks) if clocks else 0
-        wall = _wall(mine)
-        quarters.append(
-            {
-                "quarter": quarter,
-                "wall": wall,
-                "game_clock": elapsed or None,
-                "wall_per_clock_second": seconds(wall / elapsed) if wall is not None and elapsed else None,
-                "snap_gap": Spread.of(gaps).record(),
-            }
-        )
-    halves = [
-        {"half": half, "wall": _wall(play for play in plays.values() if play.quarter in quarters_of)}
-        for half, quarters_of in _HALVES
-    ]
-    return {"quarters": quarters, "halves": halves, "game_wall": _wall(plays.values())}
+        gaps += [(later - earlier).total_seconds() for earlier, later in zip(snaps, snaps[1:])]
+        writes = sorted(play.written for play in mine)
+        if len(writes) > 1:
+            walls.append((writes[-1] - writes[0]).total_seconds())
+    return {"snap_gap": span_histogram(gaps), "quarter_wall": span_histogram(walls)}
 
 
-def _events(looks: Sequence[_Look], plays: Mapping[int, _Play]) -> dict[str, Any]:
-    events: Counter[tuple[int, FootballEventKind]] = Counter()
-    notes: Counter[FeedNoteKind] = Counter()
-    period = 1
-    for look in looks:
-        if look.snapshot.state is not None:
-            period = look.snapshot.state.period
-        for event in look.snapshot.events:
-            play = plays.get(event.play) if event.play is not None else None
-            events[(play.quarter if play is not None else period, event.kind)] += 1
-        notes.update(note.kind for note in look.snapshot.notes)
-    scoring = Counter(kind for play in plays.values() for kind in _scored(play.latest))
-    return {
-        "events": [
-            {"quarter": quarter, "kind": kind.value, "count": count}
-            for (quarter, kind), count in sorted(events.items(), key=lambda item: (item[0][0], item[0][1].value))
-        ],
-        "notes": [{"kind": kind.value, "count": notes[kind]} for kind in FeedNoteKind if notes[kind]],
-        "scoring": [{"kind": kind.value, "count": scoring[kind]} for kind in ScoringKind if scoring[kind]],
-    }
+def _events(looks: Sequence[_Look]) -> tuple[dict[str, int], dict[str, int]]:
+    """The provider's events and its notes, each counted by kind."""
+    events = counted(event.kind.value for look in looks for event in look.snapshot.events)
+    notes = counted(note.kind.value for look in looks for note in look.snapshot.notes)
+    return events, notes
 
 
 def _gaps(answers: Sequence[_Answer]) -> list[float]:
@@ -825,61 +716,61 @@ def _gaps(answers: Sequence[_Answer]) -> list[float]:
     return [(later - earlier).total_seconds() for earlier, later in zip(arrivals, arrivals[1:])]
 
 
-def _billing_and_polling(answers: Sequence[_Answer], looks: Sequence[_Look]) -> tuple[list[Any], dict[str, Any]]:
-    billing = []
-    polling = []
+def _billing(answers: Sequence[_Answer]) -> dict[str, Any]:
+    """Each endpoint's requests, billed rows and empty reads, its rows and bills per read, and the gaps between its
+    answers."""
+    billing = {}
     for endpoint in Endpoint:
         mine = [answer for answer in answers if answer.endpoint is endpoint]
         billed = [answer.billed for answer in mine if answer.billed is not None]
         rows = [len(_rows(answer.body)) for answer in mine]
-        billing.append(
-            {
-                "endpoint": endpoint.value,
-                "requests": len(mine),
-                "billed_rows": sum(billed) if billed else None,
-                "billed_per_read": Spread.of(billed).record(),
-                "rows_per_read": Spread.of(rows).record(),
-                "empty_reads": rows.count(0),
-            }
-        )
-        polling.append({"endpoint": endpoint.value, "answer_gap": Spread.of(_gaps(mine)).record()})
-    paces = Counter(look.snapshot.poll_every.value for look in looks)
-    recommended = [{"seconds": pace, "answers": paces[pace]} for pace in sorted(paces)]
-    return billing, {"endpoints": polling, "recommended": recommended}
+        billing[endpoint.value] = {
+            "requests": len(mine),
+            "billed_rows": sum(billed),
+            "billed_per_read": count_histogram(billed),
+            "rows_per_read": count_histogram(rows),
+            "empty_reads": rows.count(0),
+            "answer_gap": span_histogram(_gaps(mine)),
+        }
+    return billing
 
 
 def _coverage(looks: Sequence[_Look]) -> dict[str, Any]:
+    """How many snapshots had each field at each level of coverage."""
     states = [look.snapshot.state for look in looks if look.snapshot.state is not None]
-    fields = []
-    for field in FootballField:
-        levels = Counter(state.coverage[field] for state in states)
-        shares = {
-            level.value: round(levels[level] / len(states), _SHARE_PLACES) if states else None
-            for level in FieldCoverage
-        }
-        fields.append({"field": field.value, **shares})
-    return {"snapshots": len(states), "fields": fields}
+    return {
+        "snapshots": len(states),
+        **{field.value: counted(state.coverage[field].value for state in states) for field in FootballField},
+    }
 
 
-# --- the digest ----------------------------------------------------------------------------------------------
+# --- the counts --------------------------------------------------------------------------------------------------
 
 
-def _named(folder: Path) -> tuple[str, str, str]:
+def _named(folder: Path) -> tuple[date, str, str]:
     """The date and the two clubs a recording folder is named for (``2026-11-15-PIT-CIN``)."""
     named = _FOLDER.fullmatch(folder.name)
     if named is None:
         raise ValueError("a recording folder is named <date>-<away>-<home>")
     try:
-        date.fromisoformat(named["date"])
+        day = date.fromisoformat(named["date"])
         away, home = canonical_abbreviation(named["away"]), canonical_abbreviation(named["home"])
     except (KeyError, ValueError):
         raise ValueError("a recording folder is named for a date and two NFL clubs") from None
-    return named["date"], away, home
+    return day, away, home
+
+
+def recording_day(folder: Path) -> date:
+    """The day a recording folder is named for: its digest's."""
+    return _named(folder)[0]
 
 
 def mine(folder: Path) -> dict[str, Any]:
-    """The digest of the recording in ``folder``; `ValueError` when it can't be mined (no game in it)."""
-    day, away, home = _named(folder)
+    """The counts of the recording in ``folder``; `ValueError` when it can't be mined (no game in it).
+
+    The folder's name finds the game in the recorded scoreboards, and nothing of it is kept.
+    """
+    _, away, home = _named(folder)
     answers, unreadable_lines = _answers(folder)
     scoreboards = sorted((a for a in answers if a.endpoint is Endpoint.LIVE_SCORES), key=lambda a: a.received)
     pages = sorted((a for a in answers if a.endpoint is Endpoint.PLAY_CHANGES), key=lambda a: a.received)
@@ -888,39 +779,24 @@ def mine(folder: Path) -> dict[str, Any]:
     if not looks:
         raise ValueError(f"the provider read none of the recorded scoreboards for {away} @ {home}")
     plays = _plays(changes)
-    break_rows = _breaks(looks, plays)
-    latency, score_rows = _latency(looks, changes, plays)
-    billing, polling = _billing_and_polling(answers, looks)
-    game = looks[0].snapshot.game
+    events, notes = _events(looks)
     return {
-        "schema": SCHEMA,
-        "kind": DigestKind.NFLMETA_RECORDING.value,
-        "folder": folder.name,
-        "date": day,
-        "away": game.away.abbreviation,
-        "home": game.home.abbreviation,
         "replay": {
             "scoreboards": len(scoreboards),
             "looks_failed": failed,
             "unreadable_lines": unreadable_lines,
             "unreadable_rows": unreadable_rows,
         },
-        "breaks": _breaks_by_kind(break_rows),
-        "break_rows": [row.record() for row in break_rows],
-        "latency": latency,
-        "score_rows": score_rows,
+        "breaks": _breaks_by_kind(_breaks(looks, plays)),
+        "latency": _latency(looks, changes, plays),
         "order": _order_and_corrections(plays, feed_pages),
-        "cadence": _cadence(looks, plays),
-        "events": _events(looks, plays),
-        "billing": billing,
-        "polling": polling,
+        "cadence": _cadence(plays),
+        "events": events,
+        "notes": notes,
+        "billing": _billing(answers),
+        "recommended_pace": span_histogram(look.snapshot.poll_every.value for look in looks),
         "coverage": _coverage(looks),
     }
-
-
-def allowed(digest: Mapping[str, Any]) -> frozenset[str]:
-    """The strings a recording's digest may hold: our enums' values and the names the folder vouches for."""
-    return allowed_values(*_ENUMS, names=(digest["folder"], digest["date"], digest["away"], digest["home"]))
 
 
 def _is_nflmeta_recording(folder: Path) -> bool:
@@ -934,84 +810,22 @@ def _is_nflmeta_recording(folder: Path) -> bool:
     return stamp is None or stamp.source is DataSource.NFLMETA
 
 
-def mine_recording(folder: Path, out_dir: Path) -> Path | None:
-    """Mine the recording in ``folder`` into ``out_dir/<folder name>.json`` (and ``.md``): the digest's path.
+def mine_recording(folder: Path, root: Path) -> Path | None:
+    """Add the counts of the recording in ``folder`` to its day's digest under ``root``
+    (``nflmeta/<date>.json``, and ``.md``): the digest's path.
 
-    None when ``folder`` isn't an NFLMeta recording. A folder already mined isn't mined again: its digest stays as
-    it is, and its path is returned. Raises `ValueError` for an NFLMeta recording that can't be mined (a folder
-    not named for its game, or a game no recorded scoreboard lists).
+    None when ``folder`` isn't an NFLMeta recording. A folder already mined (`omni.telemetry.digest.MINED_FILE`)
+    adds nothing again, and its digest's path is returned. Raises `ValueError` for an NFLMeta recording that can't
+    be mined (a folder not named for its game, or a game no recorded scoreboard lists).
     """
     if not folder.is_dir() or not _is_nflmeta_recording(folder):
         return None
-    target = out_dir / f"{folder.name}.json"
-    if target.exists():
-        return target
-    digest = mine(folder)
-    return write_digest(digest, target, summary(digest), measures=MEASURES, values=allowed(digest))
-
-
-# --- the summary -------------------------------------------------------------------------------------------------
-
-
-def _spread(record: Mapping[str, Any]) -> str:
-    return f"{figure(record['p25'])} / {figure(record['median'])} / {figure(record['p75'])}"
-
-
-def summary(digest: Mapping[str, Any]) -> str:
-    """A short Markdown summary of a recording's digest, for a person; it holds nothing the digest doesn't."""
-    latency, order, cadence = digest["latency"], digest["order"], digest["cadence"]
-    lines = [
-        f"# NFLMeta recording {digest['folder']}",
-        "",
-        f"{digest['away']} @ {digest['home']}, {digest['date']}. Our own telemetry, mined from the recording before"
-        " it expires: counts, our own kinds, and spans in seconds (p25 / median / p75).",
-        "",
-        "## Breaks",
-        "",
-        "Onset is when the feed wrote the break's row; the next action is the next snap.",
-        "",
-        "| kind | count | onset to receipt | onset to next action | receipt to next action's receipt |",
-        "|---|---|---|---|---|",
-    ]
-    for kind in digest["breaks"]:
-        lines.append(
-            f"| {kind['kind']} | {kind['count']} | {_spread(kind['onset_to_receipt'])}"
-            f" | {_spread(kind['onset_to_next_action'])} | {_spread(kind['receipt_to_next_action_receipt'])} |"
+    done = mined_into(folder, root)
+    if done is None:
+        done = pool(
+            folder,
+            root,
+            [(DigestKind.NFLMETA_RECORDINGS, recording_day(folder), mine(folder))],
+            measures=MEASURES,
         )
-    lines += [
-        "",
-        "## Feed",
-        "",
-        f"- Plays: {latency['plays']}; the feed's write to our receipt {_spread(latency['write_to_receipt'])}.",
-        f"- Score moves: {latency['score_moves']}; the scoreboard first {latency['scoreboard_first']}, the plays first"
-        f" {latency['plays_first']}, together {latency['together']}, never explained {latency['never_explained']};"
-        f" the scoreboard's lead {_spread(latency['scoreboard_lead'])}.",
-        f"- Late plays: {order['late_plays']} ({_spread(order['late_lag'])}). Revised plays: {order['revised_plays']}"
-        f" ({order['revisions']} revisions, {_spread(order['revision_delay'])} after the first)."
-        f" Whole-feed reads: {order['history_reads']}; plays gone from one: {figure(order['vanished_plays'])},"
-        f" back later: {figure(order['returned_plays'])}.",
-        "",
-        "## Cadence",
-        "",
-        "| quarter | wall | game clock | wall per clock second | snap gap |",
-        "|---|---|---|---|---|",
-    ]
-    for quarter in cadence["quarters"]:
-        lines.append(
-            f"| {quarter['quarter']} | {figure(quarter['wall'])} | {figure(quarter['game_clock'])}"
-            f" | {figure(quarter['wall_per_clock_second'])} | {_spread(quarter['snap_gap'])} |"
-        )
-    halves = ", ".join(f"{figure(half['wall'])}" for half in cadence["halves"])
-    lines += ["", f"Halves: {halves}. Game: {figure(cadence['game_wall'])}.", "", "## Billing and polling", ""]
-    lines += ["| endpoint | requests | billed rows | empty reads | gap between answers |", "|---|---|---|---|---|"]
-    for billed, polled in zip(digest["billing"], digest["polling"]["endpoints"]):
-        lines.append(
-            f"| {billed['endpoint']} | {billed['requests']} | {figure(billed['billed_rows'])} | {billed['empty_reads']}"
-            f" | {_spread(polled['answer_gap'])} |"
-        )
-    levels = [level.value for level in FieldCoverage]
-    lines += ["", f"## Coverage ({digest['coverage']['snapshots']} snapshots)", ""]
-    lines += [f"| field | {' | '.join(levels)} |", "|---|" + "---|" * len(levels)]
-    for field in digest["coverage"]["fields"]:
-        lines.append(f"| {field['field']} | " + " | ".join(figure(field[level]) for level in levels) + " |")
-    return "\n".join(lines) + "\n"
+    return done[0] if done else None

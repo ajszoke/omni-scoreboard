@@ -62,17 +62,29 @@ cd /opt/omni-scoreboard && setsid -f .venv/bin/python -m omni.app --profile quad
     --leagues nfl,nba --nflmeta-plan builder --balldontlie-plan all-star \
     --favorite nfl:CAR --favorite nba:CHA --scroll-speed medium --timezone America/Denver \
     --sink-command "ssh -o ServerAliveInterval=15 omni-board sudo python3 omni/board_frame_sink.py --brightness 80" \
-    >> build/logs/round-robin-live.log 2>&1
+    --log-dir build/logs/shared > /dev/null 2>&1 < /dev/null
 ```
+
+**The log** names NFLMeta's games and plays with the time, so under the owner's rule (2026-12-13) it's a copy of
+NFLMeta's data, kept a week at most. `--log-dir` has the app write it itself, before anything else, to
+`build/logs/shared/<UTC time>/app.log`: the folder is stamped to expire in 7 days before its first byte (when NFL is
+on), the app moves to a new folder every day, and the expiry sweep mines each folder into counts and deletes it.
+Never redirect the app's output to a file of your own: nothing would sweep it. If no new folder appears, run the
+same command in the foreground, without `setsid -f` and the redirect, to see why.
 
 **Leagues:** add `mlb` to `--leagues` in season. NFL needs `NFLMETA_API_KEY` and NBA needs `BALLDONTLIE_API_KEY`,
 both read from the git-ignored `.env`. Never read or print that file; the app reads it.
 
-**After launch,** check the log: its `omni.app:` line should say `meter on` for every league, and its `versions`
-line `policy omni-board-policy/4`, `models NFL wp-fastr-2.1.0@… [shadow:td-ref]` and
+**After launch,** check the log (the newest folder's):
+```bash
+cd /opt/omni-scoreboard && log="$(ls -d build/logs/shared/*/ | tail -1)app.log" && echo "$log" && head -5 "$log"
+```
+Its first line says where it is and when it's deleted by. The `omni.app:` line naming the leagues should say
+`meter on` for every league, and the `versions` line `policy omni-board-policy/4`,
+`models NFL wp-fastr-2.1.0@… [shadow:td-ref]` and
 `| shadow omni-board-policy/5 over omni-board-policy/4`. A model that fails its checks at startup is left out with a
 line saying why (`… isn't running in shadow: its model didn't pass its checks`), and the board runs /4 as before.
-Then check that cards go `up` with a meter color for each side.
+Then check that cards go `up` with a meter color for each side (`tail -f "$log" | grep '^up '`).
 
 **Stop** gracefully. The sink blanks the panel as the stream ends.
 ```bash
