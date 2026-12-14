@@ -525,6 +525,30 @@ def test_the_end_of_a_tied_regulation_says_overtimes_coin_toss_comes_next(profil
     assert _white_lines(_ops(decided, profile), profile) == []
 
 
+def _end_label(profile: PanelProfile, ended: str) -> list[str]:
+    """An end-of label's words as ``profile`` sets them: side by side on the stack, stacked on the others."""
+    return [f"END {ended}"] if profile is PanelProfile.STACK_64X64 else ["END", ended]
+
+
+def _label(state: FootballGameState, profile: PanelProfile) -> list[str]:
+    return [op.text for op in _ops(state, profile).texts() if op.color == YELLOW]
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+def test_the_end_of_a_tied_regulation_is_labeled_regulations_end(profile: PanelProfile) -> None:
+    assert _label(_REGULATION_END, profile) == _end_label(profile, "REG")
+    decided = dataclasses.replace(_REGULATION_END, home_score=23)  # not overtime's lead-in: the quarter's end
+    assert _label(decided, profile) == _end_label(profile, "4th")
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+@pytest.mark.parametrize(("period", "named"), [(5, "OT"), (6, "2OT")])
+def test_a_tied_overtime_periods_end_still_names_its_overtime(profile: PanelProfile, period: int, named: str) -> None:
+    tied = dataclasses.replace(_REGULATION_END, period=period)
+    assert _label(tied, profile) == _end_label(profile, named)
+    assert _white_lines(_ops(tied, profile), profile) == []  # the next overtime carries on: no toss
+
+
 @pytest.mark.parametrize("profile", ALL_PROFILES)
 def test_a_halftime_whose_receiver_isnt_known_shows_its_label_alone_as_before(profile: PanelProfile) -> None:
     unknown = dataclasses.replace(_HALF, receiving=None)

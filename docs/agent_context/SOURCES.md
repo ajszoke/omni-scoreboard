@@ -70,6 +70,7 @@ Odds and win probability (measured 2026-11-01):
   - Kickoff rows list the receiving team in `posteam_abbr`, and punt rows the punting team.
   - Club timeouts appear only in play text ("Timeout #2 by CIN at 01:52."). So does one charged for a lost challenge ("...was Upheld. ... (Timeout #1.)").
   - Over halftime, the scoreboard row has `situation: null`.
+  - At a tied regulation's end (HOU at WSH, 2026-12-13) the row's `period` already read 5 while `status_detail` still told of an end of period, so the board drew END OT; the exact words weren't recorded. The docs type `status_detail` as free text with no listed wording (their one example is `8:42 - 3rd`) and give play-by-play quarters as 1-4, with 5 and 6 for overtime. So the provider takes an end-of break's period from the words where they name one (`End of 4th Quarter`, `End of Regulation`, `End of 1st Overtime`) and from `period` only where they don't.
   - The scoreboard row also carries an `injuries` list: player, team, injury, `state` such as `questionable_to_return`, and `reported_at`.
   - **Scoring plays, whole game,** traced from our receipts and each row's `changed_at` (times are Mountain):
     - **Q2, nothing skipped:** the TD (play 164200) was written at 19:26:22 and received 6 s later, and its XP came as revision 2 at 19:27:02. The miss the user saw was the board's old logic.

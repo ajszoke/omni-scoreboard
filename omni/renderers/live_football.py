@@ -19,9 +19,10 @@ beside the score of the side with the ball.
   column on the right stacking quarter, clock, down and distance, and the spot. No last-play strip.
 
 At an interval (end of a quarter, halftime) there is no next snap, so the down, distance, spot and
-clock give way to a label. Halftime keeps the challenges (they last the game) but not the timeouts,
-which start over. A final settles the meter, full for the winner (even on a tie), and dims the loser's
-abbreviation and score as the baseball final does; the marks stay in full color.
+clock give way to a label (``END`` / ``1st``, or ``END`` / ``REG`` at a tied regulation's end).
+Halftime keeps the challenges (they last the game) but not the timeouts, which start over. A final
+settles the meter, full for the winner (even on a tie), and dims the loser's abbreviation and score as
+the baseball final does; the marks stay in full color.
 
 No one has the ball over halftime or before overtime, so no football shows. In its place the card says
 what's next, in white under the label: who receives the second half's kickoff (``CAR RECEIVES`` over
@@ -339,13 +340,16 @@ def _side_color(state: FootballGameState, side: HomeAway) -> RGBColor:
 def _interval_words(state: FootballGameState, payload: LiveFootballCardPayload, now: datetime) -> tuple[str, ...]:
     """A break as words to stack or set side by side: ``HALF`` / ``TIME``, ``END`` / ``1st``, ``FINAL`` / ``OT``.
 
-    A halftime whose end the payload knows counts down to it instead, ``HALF`` / ``12:34``.
+    A halftime whose end the payload knows counts down to it instead, ``HALF`` / ``12:34``. A tied regulation's end
+    is ``END`` / ``REG``: overtime comes next, so it's regulation that has ended rather than one more quarter.
     """
     if state.interval is FootballInterval.HALFTIME:
         ends = payload.break_ends_at
         return ("HALF", _countdown(ends - now)) if ends is not None and now < ends else ("HALF", "TIME")
     if state.interval is FootballInterval.FINAL:
         return ("FINAL", "OT") if state.is_overtime else ("FINAL",)
+    if state.overtime_next:
+        return "END", "REG"
     number, suffix = period_parts(state.period)
     return "END", number + suffix
 

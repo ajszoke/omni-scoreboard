@@ -952,6 +952,75 @@ def test_only_regulations_end_waits_on_a_toss_and_a_later_overtime_period_carrie
     assert state is not None and state.set_piece is None  # no kickoff opens it
 
 
+_TIED = {"away_team": {"abbr": "PIT", "score": 10}}
+
+
+@pytest.mark.parametrize(
+    ("detail", "row_period"),
+    [
+        ("End of 4th Quarter", 4),
+        ("End of 4th Quarter", 5),  # the row's period already overtime's
+        ("End of 4th", 5),
+        ("End of Regulation", 4),
+        ("End of Regulation", 5),
+    ],
+)
+def test_regulations_end_is_regulations_whatever_period_the_row_has_moved_on_to(detail: str, row_period: int) -> None:
+    state = _polled(_row(status_detail=detail, period=row_period, clock="0:00", **_TIED))
+    assert state is not None
+    assert (state.period, state.interval, state.overtime_next) == (4, FootballInterval.END_OF_QUARTER, True)
+    assert (state.possession, state.down, state.receiving) == (None, None, None)  # overtime's toss decides
+    assert _covered(state, FootballField.PERIOD, FootballField.RECEIVING) == (
+        FieldCoverage.REPORTED,
+        FieldCoverage.UNAVAILABLE,
+    )
+
+
+@pytest.mark.parametrize(
+    ("detail", "row_period", "period"),
+    [
+        ("End of 1st Overtime", 5, 5),
+        ("End of OT", 5, 5),
+        ("End of Overtime", 5, 5),
+        ("End of 1st OT", 6, 5),  # the row's period already the next overtime's
+        ("End of 2nd Overtime", 6, 6),
+        ("End of 2nd OT", 6, 6),
+        ("End of 2OT", 6, 6),
+        ("End of 2nd", 6, 6),  # a bare ordinal the row's period places in overtime
+        ("End of 1st", 5, 5),
+    ],
+)
+def test_an_overtime_periods_end_is_that_overtimes(detail: str, row_period: int, period: int) -> None:
+    state = _overtime(row_period, week=20, status_detail=detail, clock="0:00", **_TIED)
+    assert state is not None
+    assert (state.period, state.interval, state.overtime_next) == (period, FootballInterval.END_OF_QUARTER, False)
+    assert state.possession is HomeAway.HOME  # the drive goes on into the next period
+
+
+@pytest.mark.parametrize(
+    ("detail", "row_period", "interval"),
+    [
+        ("End of Quarter", 3, FootballInterval.END_OF_QUARTER),  # doesn't say which
+        ("End of 5th", 7, FootballInterval.END_OF_QUARTER),  # no quarter and not the row's overtime
+        ("End of 9th Quarter", 3, FootballInterval.END_OF_QUARTER),
+        ("End of the 4th", 5, FootballInterval.END_OF_QUARTER),
+        ("End of 2nd Half", 6, FootballInterval.END_OF_QUARTER),  # no halftime in overtime
+        ("End of 2nd Half", 2, FootballInterval.HALFTIME),
+        ("Halftime", 2, FootballInterval.HALFTIME),
+    ],
+)
+def test_words_that_name_no_period_keep_the_rows(detail: str, row_period: int, interval: FootballInterval) -> None:
+    state = _polled(_row(status_detail=detail, period=row_period, clock="0:00"))
+    assert state is not None and (state.period, state.interval) == (row_period, interval)
+
+
+def test_a_decided_regulations_end_reads_as_the_4th_quarters_without_waiting_on_a_toss() -> None:
+    state = _polled(_row(status_detail="End of 4th Quarter", period=5, clock="0:00"))  # PIT 0, CIN 10
+    assert state is not None
+    assert (state.period, state.interval, state.overtime_next) == (4, FootballInterval.END_OF_QUARTER, False)
+    assert (state.possession, state.down, state.receiving) == (None, None, None)
+
+
 def _final_drain(feed: FakeFeed) -> NflMetaLiveProvider:
     """A game that goes final at +10 s, its play feed read through, then drained at 10 s polls to +120 s."""
     feed.scores = [_scores(_synced("p1", period=4, clock="0:03", status_detail="0:03 - 4th")), _scores(_final_row())]
