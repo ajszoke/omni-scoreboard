@@ -546,7 +546,9 @@ class NflMetaLiveProvider:
         receiver = None
         if state is not None:
             postseason = game.stage is SeasonStage.POSTSEASON
-            state = _with_plays(state, ledger, postseason=postseason, known=tracked.caught_up_plays)
+            state = _with_plays(
+                state, ledger, postseason=postseason, known=tracked.caught_up_plays, behind=bool(tracked.gaps)
+            )
             receiver = _half_receiver(ledger, known=tracked.caught_up_plays)
         caught_up = _caught_up(row, phase, tracked, ledger)
         if last_read and not caught_up:  # parked short of the game's end: say why
@@ -881,12 +883,19 @@ def _from_plays(value: object) -> FieldCoverage:
 
 
 def _with_plays(
-    state: FootballGameState, ledger: PlayLedger, *, postseason: bool, known: bool = True
+    state: FootballGameState, ledger: PlayLedger, *, postseason: bool, known: bool = True, behind: bool = False
 ) -> FootballGameState:
-    """The state with what only the plays can tell: timeouts, challenges, who has a kickoff coming.
+    """The state with what only the plays can tell: timeouts, challenges, who has a kickoff coming, and the snap a
+    kickoff leaves.
 
     Until the play feed has been read through (``known``), the ledger holds only part of the game, so
     its counts would be guesses: no timeouts or challenges show, and nothing is inferred from it.
+
+    With no down line from the scoreboard (none, or one a score left behind), the plays place the next snap: a kickoff
+    when one is due, and once it has been kicked, the receiver's 1st and 10 where the kick left the ball
+    (`PlayLedger.after_kick`). That 1st and 10 waits while the scoreboard shows points no play accounts for yet
+    (``behind``), since the kickoff may no longer be the newest snap, and at 0:00, when the period has no snap left.
+    The scoreboard's own line replaces it as soon as it gives one.
 
     Over halftime no one has the ball: the plays tell who receives the second half's kickoff
     (``receiving``), and timeouts start over, so none show. At regulation's end overtime has its own
@@ -931,7 +940,9 @@ def _with_plays(
             challenges=None,
         )
     state = _marked(state, counted, timeouts=timeouts, challenges=challenges)
-    if interval is None and state.down is None and (kickoff := ledger.next_kickoff(state.period)) is not None:
+    if interval is not None or state.down is not None:
+        return state  # a break, or the scoreboard's own line
+    if (kickoff := ledger.next_kickoff(state.period)) is not None:
         kicker, kicked_from = kickoff  # the kicking side has the ball, at its own yard line
         to_goal = _FIELD - kicked_from if kicked_from is not None else None
         coverage = {
@@ -939,8 +950,18 @@ def _with_plays(
             FootballField.SPOT: _from_plays(to_goal),
             FootballField.DOWN_DISTANCE: FieldCoverage.NOT_APPLICABLE,  # a kickoff has no down
         }
-        state = _marked(state, coverage, set_piece=SetPiece.KICKOFF, possession=kicker, yards_to_goal=to_goal)
-    return state
+        return _marked(state, coverage, set_piece=SetPiece.KICKOFF, possession=kicker, yards_to_goal=to_goal)
+    period_over = state.known(FootballField.CLOCK) and state.clock_seconds == 0
+    if behind or period_over or (snap := ledger.after_kick(state.period)) is None:
+        return state
+    coverage = {
+        FootballField.POSSESSION: FieldCoverage.INFERRED,
+        FootballField.DOWN_DISTANCE: FieldCoverage.INFERRED,
+        FootballField.SPOT: _from_plays(snap.yards_to_goal),
+    }
+    return _marked(
+        state, coverage, possession=snap.side, down=1, distance=snap.distance, yards_to_goal=snap.yards_to_goal
+    )
 
 
 def _half_receiver(ledger: PlayLedger, *, known: bool) -> HalfReceiver | None:

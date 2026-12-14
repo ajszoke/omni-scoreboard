@@ -12,9 +12,11 @@ from omni.domain.football import PlayTone, TeamChallenges, TeamTimeouts
 from omni.events.football import (
     ConversionResult,
     FieldGoalResult,
+    FieldSpot,
     FootballEventKind,
     FootballPlay,
     FootballPlayType,
+    KickResult,
     PlayText,
     Review,
     ReviewVerdict,
@@ -25,7 +27,7 @@ from omni.events.football import (
     summarize_play,
 )
 from omni.events.football_clubs import PLAY_BY_PLAY_CODES, canonical_play_text, club_code
-from omni.events.football_ledger import PlayerLine, PlayLedger
+from omni.events.football_ledger import NextSnap, PlayerLine, PlayLedger
 from omni.providers.nfl_teams import NflTeamRegistry
 
 _TEAMS = NflTeamRegistry.default()
@@ -902,3 +904,195 @@ def test_a_penalty_moves_the_kickoff(last: FootballPlay, expected: tuple[HomeAwa
     ledger = _ledger()
     ledger.absorb([dataclasses.replace(last, quarter=2)])
     assert ledger.next_kickoff(2) == expected
+
+
+_KICKED_OFF = "K.Kicker kicks 61 yards from CIN 35 to PIT 4. "
+
+
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        (
+            "K.Kicker kicks 65 yards from CIN 35 to end zone, Touchback.",
+            KickResult(touchback=True),
+        ),
+        (
+            "K.Kicker kicks 66 yards from BLT 35 to PIT -1, Touchback to the PIT 20.",
+            KickResult(landed=FieldSpot("PIT", -1), touchback=True, touchback_to=FieldSpot("PIT", 20)),
+        ),
+        (
+            _KICKED_OFF + "R.Returner to PIT 31 for 27 yards (C.Cover).",
+            KickResult(landed=FieldSpot("PIT", 4), ended=FieldSpot("PIT", 31)),
+        ),
+        (
+            "K.Kicker kicks 59 yards from CIN 35 to out of bounds at PIT 6.",
+            KickResult(landed=FieldSpot("PIT", 6), out_of_bounds=True),
+        ),
+        (
+            "K.Kicker kicks onside 12 yards from CIN 35 to CIN 47. RECOVERED by CIN-C.Cover.",
+            KickResult(landed=FieldSpot("CIN", 47), recovered_by="CIN"),
+        ),
+        (
+            _KICKED_OFF + "R.Returner MUFFS catch, recovered by HST-C.Cover at PIT 2. PENALTY on PIT-B.B, Holding,"
+            " 10 yards, enforced at PIT 30.",
+            KickResult(landed=FieldSpot("PIT", 4), ended=FieldSpot("PIT", 2), recovered_by="HOU"),
+        ),
+        ("P.Punter punts 50 yards to CIN 30.", KickResult(landed=FieldSpot("CIN", 30))),
+        ("K.Kicker kicks 65 yards.", KickResult()),
+        ("B.Back up the middle to PIT 31 for 4 yards.", None),
+    ],
+)
+def test_reads_where_a_kick_left_the_ball(words: str, expected: KickResult | None) -> None:
+    assert PlayText(words).kick == expected
+
+
+def _after_kick(*plays: FootballPlay, period: int = 2) -> NextSnap | None:
+    ledger = _ledger()  # PIT away, CIN home
+    ledger.absorb(plays)
+    return ledger.after_kick(period)
+
+
+def _kick(words: str, play_type: str = "kickoff", number: int = 2, **fields: Any) -> FootballPlay:
+    """CIN's kick to PIT in the second quarter; a kickoff's row names the receiving team."""
+    return play(number, words, play_type, quarter=2, **{"offense": "PIT", **fields})
+
+
+@pytest.mark.parametrize(
+    ("kick", "expected"),
+    [
+        (_kick("K.Kicker kicks 65 yards from CIN 35 to end zone, Touchback."), NextSnap(HomeAway.AWAY, 65)),
+        (_kick("K.Kicker kicks 65 yards from CIN 35 to PIT 0. Touchback."), NextSnap(HomeAway.AWAY, 65)),
+        (
+            _kick("K.Kicker kicks 66 yards from CIN 35 to PIT -1, Touchback to the PIT 20."),
+            NextSnap(HomeAway.AWAY, 80),  # a touchback that says where it puts the ball
+        ),
+        (_kick(_KICKED_OFF + "R.Returner to PIT 31 for 27 yards (C.Cover)."), NextSnap(HomeAway.AWAY, 69)),
+        (
+            _kick(_KICKED_OFF + "R.Returner pushed ob at CIN 44 for 59 yards (C.Cover)."),
+            NextSnap(HomeAway.AWAY, 44),  # returned past midfield
+        ),
+        (_kick("K.Kicker kicks 59 yards from CIN 35 to PIT 6, out of bounds."), NextSnap(HomeAway.AWAY, 60)),
+        (
+            _kick(
+                "K.Kicker kicks 59 yards from CIN 35 to out of bounds at PIT 6. PENALTY on CIN, Kickoff Out of Bounds,"
+                " 25 yards, enforced at CIN 35."
+            ),
+            NextSnap(HomeAway.AWAY, 60),  # the flag for it is the rule's spot, not a move from the kick
+        ),
+        (
+            _kick("K.Kicker kicks onside 12 yards from CIN 35 to CIN 47. RECOVERED by CIN-C.Cover."),
+            NextSnap(HomeAway.HOME, 53),  # the kicking team kept it, where it came down
+        ),
+        (
+            _kick("K.Kicker kicks onside 11 yards from CIN 35 to CIN 46. R.Returner to CIN 46 for no gain."),
+            NextSnap(HomeAway.AWAY, 46),
+        ),
+        (
+            _kick(_KICKED_OFF + "R.Returner MUFFS catch, RECOVERED by CIN-C.Cover at PIT 2.", fumble_lost=True),
+            NextSnap(HomeAway.HOME, 2),
+        ),
+        (
+            _kick(_KICKED_OFF + "R.Returner to PIT 25 for 21 yards (C.Cover). FUMBLES (C.Cover).", fumble_lost=True),
+            NextSnap(HomeAway.HOME, 25),  # the row says the receiver lost it, where the words leave it
+        ),
+        (
+            _kick(_KICKED_OFF + "R.Returner to PIT 30 for 26 yards. FUMBLES, RECOVERED by PIT-B.Blocker at PIT 27."),
+            NextSnap(HomeAway.AWAY, 73),
+        ),
+        (
+            _kick("K.Kicker kicks onside 10 yards from CIN 35 to CIN 45. RECOVERED by NYJ-A.Nobody."),
+            NextSnap(HomeAway.AWAY, 45),  # a club neither side is says nothing of who has it
+        ),
+        (
+            _kick(
+                _KICKED_OFF + "R.Returner to PIT 40 for 36 yards (C.Cover). PENALTY on PIT-B.Blocker, Offensive"
+                " Holding, 10 yards, enforced at PIT 30."
+            ),
+            NextSnap(HomeAway.AWAY, 80),  # the receiver's foul, from where it was committed
+        ),
+        (
+            _kick(
+                _KICKED_OFF + "R.Returner to PIT 30 for 26 yards (C.Cover). PENALTY on CIN-C.Cover, Unnecessary"
+                " Roughness, 15 yards, enforced between downs."
+            ),
+            NextSnap(HomeAway.AWAY, 55),  # the kicking team's, from the end of the return
+        ),
+        (
+            _kick(
+                _KICKED_OFF + "R.Returner to PIT 30 for 26 yards. PENALTY on CIN-C.Cover, Unsportsmanlike Conduct,"
+                " 15 yards, enforced on the kickoff."
+            ),
+            NextSnap(HomeAway.AWAY, 70),  # one for a later kickoff
+        ),
+        (
+            _kick(
+                _KICKED_OFF + "R.Returner to PIT 30 for 26 yards. PENALTY on PIT-B.B, Holding, 10 yards, enforced at"
+                " NYJ 30."
+            ),
+            NextSnap(HomeAway.AWAY, None),  # enforced from a spot the board can't place
+        ),
+        (
+            _kick("K.Kicker kicks 65 yards. PENALTY on CIN-C.Cover, Face Mask, 15 yards, enforced between downs."),
+            NextSnap(HomeAway.AWAY, None),
+        ),
+        (_kick(_KICKED_OFF + "R.Returner to NYJ 30 for 26 yards."), NextSnap(HomeAway.AWAY, None)),
+        (_kick(_KICKED_OFF + "R.Returner to PIT -2 for 2 yards."), NextSnap(HomeAway.AWAY, None)),
+        (_kick("K.Kicker kicks 65 yards."), NextSnap(HomeAway.AWAY, None)),  # the words don't place the ball
+        (_kick("Kickoff."), NextSnap(HomeAway.AWAY, None)),
+        (_kick(_KICKED_OFF + "R.Returner to PIT 31 for 27 yards.", offense=None), None),  # nothing names the receiver
+        (
+            _kick(
+                "K.Kicker kicks 99 yards from CIN 35 to PIT -34. R.Returner for 100 yards, TOUCHDOWN.",
+                "kickoff_return_touchdown",
+                touchdown=True,
+            ),
+            None,  # the try comes next
+        ),
+        (
+            _kick(
+                _KICKED_OFF + "R.Returner to PIT 31 for 27 yards. PENALTY on CIN-C.Cover, Offside on Free Kick,"
+                " 5 yards, enforced at CIN 35 - No Play."
+            ),
+            None,  # kicked again: a kickoff is next
+        ),
+        (_kick("P.Punter punts 45 yards to PIT 20.", "punt"), None),  # a punt follows no safety here
+    ],
+)
+def test_knows_the_snap_a_kickoff_leaves(kick: FootballPlay, expected: NextSnap | None) -> None:
+    scored = play(
+        1,
+        "D, TOUCHDOWN. X extra point is GOOD.",
+        "passing_touchdown",
+        quarter=2,
+        offense="CIN",
+        touchdown=True,
+        extra_point=ConversionResult.GOOD,
+    )
+    assert _after_kick(scored, kick) == expected
+
+
+def test_a_snap_left_inside_the_ten_is_goal_to_go_and_an_unplaced_one_is_first_and_ten() -> None:
+    assert NextSnap(HomeAway.HOME, 2).distance == 2
+    assert NextSnap(HomeAway.HOME, 10).distance == 10
+    assert NextSnap(HomeAway.AWAY, 65).distance == 10
+    assert NextSnap(HomeAway.AWAY, None).distance == 10
+
+
+def test_a_safetys_free_kick_leaves_the_ball_with_the_other_team_where_its_words_say() -> None:
+    safety = play(1, "B.Back sacked in the end zone, SAFETY.", "safety", quarter=2, offense="PIT")
+    punted = _kick("P.Punter punts 50 yards from PIT 20 to CIN 30. R.Returner to CIN 38 for 8 yards.", "punt")
+    assert _after_kick(safety, punted) == NextSnap(HomeAway.HOME, 62)  # PIT, caught in its end zone, kicked
+    kicked = _kick("K.Kicker kicks 70 yards from PIT 20 to end zone, Touchback.", offense="CIN")
+    assert _after_kick(safety, kicked) == NextSnap(HomeAway.HOME, None)  # the kickoff's rule spots don't cover it
+    out = _kick("K.Kicker kicks 50 yards from PIT 20 to CIN 30, out of bounds.", offense="CIN")
+    assert _after_kick(safety, out) == NextSnap(HomeAway.HOME, None)
+    unnamed = dataclasses.replace(safety, offense=None)
+    assert _after_kick(unnamed, punted) is None  # nothing says who kicked
+
+
+def test_no_snap_is_left_by_a_kick_the_period_ended_on_or_before_any_kick() -> None:
+    kick = _kick(_KICKED_OFF + "R.Returner to PIT 31 for 27 yards.")
+    timeout = play(3, "Timeout #1 by PIT at 05:00.", "timeout", quarter=2)
+    assert _after_kick(kick, timeout) == NextSnap(HomeAway.AWAY, 69)  # a stoppage leaves it as it was
+    assert _after_kick(kick, play(3, "END QUARTER 2", "end_of_half", quarter=2)) is None
+    assert _after_kick(kick, period=3) is None  # nothing yet in the third
