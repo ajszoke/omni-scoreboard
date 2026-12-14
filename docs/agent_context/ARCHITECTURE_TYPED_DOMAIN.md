@@ -618,14 +618,20 @@ Provider modules own raw API shape. The rest of the system never sees raw JSON. 
   overdue NFLMeta folder into `build/telemetry/` (`omni/telemetry/`), then deletes it.
   - **Who sweeps:** `tools/recordings_due.py --expire`, the NFL runner at start and at exit, and the shared app
     (`ExpirySweeper`) at start, every hour and at exit. The roots are the checkout's own `build/` folders.
-  - **What mining keeps:** a run log's night is kept as a digest and as a redacted log
-    (`omni/telemetry/runner_log_redact.py`). The redacted log is the timeline line for line, in our own words, with
-    NFLMeta's ids as ordinals.
-  - **The gate before bundling or sharing:** `tools/redact_run_log.py --check` fails on any log it can't vouch for.
+  - **What the sweep covers:** NFLMeta's recordings (`build/recordings/`), the NFL runner's run logs
+    (`build/logs/nflmeta/`) and the shared app's log (`build/logs/shared/`, written by `omni/app/app_log.py` with
+    `--log-dir`: a stamped folder before the first byte, a new one every day).
+  - **What mining keeps:** counts alone (`omni/telemetry/digest.py`, `omni-mined/2`), pooled into one digest per
+    kind and day (`build/telemetry/<kind>/<date>.json` and its `.md`). Spans are counted by bucket; nothing names a
+    game, club, play or time of day, and no score is kept. A guard refuses any name off the miners' declared lists.
+    A `MINED.json` in the mined folder keeps it from being counted twice.
+  - **The gate before bundling or sharing:** `tools/redact_run_log.py --check` fails closed on any file it can't
+    vouch for. A redacted runner log (`omni/telemetry/runner_log_redact.py`) is for a one-off bundle; it still
+    retells the game, so none is kept.
 
-  Our decision telemetry (ids, kinds, reasons,
-  timings) is ours to keep; a provider's wording follows its source's archive rule, and lands only in a
-  stamped folder. Beside the terms sits the user's ruling: showing data on the family's boards from a
+  An ordered trail that could recover an NFL game (ids and timings included, in anyone's words) is a copy of
+  NFLMeta's data under the owner's rule (2026-12-13), so it lands only in a stamped folder; the counts are ours to
+  keep. Beside the terms sits the user's ruling: showing data on the family's boards from a
   short-lived copy that expires is display, not redistribution (`ProjectUse.FAMILY_BOARD_DISPLAY`).
 
 Plays travel with each game's feed, not in `ProviderUpdate`.

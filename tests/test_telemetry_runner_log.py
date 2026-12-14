@@ -17,13 +17,14 @@ from typing import Any
 import pytest
 
 from omni.app import football
+from omni.app.run_log import RUN_LOG_FILE
 from omni.app.quota import ProviderAccount, QuotaLedger, account_limits, usage_line
 from omni.app.versions import SourceRevision
 from omni.core.clock import FakeClock
 from omni.events.football import EntryLabel, FootballEventKind
 from omni.providers.nflmeta import FeedNote, FeedNoteKind
-from omni.telemetry.digest import check_digest
-from omni.telemetry.runner_log_mine import MEASURES, allowed, mine_log, mine_runner_log, read_line, summary
+from omni.telemetry.digest import MINED_FILE, read_digest
+from omni.telemetry.runner_log_mine import MEASURES, mine_log, mine_runner_log, read_line
 from tests.nflmeta_recording import PHRASE
 
 FIRST = date(2026, 11, 15)
@@ -201,137 +202,113 @@ NOV_19 = [
 ]
 
 
-def _spread(count: int, *values: float) -> dict[str, Any]:
-    least, p25, median, p75, most = values if values else (None,) * 5
-    return {"count": count, "min": least, "p25": p25, "median": median, "p75": p75, "max": most}
-
-
-def _same(value: float) -> dict[str, Any]:
-    return _spread(1, value, value, value, value, value)
-
-
-def _counts(*rows: tuple[Any, ...], keys: tuple[str, ...] = ("kind",)) -> list[dict[str, Any]]:
-    return [{**dict(zip(keys, row[:-1])), "count": row[-1]} for row in rows]
-
-
 @pytest.fixture
-def nights() -> list[dict[str, Any]]:
+def nights() -> list[tuple[date, dict[str, Any]]]:
     return mine_log(NIGHT_ONE + NIGHT_TWO + NIGHT_THREE, FIRST)
 
 
-def test_runs_are_grouped_into_nights_and_dated_from_the_first(nights: list[dict[str, Any]]) -> None:
-    assert [(night["date"], night["away"], night["home"], night["runs"]) for night in nights] == [
-        ("2026-11-15", "PIT", "CIN", 2),
-        ("2026-11-16", "LAC", "BAL", 1),
-        ("2026-11-17", "CAR", "ATL", 1),
+def test_runs_are_grouped_into_nights_and_dated_from_the_first(nights: list[tuple[date, dict[str, Any]]]) -> None:
+    assert [(day.isoformat(), night["runs"]) for day, night in nights] == [
+        ("2026-11-15", 2),
+        ("2026-11-16", 1),
+        ("2026-11-17", 1),
     ]
-    assert [night["formats"] for night in nights] == [
-        ["nfl runner 2026-11-15"],
-        ["nfl runner 2026-11-16"],
-        ["nfl runner 2026-11-15"],
+    assert [night["formats"] for _, night in nights] == [
+        {"nfl runner 2026-11-15": 2},
+        {"nfl runner 2026-11-16": 1},
+        {"nfl runner 2026-11-15": 1},
     ]
-    one, two, _ = nights
-    assert one["run_rows"] == [
-        {"away": "PIT", "home": "CIN", "profile": "quad_128x64", "delay": 0, "wall": 1891.0, "lines": 26},
-        {"away": "PIT", "home": "CIN", "profile": "quad_128x64", "delay": 0, "wall": 180.0, "lines": 5},
-    ]
+    (_, one), (_, two), _ = nights
+    assert (one["profiles"], one["delay"], one["run_wall"]) == (
+        {"quad_128x64": 2},
+        {"0-1s": 2},
+        {"2-5m": 1, "30-60m": 1},  # 180 s and 1,891 s
+    )
     assert one["lines"] == {"parsed": 28, "unparsed": 4}  # the line before any run, and a traceback
-    assert two["run_rows"] == [
-        {"away": "LAC", "home": "BAL", "profile": "stack_64x64", "delay": 30, "wall": 1380.0, "lines": len(NIGHT_TWO)}
-    ]
+    assert (two["profiles"], two["delay"], two["run_wall"]) == ({"stack_64x64": 1}, {"30-60s": 1}, {"10-30m": 1})
     assert two["lines"] == {"parsed": len(NIGHT_TWO), "unparsed": 0}
 
 
-def test_the_first_nights_strip_feed_and_halftime(nights: list[dict[str, Any]]) -> None:
-    one = nights[0]
+def test_the_first_nights_strip_feed_and_halftime(nights: list[tuple[date, dict[str, Any]]]) -> None:
+    one = nights[0][1]
     assert one["strip"] == {
-        "arrived": _counts(("official_timeout", 1), ("play", 1), ("timeout", 1)),
-        "shown": _counts(("official_timeout", 1), ("play", 1), ("timeout", 1)),
-        "shown_again": [],
-        "dropped": _counts(
-            ("conversion", "during a break", 1), ("play", "the break began", 1), keys=("kind", "reason")
-        ),
-        "cleared": [],
-        "blanked": [],
+        "arrived": {"official_timeout": 1, "play": 1, "timeout": 1},
+        "shown": {"official_timeout": 1, "play": 1, "timeout": 1},
+        "shown_again": {},
+        "dropped": {"conversion": {"during a break": 1}, "play": {"the break began": 1}},
+        "cleared": {},
+        "blanked": {},
     }
-    assert one["frames"] == {"logged": False, "shown_confirmed": 3, "shown_unconfirmed": 0, "unconfirmed_notes": 0}
+    assert one["frames"] == {"shown_confirmed": 3, "shown_unconfirmed": 0, "unconfirmed_notes": 0}
     assert one["feed"] == {
         "answer_lines": 8,
-        "answer_gap": _spread(6, 50.0, 90.0, 245.0, 482.5, 811.0),
-        "errors": _counts(("fetch failed", "play-changes", 503, 1), keys=("kind", "endpoint", "status")),
+        "answer_gap": {"30-60s": 1, "1-2m": 1, "2-5m": 1, "5-10m": 2, "10-30m": 1},  # 50 s to 811 s
+        "errors": {"fetch failed": {"play-changes": {"503": 1}}},
         "refusals": 0,
-        "notes": _counts(("late play", 1)),
+        "notes": {"late play": 1},
         "other_notes": 0,
         "stale_spells": 0,
-        "stale": _spread(0),
+        "stale": {},
         "market_errors": 1,
     }
     assert one["display"] == {"starts": 3, "start_failures": 0, "drops": 1, "write_failures": 0}
-    assert one["halftime"] == {"holds": [{"start": 67111, "end": 67891, "length": 780.0}]}
-    assert one["clock"] == {"backward_steps": 0, "backward": _spread(0), "silences": 0, "silence": _spread(0)}
-    assert one["final"] == {"parked": 1, "drain": _same(120.0)}
+    assert one["halftime"] == {"holds": 1, "hold_length": {"10-30m": 1}}  # 780 s, and never when
+    assert one["clock"] == {"backward_steps": 0, "backward": {}, "silences": 0, "silence": {}}
+    assert one["final"] == {"parked": 1, "drain": {"2-5m": 1}}  # 120 s
     assert one["failures"] == {"step": 0, "paint": 0, "paint_recovered": 0, "caption": 0}
 
 
-def test_the_second_nights_acknowledgements_clears_failures_and_clock(nights: list[dict[str, Any]]) -> None:
-    two = nights[1]
+def test_the_second_nights_acknowledgements_clears_failures_and_clock(
+    nights: list[tuple[date, dict[str, Any]]],
+) -> None:
+    two = nights[1][1]
     assert two["strip"] == {
-        "arrived": _counts(
-            ("conversion", 1),
-            ("injury", 1),
-            ("play", 2),
-            ("review", 2),
-            ("score", 1),
-            ("timeout", 1),
-            ("two_minute_warning", 1),
-        ),
-        "shown": _counts(("play", 2), ("score", 1), ("timeout", 1)),
-        "shown_again": _counts(("timeout", 1)),
-        "dropped": _counts(
-            ("conversion", "other", 1),
-            ("play", "other", 1),
-            ("review", "too late to start", 1),
-            keys=("kind", "reason"),
-        ),
-        "cleared": _counts(
-            ("play", "the field moved on without its play", 1),
-            ("score", "its source went stale", 1),
-            keys=("kind", "reason"),
-        ),
-        "blanked": _counts(("timeout", 2)),
+        "arrived": {
+            "conversion": 1,
+            "injury": 1,
+            "play": 2,
+            "review": 2,
+            "score": 1,
+            "timeout": 1,
+            "two_minute_warning": 1,
+        },
+        "shown": {"play": 2, "score": 1, "timeout": 1},
+        "shown_again": {"timeout": 1},
+        "dropped": {"conversion": {"other": 1}, "play": {"other": 1}, "review": {"too late to start": 1}},
+        "cleared": {"play": {"the field moved on without its play": 1}, "score": {"its source went stale": 1}},
+        "blanked": {"timeout": 2},
     }
-    assert two["frames"] == {"logged": False, "shown_confirmed": 4, "shown_unconfirmed": 1, "unconfirmed_notes": 1}
+    assert two["frames"] == {"shown_confirmed": 4, "shown_unconfirmed": 1, "unconfirmed_notes": 1}
     feed = two["feed"]
     assert feed["answer_lines"] == 6
-    assert feed["answer_gap"] == _spread(4, 120.0, 253.5, 304.0, 380.0, 590.0)  # a step back isn't a gap
-    assert feed["errors"] == _counts(
-        ("fetch failed", "live-scores", None, 1),
-        ("game not listed", None, None, 1),
-        ("other", None, None, 1),
-        ("refused by the quota", None, None, 1),
-        ("unreadable game", None, None, 1),
-        keys=("kind", "endpoint", "status"),
-    )
+    assert feed["answer_gap"] == {"2-5m": 2, "5-10m": 2}  # a step back isn't a gap
+    assert feed["errors"] == {
+        "fetch failed": {"live-scores": {"none": 1}},
+        "game not listed": {"none": {"none": 1}},
+        "other": {"none": {"none": 1}},
+        "refused by the quota": {"none": {"none": 1}},
+        "unreadable game": {"none": {"none": 1}},
+    }
     assert feed["refusals"] == 1
-    assert feed["notes"] == _counts(("final plays incomplete", 1), ("matched play missing", 1))
+    assert feed["notes"] == {"final plays incomplete": 1, "matched play missing": 1}
     assert feed["other_notes"] == 1
-    assert (feed["stale_spells"], feed["stale"]) == (1, _same(70.0))
+    assert (feed["stale_spells"], feed["stale"]) == (1, {"1-2m": 1})  # 70 s
     assert two["display"] == {"starts": 2, "start_failures": 1, "drops": 1, "write_failures": 1}
-    assert two["halftime"] == {"holds": []}
+    assert two["halftime"] == {"holds": 0, "hold_length": {}}
     assert two["clock"] == {
         "backward_steps": 1,
-        "backward": _same(60.0),
+        "backward": {"1-2m": 1},  # 60 s
         "silences": 1,
-        "silence": _same(472.0),
+        "silence": {"5-10m": 1},  # 472 s
     }
-    assert two["final"] == {"parked": 1, "drain": _same(120.0)}
+    assert two["final"] == {"parked": 1, "drain": {"2-5m": 1}}
     assert two["failures"] == {"step": 1, "paint": 1, "paint_recovered": 1, "caption": 1}
 
 
-def test_a_run_across_midnight_keeps_its_hold_whole(nights: list[dict[str, Any]]) -> None:
-    three = nights[2]
-    assert three["halftime"] == {"holds": [{"start": 86370, "end": 86430, "length": 60.0}]}
-    assert three["run_rows"][0]["wall"] == 90.0
+def test_a_run_across_midnight_keeps_its_hold_whole(nights: list[tuple[date, dict[str, Any]]]) -> None:
+    three = nights[2][1]
+    assert three["halftime"] == {"holds": 1, "hold_length": {"1-2m": 1}}  # 60 s, across midnight
+    assert three["run_wall"] == {"1-2m": 1}  # 90 s
     assert three["clock"]["backward_steps"] == 0
 
 
@@ -344,46 +321,63 @@ def test_a_restart_of_the_same_game_the_next_evening_is_the_next_night() -> None
         "omni.app.football: PIT @ CIN (game 1), quad_128x64, delay 0s",
         "19:00:00  PIT @ CIN: pre",
     ]
-    assert [(night["date"], night["runs"]) for night in mine_log(log, FIRST)] == [
+    assert [(day.isoformat(), night["runs"]) for day, night in mine_log(log, FIRST)] == [
         ("2026-11-15", 2),
         ("2026-11-16", 1),
     ]
 
 
-def test_a_start_line_naming_no_club_or_panel_keeps_neither() -> None:
+def test_a_start_line_naming_no_panel_counts_it_as_other() -> None:
     log = ["omni.app.football: XYZ @ CIN (game 1), giant, delay 5s", "20:00:00  XYZ @ CIN: pre"]
-    (night,) = mine_log(log, FIRST)
-    assert (night["away"], night["home"]) == (None, None)
-    assert night["run_rows"] == [{"away": None, "home": None, "profile": None, "delay": 5, "wall": None, "lines": 2}]
-    assert "- @ -" in summary(night)
+    ((_, night),) = mine_log(log, FIRST)
+    assert (night["profiles"], night["delay"], night["run_wall"]) == ({"other": 1}, {"5-10s": 1}, {})
 
 
 def test_a_log_with_no_run_is_one_night_of_unread_lines() -> None:
-    (night,) = mine_log([f"{PHRASE}", "12:00:00  something else"], FIRST)
-    assert (night["runs"], night["lines"], night["away"]) == (0, {"parsed": 0, "unparsed": 2}, None)
+    ((_, night),) = mine_log([f"{PHRASE}", "12:00:00  something else"], FIRST)
+    assert (night["runs"], night["lines"]) == (0, {"parsed": 0, "unparsed": 2})
 
 
-def test_no_log_words_reach_a_digest_or_its_summary(tmp_path: Path) -> None:
-    log = tmp_path / "football-live.log"
-    log.write_text("\n".join(NIGHT_ONE + NIGHT_TWO) + "\n")
-    paths = mine_runner_log(log, tmp_path / "out", FIRST)
-    assert paths == [tmp_path / "out" / "2026-11-15.json", tmp_path / "out" / "2026-11-16.json"]
+def _run_folder(root: Path, lines: list[str]) -> Path:
+    folder = root / "2026-11-15-PIT-CIN"
+    folder.mkdir(parents=True)
+    (folder / RUN_LOG_FILE).write_text("\n".join(lines) + "\n")
+    return folder
+
+
+def test_no_log_words_clubs_or_times_reach_a_digest_or_its_summary(tmp_path: Path) -> None:
+    folder = _run_folder(tmp_path, NIGHT_ONE + NIGHT_TWO)
+    paths = mine_runner_log(folder, tmp_path / "out", FIRST)
+    assert paths == [
+        tmp_path / "out" / "nfl-runner" / "2026-11-15.json",
+        tmp_path / "out" / "nfl-runner" / "2026-11-16.json",
+    ]
     for path in paths:
         written = path.read_text()
         words = path.with_suffix(".md").read_text()
         for text in (written, words):
-            assert PHRASE not in text and "Quokka" not in text and DISPLAY not in text and "J.Doe" not in text
-        check_digest(json.loads(written), measures=MEASURES, values=allowed(json.loads(written)))
-    assert "Halftime holds: 780" in paths[0].with_suffix(".md").read_text()
+            for named in (PHRASE, "Quokka", DISPLAY, "J.Doe", "PIT", "CIN", "LAC", "BAL", "22920", "18:", "67111"):
+                assert named not in text
+        assert read_digest(path, measures=MEASURES)["kind"] == "nfl runner logs"
+    assert "- holds: 1" in paths[0].with_suffix(".md").read_text()
+    assert json.loads((folder / MINED_FILE).read_text())["digests"] == [
+        "nfl-runner/2026-11-15.json",
+        "nfl-runner/2026-11-16.json",
+    ]
 
 
-def test_a_night_already_mined_is_not_mined_again(tmp_path: Path) -> None:
-    log = tmp_path / "football-live.log"
-    log.write_text("\n".join(NIGHT_ONE) + "\n")
-    (path,) = mine_runner_log(log, tmp_path / "out", FIRST)
-    path.write_text("kept as it was\n")
-    assert mine_runner_log(log, tmp_path / "out", FIRST) == [path]
-    assert path.read_text() == "kept as it was\n"
+def test_a_run_already_mined_is_not_counted_again(tmp_path: Path) -> None:
+    folder = _run_folder(tmp_path, NIGHT_ONE)
+    (path,) = mine_runner_log(folder, tmp_path / "out", FIRST)
+    assert mine_runner_log(folder, tmp_path / "out", FIRST) == [path]
+    assert read_digest(path, measures=MEASURES)["mined"] == 1
+
+
+def test_an_empty_run_log_adds_nothing(tmp_path: Path) -> None:
+    folder = _run_folder(tmp_path, [])
+    (folder / RUN_LOG_FILE).write_text("")
+    assert mine_runner_log(folder, tmp_path / "out", FIRST) == []
+    assert not (folder / MINED_FILE).exists()
 
 
 def test_a_long_drain_after_the_final_is_measured_as_the_drain_not_a_silence() -> None:
@@ -393,46 +387,29 @@ def test_a_long_drain_after_the_final_is_measured_as_the_drain_not_a_silence() -
         "21:01:00  LAC @ BAL 20-17 Q4 0:00 [post] | final",
         "21:16:00  final: no more polling",
     ]
-    (night,) = mine_log(log, FIRST)
+    ((_, night),) = mine_log(log, FIRST)
     assert night["clock"]["silences"] == 0
-    assert night["final"]["drain"] == _same(900.0)
+    assert night["final"]["drain"] == {"10-30m": 1}  # 900 s
 
 
 def test_the_2026_11_19_runner_s_own_lines_are_read_and_its_usage_is_the_run_s() -> None:
-    (night,) = mine_log(NOV_19, NOV_19_DATE)
-    assert night["formats"] == ["nfl runner 2026-11-19"]
+    ((_, night),) = mine_log(NOV_19, NOV_19_DATE)
+    assert night["formats"] == {"nfl runner 2026-11-19": 2}
     assert night["lines"] == {"parsed": len(NOV_19) - 1, "unparsed": 1}  # the feed's words on a line of their own
-    assert [row["lines"] for row in night["run_rows"]] == [30, 9]  # each with the usage line before its opening
-    assert night["quota"] == {
-        "lines": 4,
-        "requests": 229,
-        "rows": 641,
-        "requests_limit": 5_000,
-        "rows_limit": 25_000,
-        "per_minute": 20,
+    assert night["quota"] == {"lines": 4, "requests": 229, "rows": 641}
+    assert night["strip"]["arrived"] == {"play": 1, "score": 1, "timeout": 1}
+    assert night["strip"]["cleared"] == {"timeout": {"past its hard end": 1}}
+    assert night["strip"]["dropped"] == {
+        "play": {"arrived late": 1, "the field moved on": 1},
+        "score": {"its source went stale": 1},
     }
-    assert "- Quota: 4 NFLMeta usage lines; the month rose 229 requests and 641 rows (limits 5000 requests," in (
-        summary(night)
-    )
-    assert night["strip"]["arrived"] == [
-        {"kind": "play", "count": 1},
-        {"kind": "score", "count": 1},
-        {"kind": "timeout", "count": 1},
-    ]
-    assert night["strip"]["cleared"] == [{"kind": "timeout", "reason": "past its hard end", "count": 1}]
-    assert night["strip"]["dropped"] == [
-        {"kind": "play", "reason": "arrived late", "count": 1},
-        {"kind": "play", "reason": "the field moved on", "count": 1},
-        {"kind": "score", "reason": "its source went stale", "count": 1},
-    ]
-    assert night["feed"]["errors"] == [
-        {"kind": "fetch failed", "endpoint": "play-changes", "status": 429, "count": 1},
-        {"kind": "game not listed", "endpoint": None, "status": None, "count": 1},
-        {"kind": "other", "endpoint": None, "status": None, "count": 1},
-    ]
-    assert night["feed"]["notes"] == [{"kind": "late play", "count": 2}, {"kind": "matched play missing", "count": 1}]
+    assert night["feed"]["errors"] == {
+        "fetch failed": {"play-changes": {"429": 1}},
+        "game not listed": {"none": {"none": 1}},
+        "other": {"none": {"none": 1}},
+    }
+    assert night["feed"]["notes"] == {"late play": 2, "matched play missing": 1}
     assert (night["feed"]["stale_spells"], night["feed"]["market_errors"]) == (1, 1)
-    check_digest(night, measures=MEASURES, values=allowed(night))
 
 
 def test_the_month_s_usage_lines_before_a_log_s_first_run_open_it_and_a_month_s_turn_rises_nothing() -> None:
@@ -442,30 +419,15 @@ def test_the_month_s_usage_lines_before_a_log_s_first_run_open_it_and_a_month_s_
         "23:59:00  NYJ @ NE: pre",
         "quota: NFLMeta in 2026-12: 3 requests (no limit), 9 rows (no limit)",
     ]
-    (night,) = mine_log(log, NOV_19_DATE)
-    assert night["run_rows"][0]["lines"] == 4 and night["lines"] == {"parsed": 4, "unparsed": 0}
-    assert night["quota"] == {
-        "lines": 2,
-        "requests": None,
-        "rows": None,
-        "requests_limit": None,
-        "rows_limit": None,
-        "per_minute": None,
-    }
-    (alone,) = mine_log([log[0]], NOV_19_DATE)  # a usage line and no run: the log's first night, all the same
-    assert alone["runs"] == 0 and alone["quota"]["lines"] == 1 and alone["quota"]["requests"] is None
+    ((_, night),) = mine_log(log, NOV_19_DATE)
+    assert night["lines"] == {"parsed": 4, "unparsed": 0}
+    assert night["quota"] == {"lines": 2}
+    ((_, alone),) = mine_log([log[0]], NOV_19_DATE)  # a usage line and no run: the log's first night, all the same
+    assert alone["runs"] == 0 and alone["quota"] == {"lines": 1}
 
 
-def test_a_night_without_a_usage_line_has_no_quota_figures(nights: list[dict[str, Any]]) -> None:
-    assert nights[0]["quota"] == {
-        "lines": 0,
-        "requests": None,
-        "rows": None,
-        "requests_limit": None,
-        "rows_limit": None,
-        "per_minute": None,
-    }
-    assert "- Quota: 0 NFLMeta usage lines; the month rose - requests and - rows" in summary(nights[0])
+def test_a_night_without_a_usage_line_has_no_quota_figures(nights: list[tuple[date, dict[str, Any]]]) -> None:
+    assert nights[0][1]["quota"] == {"lines": 0}
 
 
 @pytest.mark.parametrize(

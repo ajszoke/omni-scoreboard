@@ -1,5 +1,5 @@
-"""A redacted run log: the NFL runner's log line for line in our own words, NFLMeta's ids numbered by first sight, and
-the check (and its tool) that gates anything bundled or shared.
+"""A redacted run log: the NFL runner's log line for line in our own words, NFLMeta's ids numbered by first sight, for
+a one-off bundle (the tool and the export gate are `tests/test_tools_redact_run_log.py`'s).
 
 The logs are the synthetic ones the miner's tests read, one in each of the runner's three formats; their provider
 words are a phrase, a fake player and a fake description, and their ids numbers no other part of a line has.
@@ -8,22 +8,12 @@ words are a phrase, a fake player and a fake description, and their ids numbers 
 from __future__ import annotations
 
 import re
-import zipfile
-from datetime import date
-from pathlib import Path
 
 import pytest
 
 from omni.telemetry import runner_log_redact
 from omni.telemetry.runner_log_mine import mine_log, read_line
-from omni.telemetry.runner_log_redact import (
-    REDACTED_SUFFIX,
-    RedactionLeak,
-    lines_to_redact,
-    redact,
-    redact_nights,
-    write_redacted_nights,
-)
+from omni.telemetry.runner_log_redact import RedactionLeak, lines_to_redact, redact
 from tests.nflmeta_recording import PHRASE
 from tests.test_telemetry_runner_log import (
     DESCRIPTION,
@@ -39,7 +29,6 @@ from tests.test_telemetry_runner_log import (
     PLAY_IDS,
     PLAYER,
 )
-from tools import redact_run_log as tool
 
 FORMATS = {
     "nfl runner 2026-11-15": NIGHT_ONE,
@@ -246,23 +235,8 @@ def test_a_redacted_log_mines_as_the_log_did() -> None:
     assert mine_log(redaction.lines[1:], FIRST) == mine_log(EVERY_NIGHT, FIRST)
 
 
-def test_each_night_is_redacted_as_a_log_of_its_own() -> None:
-    nights = redact_nights(EVERY_NIGHT, FIRST)
-    assert [day for day, _ in nights] == [date(2026, 11, day) for day in (15, 16, 17, 18)]
-    assert sum(len(night.lines) - 1 for _, night in nights) == len(EVERY_NIGHT)
-    assert [night.lines[0] for _, night in nights] == [
-        f"# omni-redacted-run-log/1 | night 2026-11-{day} | formats: nfl runner {written} | no NFLMeta text or ids"
-        for day, written in (("15", "2026-11-15"), ("16", "2026-11-16"), ("17", "2026-11-15"), ("18", "2026-11-19"))
-    ]
-    two, four = nights[1][1], nights[3][1]
-    assert two.lines[1] == "omni.app.football: LAC @ BAL (game G1), stack_64x64, delay 30s"  # numbered night by night
-    assert four.lines[1] == NOV_19[0]  # the month's usage goes with the run it opens
-    assert all(lines_to_redact(night.lines) == 0 for _, night in nights)
-
-
 def test_a_log_with_no_run_or_no_line_has_a_header_all_the_same() -> None:
     assert redact([], first_date=FIRST).lines == ("# omni-redacted-run-log/1 | formats: none | no NFLMeta text or ids",)
-    assert redact_nights([], FIRST) == []
     header, line = redact([PHRASE], first_date=FIRST).lines
     assert header == "# omni-redacted-run-log/1 | night 2026-11-15 | formats: none | no NFLMeta text or ids"
     assert line == "[line not kept]"
@@ -299,100 +273,3 @@ def test_a_redaction_that_would_change_again_is_refused(monkeypatch: pytest.Monk
     monkeypatch.setattr(runner_log_redact, "_redacted", leaky)
     with pytest.raises(RedactionLeak, match="would change if redacted again"):
         redact(NIGHT_ONE)
-
-
-def test_each_night_is_written_beside_its_digest_once(tmp_path: Path) -> None:
-    log = tmp_path / "runner.log"
-    log.write_text("\n".join(NIGHT_ONE + NIGHT_TWO) + "\n")
-    out = tmp_path / "out"
-    paths = write_redacted_nights(log, out, FIRST)
-    assert paths == [out / f"2026-11-15{REDACTED_SUFFIX}", out / f"2026-11-16{REDACTED_SUFFIX}"]
-    for path, (_, night) in zip(paths, redact_nights(NIGHT_ONE + NIGHT_TWO, FIRST)):
-        assert path.read_text() == "\n".join(night.lines) + "\n"
-    assert sorted(path.name for path in out.iterdir()) == [path.name for path in paths]  # nothing partial left
-    paths[0].write_text("kept as it was\n")
-    assert write_redacted_nights(log, out, FIRST) == paths
-    assert paths[0].read_text() == "kept as it was\n"
-
-
-# --- the tool ----------------------------------------------------------------------------------------------------
-
-
-def test_the_tool_writes_a_redacted_log_printing_counts_only(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    log, out = tmp_path / "runner.log", tmp_path / "kept" / "2026-11-19.redacted.log"
-    log.write_text("\n".join(NOV_19) + "\n")
-    assert tool.main([str(log), "--out", str(out), "--first-date", "2026-11-19"]) == 0
-    assert out.read_text() == "\n".join(redact(NOV_19, first_date=NOV_19_DATE).lines) + "\n"
-    printed = capsys.readouterr()
-    assert printed.out == f"{out}: 20 lines kept, 18 replaced, 1 not kept\n" and printed.err == ""
-    assert tool.main([str(log), "--out", str(out)]) == 1  # never over a file that's there
-    printed = capsys.readouterr()
-    assert printed.out == "" and printed.err == f"{out} is already there; not overwritten\n"
-    assert out.read_text().startswith("# omni-redacted-run-log/1 | night 2026-11-19 |")
-
-
-def _zip(path: Path, members: dict[str, str]) -> Path:
-    with zipfile.ZipFile(path, "w") as archive:
-        for name, text in members.items():
-            archive.writestr(name, text)
-    return path
-
-
-def test_the_check_passes_redacted_logs_and_fails_raw_ones_in_folders_and_zips(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    raw = "\n".join(NIGHT_TWO) + "\n"
-    redacted = "\n".join(redact(NIGHT_TWO).lines) + "\n"
-    sources = tmp_path / "sources"
-    (sources / "logs").mkdir(parents=True)
-    (sources / "ok.redacted.log").write_text(redacted)
-    (sources / "notes.md").write_text(f"{PHRASE}\n")  # not a log: not checked
-    assert tool.main(["--check", str(sources)]) == 0
-    assert capsys.readouterr().out == "checked 1 logs: 0 carry NFLMeta text or ids, or can't be read\n"
-
-    (sources / "logs" / "runner.log").write_text(raw)
-    bundle = _zip(tmp_path / "bundle.zip", {"sources/ok.log": redacted, "sources/runner.log": raw, "README.md": PHRASE})
-    _zip(sources / "inner.zip", {"runner.log": raw})
-    assert tool.main(["--check", str(sources), str(bundle)]) == 1
-    changed = lines_to_redact(NIGHT_TWO)
-    printed = capsys.readouterr().out
-    assert printed.splitlines() == [
-        f"{sources / 'inner.zip'}:runner.log: {changed} lines would change under redaction",
-        f"{sources / 'logs' / 'runner.log'}: {changed} lines would change under redaction",
-        f"{bundle}:sources/runner.log: {changed} lines would change under redaction",
-        "checked 5 logs: 3 carry NFLMeta text or ids, or can't be read",
-    ]
-    assert not any(token in printed for token in PROVIDER_TOKENS)
-    clean = _zip(tmp_path / "clean.zip", {"sources/ok.log": redacted})
-    assert tool.main(["--check", str(clean), str(sources / "ok.redacted.log")]) == 0
-    capsys.readouterr()
-
-
-def test_the_check_fails_what_it_can_t_read(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    broken = tmp_path / "broken.zip"
-    broken.write_text("not a zip")
-    missing = tmp_path / "missing.log"
-    assert tool.main(["--check", str(broken), str(missing)]) == 1
-    assert capsys.readouterr().out.splitlines() == [
-        f"{broken}: can't be read",
-        f"{missing}: can't be read",
-        "checked 2 logs: 2 carry NFLMeta text or ids, or can't be read",
-    ]
-
-
-@pytest.mark.parametrize(
-    "argv",
-    [
-        [],
-        ["runner.log"],
-        ["--out", "out.log"],
-        ["--check", "sources", "--out", "out.log"],
-        ["--check", "a", "--first-date", "2026-11-19"],
-    ],
-)
-def test_the_tool_wants_a_log_and_out_or_only_paths_to_check(argv: list[str]) -> None:
-    with pytest.raises(SystemExit) as stopped:
-        tool.main(argv)
-    assert stopped.value.code == 2

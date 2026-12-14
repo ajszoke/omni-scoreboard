@@ -2,10 +2,11 @@
 
 A recording or run log of a source whose terms allow no standing copy is stamped to expire, and
 `omni.providers.rights.sweep_expired` deletes each one past its delete-by, mining it first. `expire` runs it
-over the roots this checkout writes to: ``tools/recordings_due.py --expire`` runs it, the NFL runner at start
-and at exit, and the shared app (`ExpirySweeper`) at start, every `SWEEP_EVERY` while it runs, and at exit. Each
-source's miner is wired in `MINERS` (NFLMeta's keeps its digests and a run log's redacted nights under
-`TELEMETRY`); a source without one is deleted unmined once overdue.
+over the roots this checkout writes to (`EXPIRY_ROOTS`: the recordings, the NFL runner's logs and the shared app's
+logs): ``tools/recordings_due.py --expire`` runs it, the NFL runner at start and at exit, and the shared app
+(`ExpirySweeper`) at start, every `SWEEP_EVERY` while it runs, and at exit. Each source's miner is wired in
+`MINERS` (NFLMeta's adds each folder's counts to the day's digests under `TELEMETRY`, and keeps nothing else); a
+source without one is deleted unmined once overdue.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ __all__ = [
     "MINERS",
     "NFLMETA_RUN_LOGS",
     "RECORDINGS",
+    "SHARED_LOGS",
     "SWEEP_EVERY",
     "TELEMETRY",
     "ExpirySweeper",
@@ -35,8 +37,9 @@ __all__ = [
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 RECORDINGS = _REPO_ROOT / "build" / "recordings"  # recordings made to diagnose a feed
 NFLMETA_RUN_LOGS = _REPO_ROOT / "build" / "logs" / "nflmeta"  # the NFL runner's full logs, a folder a run
-EXPIRY_ROOTS = (RECORDINGS, NFLMETA_RUN_LOGS)
-TELEMETRY = _REPO_ROOT / "build" / "telemetry"  # our own measurements, mined before a recording expires; kept
+SHARED_LOGS = _REPO_ROOT / "build" / "logs" / "shared"  # the shared app's logs (``--log-dir``), a folder a day a run
+EXPIRY_ROOTS = (RECORDINGS, NFLMETA_RUN_LOGS, SHARED_LOGS)
+TELEMETRY = _REPO_ROOT / "build" / "telemetry"  # our own counts, mined before a recording expires; kept
 MINERS: Mapping[DataSource, Miner] = MappingProxyType({DataSource.NFLMETA: NflMetaMiner(TELEMETRY)})
 # How often a run that lasts days sweeps between its start and its exit. A sweep reads only stamps until something
 # is due, and a delete-by is days out, so an hour late is nothing.

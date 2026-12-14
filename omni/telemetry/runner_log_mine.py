@@ -1,10 +1,12 @@
-"""Mine the NFL runner's log into our own telemetry, a digest per night, keeping none of its words.
+"""Mine the NFL runner's log into our own telemetry, counts per night, keeping none of its words or its timeline.
 
-``python -m omni.app.football`` prints its log to stdout, and a night's log can be kept as one file across several
-nights and restarts. Its lines are our own format, but many carry NFLMeta's words: a strip entry's description, a
-score line, a note's detail. `mine_runner_log` reads the lines by their shape alone, counts and times what they
-say, and writes one digest per night (`build/telemetry/runner-log/<date>.json`, schema ``omni-mined/1``) with a
-short Markdown summary beside it. A line it can't place is counted, never kept.
+``python -m omni.app.football`` writes its full log to ``runner.log`` in a stamped run folder (`omni.app.run_log`),
+and a run's log can run across several nights and restarts. Its lines are our own format, but many carry NFLMeta's
+words: a strip entry's description, a score line, a note's detail. `mine_log` reads the lines by their shape alone
+and counts what they say, a tally per night; `mine_runner_log` adds each night's to the day's digest
+(`build/telemetry/nfl-runner/<date>.json`, schema ``omni-mined/2``: `omni.telemetry.digest`). A digest keeps counts
+alone: no clubs, ids, scores or times of day, and every span as a count in its bucket. A line it can't place is
+counted, never kept.
 
 **The formats.** The runner's lines changed between the nights it ran, and each version is read:
 - **2026-11-15** (`omni/app/football.py` and `football_board.py` as committed in 176fd69): ``HH:MM:SS`` and two
@@ -53,7 +55,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from enum import Enum
@@ -65,15 +67,8 @@ from omni.domain.football import FootballInterval
 from omni.events.football import FootballEventKind
 from omni.providers.nfl_teams import canonical_abbreviation
 from omni.providers.nflmeta import FeedNoteKind, NflPhase
-from omni.telemetry.digest import (
-    SCHEMA,
-    SPREAD_MEASURES,
-    DigestKind,
-    Spread,
-    allowed_values,
-    figure,
-    write_digest,
-)
+from omni.app.run_log import RUN_LOG_FILE
+from omni.telemetry.digest import DigestKind, counted, measures_of, mined_into, pool, span_histogram
 from omni.telemetry.nflmeta_mine import Endpoint
 
 __all__ = [
@@ -92,7 +87,6 @@ __all__ = [
     "mine_runner_log",
     "read_line",
     "read_nights",
-    "summary",
 ]
 
 _DAY = 86_400
@@ -317,24 +311,28 @@ _HEADLINES = (
     (re.compile(r"[A-Z]{2,3} \+\d+"), FootballEventKind.SCORE),
 )
 
-MEASURES = SPREAD_MEASURES | frozenset(
-    {
-        "schema",
-        "kind",
-        "date",
-        "away",
-        "home",
-        "formats",
+_NONE = "none"  # an error with no endpoint or status
+_OTHER = "other"  # a panel that isn't one of ours
+MEASURES = measures_of(
+    Endpoint,
+    FeedErrorKind,
+    FeedNoteKind,
+    FootballEventKind,
+    LogFormat,
+    PanelProfile,
+    StripReason,
+    names=(
+        _NONE,
+        _OTHER,
         "runs",
-        "run_rows",
-        "profile",
+        "formats",
+        "profiles",
         "delay",
-        "wall",
+        "run_wall",
         "lines",
         "parsed",
         "unparsed",
         "frames",
-        "logged",
         "shown_confirmed",
         "shown_unconfirmed",
         "unconfirmed_notes",
@@ -345,13 +343,10 @@ MEASURES = SPREAD_MEASURES | frozenset(
         "dropped",
         "cleared",
         "blanked",
-        "reason",
         "feed",
         "answer_lines",
         "answer_gap",
         "errors",
-        "endpoint",
-        "status",
         "refusals",
         "notes",
         "other_notes",
@@ -365,17 +360,15 @@ MEASURES = SPREAD_MEASURES | frozenset(
         "write_failures",
         "halftime",
         "holds",
-        "start",
-        "end",
-        "length",
+        "hold_length",
         "clock",
         "backward_steps",
         "backward",
         "silences",
         "silence",
         "final",
-        "drain",
         "parked",
+        "drain",
         "failures",
         "step",
         "paint",
@@ -384,19 +377,7 @@ MEASURES = SPREAD_MEASURES | frozenset(
         "quota",
         "requests",
         "rows",
-        "requests_limit",
-        "rows_limit",
-        "per_minute",
-    }
-)
-_ENUMS: tuple[type[Enum], ...] = (
-    Endpoint,
-    FeedErrorKind,
-    FeedNoteKind,
-    FootballEventKind,
-    LogFormat,
-    PanelProfile,
-    StripReason,
+    ),
 )
 
 
@@ -405,14 +386,11 @@ _ENUMS: tuple[type[Enum], ...] = (
 
 @dataclass(frozen=True, slots=True)
 class _Usage:
-    """The month's NFLMeta usage as a quota line gave it: requests and rows so far, against the plan's limits."""
+    """The month's NFLMeta usage as a quota line gave it: requests and rows so far."""
 
     month: str
     requests: int
     rows: int
-    requests_limit: int | None
-    rows_limit: int | None
-    per_minute: int | None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -520,19 +498,10 @@ def _start(start: re.Match[str]) -> RunnerLine:
 
 
 def _usage(usage: re.Match[str]) -> _Usage:
-    def count(written: str) -> int:
-        return int(written.replace(",", ""))
-
-    def limit(written: str | None) -> int | None:
-        return count(written) if written is not None else None
-
     return _Usage(
         month=usage["month"],
-        requests=count(usage["requests"]),
-        rows=count(usage["rows"]),
-        requests_limit=limit(usage["requests_limit"]),
-        rows_limit=limit(usage["rows_limit"]),
-        per_minute=limit(usage["per_minute"]),
+        requests=int(usage["requests"].replace(",", "")),
+        rows=int(usage["rows"].replace(",", "")),
     )
 
 
@@ -721,11 +690,6 @@ class Night:
     orphans: list[RunnerLine] = field(default_factory=list)
 
     @property
-    def size(self) -> int:
-        """How many of the log's lines are this night's: a night's lines are one stretch of the log."""
-        return len(self.orphans) + sum(1 + len(run.lines) for run in self.runs)
-
-    @property
     def formats(self) -> tuple[LogFormat, ...]:
         """The formats its runs were written in, in order."""
         return tuple(sorted({run.format for run in self.runs}, key=lambda written: written.value))
@@ -779,21 +743,23 @@ def _earlier(run: _Run, before: _Run) -> bool:
 # --- measures ----------------------------------------------------------------------------------------------------
 
 
-def _counted(lines: Iterable[RunnerLine], *keys: str) -> list[dict[str, Any]]:
-    """Lines counted by the given fields' values, one record each, in a stable order."""
-    counts: Counter[tuple[Any, ...]] = Counter(tuple(getattr(line, key) for key in keys) for line in lines)
-    rows = [
-        {
-            **{key: value.value if isinstance(value, Enum) else value for key, value in zip(_names(keys), values)},
-            "count": count,
-        }
-        for values, count in counts.items()
-    ]
-    return sorted(rows, key=lambda row: tuple(str(row[key]) for key in _names(keys)))
+def _nested(lines: Iterable[RunnerLine], *keys: str) -> dict[str, Any]:
+    """Lines counted by the given fields' values, nested in that order: ``{kind: {reason: count}}``. A field's value
+    is named by our enum's value, a status by its number, and a missing one as ``none``."""
+    tally: dict[str, Any] = {}
+    for line in lines:
+        names = [_name(getattr(line, key)) for key in keys]
+        node = tally
+        for name in names[:-1]:
+            node = node.setdefault(name, {})
+        node[names[-1]] = node.get(names[-1], 0) + 1
+    return tally
 
 
-def _names(keys: Sequence[str]) -> list[str]:
-    return ["kind" if key in ("event", "error", "note") else key for key in keys]
+def _name(value: Enum | int | None) -> str:
+    if value is None:
+        return _NONE
+    return str(value.value) if isinstance(value, Enum) else str(value)
 
 
 def _spans(run: _Run, opens: LineKind, closes: LineKind) -> list[tuple[int, int | None]]:
@@ -841,37 +807,21 @@ def _drain(run: _Run) -> float | None:
     return float(parked - post) if parked is not None else None
 
 
-def _quota(night: Night) -> dict[str, Any]:
-    """The month's NFLMeta usage over the night, from its quota lines: how far the month's requests and rows rose
-    from the first to the last (when both are in one month), and the plan's limits as the last gave them."""
+def _quota(night: Night) -> dict[str, int]:
+    """The month's NFLMeta usage over the night, from its quota lines: how many there were, and how far the month's
+    requests and rows rose from the first to the last, when both are in one month."""
     usages = [line.usage for line in night.orphans if line.usage is not None]
     usages += [line.usage for run in night.runs for line, _ in run.lines if line.usage is not None]
-    if not usages:
-        return {
-            "lines": 0,
-            "requests": None,
-            "rows": None,
-            "requests_limit": None,
-            "rows_limit": None,
-            "per_minute": None,
-        }
-    first, last = usages[0], usages[-1]
-    rose = len(usages) > 1 and first.month == last.month
-    return {
-        "lines": len(usages),
-        "requests": last.requests - first.requests if rose else None,
-        "rows": last.rows - first.rows if rose else None,
-        "requests_limit": last.requests_limit,
-        "rows_limit": last.rows_limit,
-        "per_minute": last.per_minute,
-    }
+    quota = {"lines": len(usages)}
+    if len(usages) > 1 and usages[0].month == usages[-1].month:
+        quota |= {"requests": usages[-1].requests - usages[0].requests, "rows": usages[-1].rows - usages[0].rows}
+    return quota
 
 
-def _night_digest(night: Night, first_date: date) -> dict[str, Any]:
-    day = (first_date + timedelta(days=night.day)).isoformat()
+def _night_tally(night: Night) -> dict[str, Any]:
+    """A night's counts: its runs, strip, feed, display, halftime, clock, final and quota, with no clubs, ids,
+    scores or times of day, and every span as a count in its bucket."""
     lines = [line for run in night.runs for line, _ in run.lines] + night.orphans
-    games = {_game(run) for run in night.runs}
-    away, home = next(iter(games)) if len(games) == 1 else (None, None)
     of = Counter(line.kind for line in lines)
     shown = [line for line in lines if line.kind is LineKind.SHOWN]
     errors = [line for line in lines if line.kind is LineKind.FEED_ERROR]
@@ -882,49 +832,37 @@ def _night_digest(night: Night, first_date: date) -> dict[str, Any]:
         answers = [at for line, at in run.lines if line.kind is LineKind.ANSWER and at is not None]
         answer_gaps += [float(later - earlier) for earlier, later in zip(answers, answers[1:]) if later >= earlier]
     drains = [drain for run in night.runs if (drain := _drain(run)) is not None]
+    silences = [gap for run in night.runs for gap in _silences(run)]
+    jumps = [float(jump) for run in night.runs for jump in run.jumps]
     return {
-        "schema": SCHEMA,
-        "kind": DigestKind.RUNNER_LOG.value,
-        "date": day,
-        "away": away,
-        "home": home,
-        "formats": [written.value for written in night.formats],
         "runs": len(night.runs),
-        "run_rows": [
-            {
-                "away": run.start.away,
-                "home": run.start.home,
-                "profile": run.start.profile.value if run.start.profile is not None else None,
-                "delay": run.start.delay,
-                "wall": float(run.times[-1] - run.times[0]) if len(run.times) > 1 else None,
-                "lines": len(run.lines) + 1,
-            }
-            for run in night.runs
-        ],
+        "formats": counted(run.format.value for run in night.runs),
+        "profiles": counted(_name(run.start.profile) if run.start.profile else _OTHER for run in night.runs),
+        "delay": span_histogram(run.start.delay for run in night.runs if run.start.delay is not None),
+        "run_wall": span_histogram(float(run.times[-1] - run.times[0]) for run in night.runs if len(run.times) > 1),
         "lines": {"parsed": len(lines) + len(night.runs) - of[LineKind.UNPARSED], "unparsed": of[LineKind.UNPARSED]},
         "frames": {
-            "logged": False,
             "shown_confirmed": sum(not line.unconfirmed for line in shown),
             "shown_unconfirmed": sum(line.unconfirmed for line in shown),
             "unconfirmed_notes": of[LineKind.DISPLAY_UNCONFIRMED],
         },
         "strip": {
-            "arrived": _counted((line for line in lines if line.kind is LineKind.ARRIVED), "event"),
-            "shown": _counted((line for line in shown if not line.again), "event"),
-            "shown_again": _counted((line for line in shown if line.again), "event"),
-            "dropped": _counted((line for line in lines if line.kind is LineKind.DROPPED), "event", "reason"),
-            "cleared": _counted((line for line in lines if line.kind is LineKind.CLEARED), "event", "reason"),
-            "blanked": _counted((line for line in lines if line.kind is LineKind.BLANKED), "event"),
+            "arrived": _nested((line for line in lines if line.kind is LineKind.ARRIVED), "event"),
+            "shown": _nested((line for line in shown if not line.again), "event"),
+            "shown_again": _nested((line for line in shown if line.again), "event"),
+            "dropped": _nested((line for line in lines if line.kind is LineKind.DROPPED), "event", "reason"),
+            "cleared": _nested((line for line in lines if line.kind is LineKind.CLEARED), "event", "reason"),
+            "blanked": _nested((line for line in lines if line.kind is LineKind.BLANKED), "event"),
         },
         "feed": {
             "answer_lines": of[LineKind.ANSWER],
-            "answer_gap": Spread.of(answer_gaps).record(),
-            "errors": _counted(errors, "error", "endpoint", "status"),
+            "answer_gap": span_histogram(answer_gaps),
+            "errors": _nested(errors, "error", "endpoint", "status"),
             "refusals": sum(line.error is FeedErrorKind.REFUSED for line in errors),
-            "notes": _counted((line for line in lines if line.kind is LineKind.NOTE and line.note), "note"),
+            "notes": _nested((line for line in lines if line.kind is LineKind.NOTE and line.note), "note"),
             "other_notes": sum(line.kind is LineKind.NOTE and line.note is None for line in lines),
             "stale_spells": len(stale),
-            "stale": Spread.of(float(end - begin) for begin, end in stale if end is not None).record(),
+            "stale": span_histogram(float(end - begin) for begin, end in stale if end is not None),
             "market_errors": of[LineKind.MARKET_ERROR],
         },
         "display": {
@@ -934,25 +872,16 @@ def _night_digest(night: Night, first_date: date) -> dict[str, Any]:
             "write_failures": of[LineKind.DISPLAY_WRITE_FAILED],
         },
         "halftime": {
-            "holds": [
-                {
-                    "start": begin,
-                    "end": end,
-                    "length": float(end - begin) if end is not None else None,
-                }
-                for begin, end in holds
-            ]
+            "holds": len(holds),
+            "hold_length": span_histogram(float(end - begin) for begin, end in holds if end is not None),
         },
         "clock": {
-            "backward_steps": sum(len(run.jumps) for run in night.runs),
-            "backward": Spread.of(float(jump) for run in night.runs for jump in run.jumps).record(),
-            "silences": sum(len(_silences(run)) for run in night.runs),
-            "silence": Spread.of(gap for run in night.runs for gap in _silences(run)).record(),
+            "backward_steps": len(jumps),
+            "backward": span_histogram(jumps),
+            "silences": len(silences),
+            "silence": span_histogram(silences),
         },
-        "final": {
-            "parked": of[LineKind.PARKED],
-            "drain": Spread.of(drains).record(),
-        },
+        "final": {"parked": of[LineKind.PARKED], "drain": span_histogram(drains)},
         "failures": {
             "step": of[LineKind.STEP_FAILED],
             "paint": of[LineKind.PAINT_FAILED],
@@ -963,81 +892,21 @@ def _night_digest(night: Night, first_date: date) -> dict[str, Any]:
     }
 
 
-def mine_log(lines: Iterable[str], first_date: date) -> list[dict[str, Any]]:
-    """A digest for each night in the runner's log ``lines``, the first night dated ``first_date``."""
-    return [_night_digest(night, first_date) for night in read_nights(lines)]
+def mine_log(lines: Iterable[str], first_date: date) -> list[tuple[date, dict[str, Any]]]:
+    """Each night in the runner's log ``lines``, the first dated ``first_date``: its date and its counts."""
+    return [(first_date + timedelta(days=night.day), _night_tally(night)) for night in read_nights(lines)]
 
 
-def allowed(digest: Mapping[str, Any]) -> frozenset[str]:
-    """The strings a night's digest may hold: our enums' values, its date and its game's two clubs."""
-    clubs = {name for row in digest["run_rows"] for name in (row["away"], row["home"]) if name is not None}
-    return allowed_values(*_ENUMS, names=(digest["date"], *clubs))
+def mine_runner_log(folder: Path, root: Path, first_date: date) -> list[Path]:
+    """Add each night of the run's log in ``folder`` (its ``runner.log``) to that day's digest under ``root``
+    (``nfl-runner/<date>.json``, and ``.md``): the digests' paths, none for a log with nothing in it.
 
-
-def mine_runner_log(log: Path, out_dir: Path, first_date: date) -> list[Path]:
-    """Mine the runner's log at ``log`` into ``out_dir/<date>.json`` (and ``.md``) per night: the digests' paths.
-
-    A night already mined isn't mined again: its digest stays as it is.
+    A folder already mined (`omni.telemetry.digest.MINED_FILE`) adds nothing again, and its digests' paths are
+    returned.
     """
-    paths: list[Path] = []
-    for digest in mine_log(log.read_text(encoding="utf-8", errors="replace").splitlines(), first_date):
-        target = out_dir / f"{digest['date']}.json"
-        if not target.exists():
-            write_digest(digest, target, summary(digest), measures=MEASURES, values=allowed(digest))
-        paths.append(target)
-    return paths
-
-
-# --- the summary -------------------------------------------------------------------------------------------------
-
-
-def _spread(record: Mapping[str, Any]) -> str:
-    return f"{figure(record['p25'])} / {figure(record['median'])} / {figure(record['p75'])} (n={record['count']})"
-
-
-def _tally(rows: Sequence[Mapping[str, Any]]) -> str:
-    """Counted rows as a phrase: ``kind (its other fields): count``, each."""
-    if not rows:
-        return "none"
-    phrases = []
-    for row in rows:
-        extra = [figure(value) for key, value in row.items() if key not in ("kind", "count") and value is not None]
-        phrases.append(row["kind"] + (f" ({', '.join(extra)})" if extra else "") + f": {row['count']}")
-    return ", ".join(phrases)
-
-
-def summary(digest: Mapping[str, Any]) -> str:
-    """A short Markdown summary of a night's digest, for a person; it holds nothing the digest doesn't."""
-    strip, feed, frames, clock, quota = (digest[part] for part in ("strip", "feed", "frames", "clock", "quota"))
-    holds = digest["halftime"]["holds"]
-    game = f"{figure(digest['away'])} @ {figure(digest['home'])}"
-    lines = [
-        f"# NFL runner log, {digest['date']}",
-        "",
-        f"{game}: {digest['runs']} runs ({', '.join(digest['formats'])}); {digest['lines']['parsed']} lines read,"
-        f" {digest['lines']['unparsed']} not. Times are seconds (p25 / median / p75).",
-        "",
-        "## Strip",
-        "",
-        f"- Arrived: {_tally(strip['arrived'])}.",
-        f"- Shown: {_tally(strip['shown'])} ({frames['shown_confirmed']} confirmed by the display,"
-        f" {frames['shown_unconfirmed']} unconfirmed); again after a restart: {_tally(strip['shown_again'])}.",
-        f"- Dropped unseen: {_tally(strip['dropped'])}.",
-        f"- Cleared early: {_tally(strip['cleared'])}. Blanked: {_tally(strip['blanked'])}.",
-        "",
-        "## Feed and display",
-        "",
-        f"- Answers logged: {feed['answer_lines']}, {_spread(feed['answer_gap'])} apart.",
-        f"- Errors: {_tally(feed['errors'])}; refusals {feed['refusals']}; market errors {feed['market_errors']}.",
-        f"- Notes: {_tally(feed['notes'])}; other {feed['other_notes']}.",
-        f"- Stale spells: {feed['stale_spells']}, {_spread(feed['stale'])}.",
-        f"- Display: {digest['display']['starts']} starts, {digest['display']['drops']} drops,"
-        f" {digest['display']['start_failures']} failed starts, {digest['display']['write_failures']} failed writes.",
-        f"- Halftime holds: {', '.join(figure(hold['length']) for hold in holds) or 'none'}.",
-        f"- Final: parked {digest['final']['parked']} times; drain {_spread(digest['final']['drain'])}.",
-        f"- Clock: {clock['backward_steps']} steps back, {clock['silences']} silences ({_spread(clock['silence'])}).",
-        f"- Quota: {quota['lines']} NFLMeta usage lines; the month rose {figure(quota['requests'])} requests and"
-        f" {figure(quota['rows'])} rows (limits {figure(quota['requests_limit'])} requests,"
-        f" {figure(quota['rows_limit'])} rows, {figure(quota['per_minute'])} a minute).",
-    ]
-    return "\n".join(lines) + "\n"
+    done = mined_into(folder, root)
+    if done is not None:
+        return done
+    text = (folder / RUN_LOG_FILE).read_text(encoding="utf-8", errors="replace")
+    nights = [(DigestKind.NFL_RUNNER_LOGS, day, tally) for day, tally in mine_log(text.splitlines(), first_date)]
+    return pool(folder, root, nights, measures=MEASURES) if nights else []

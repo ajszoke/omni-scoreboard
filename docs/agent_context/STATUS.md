@@ -69,8 +69,9 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 ### Data rights and retention
 
 - **The terms:** each source's terms are typed in `omni/providers/rights.py`, with the user's display ruling beside them (`AGENTS.md`, "Data policy").
-- **NFLMeta** allows no standing copy, and the user's rule is one week. So recordings and run logs are stamped, and the sweep mines each one into `build/telemetry/` (a digest plus a redacted log), then deletes it.
-- **`tools/redact_run_log.py --check`** gates anything bundled or shared.
+- **NFLMeta** allows no standing copy, and the user's rule is one week. Since 2026-12-13 an ordered trail that could recover a game counts as a copy, in any words. So recordings, run logs and the shared app's log are stamped, and the sweep mines each one into counts pooled by day (`build/telemetry/<kind>/<date>.json`; no ids, times of day or scores), then deletes it. No redacted log is kept.
+- **The shared app's log** goes to `build/logs/shared/<UTC time>/app.log` with `--log-dir build/logs/shared`: stamped before its first byte, a new folder every day, swept within the week.
+- **`tools/redact_run_log.py --check`** gates anything bundled or shared, and fails closed on anything it can't vouch for.
 - **2026-11-25:** every raw NFLMeta copy on the dev machine was mined or redacted. That includes the round-4 review bundle, whose one raw log was swapped for its redaction.
 - **BALLDONTLIE's key** never goes onto a friend's board.
 

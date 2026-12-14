@@ -14,13 +14,16 @@ counts as refused: no permission is assumed.
 
 Telemetry comes in two classes (`Telemetry`). **Our own decision telemetry** (ids, kinds, reasons, timings,
 versions, counts) may be kept. **Third-party content** (raw rows, play text, injury text, anything a
-provider worded) follows its source's archive rule. A recording is third-party content: each recording
-folder gets a `RETENTION.json` stamp when it's made (`stamp_recording`), naming the source, when it was
-made, when it must be deleted by, and the terms' date. `recordings_due` lists recording folders with their
-stamps, reading nothing but the stamps.
+provider worded) follows its source's archive rule. So does a trail of our own lines that could recover an NFL
+game in order (its score, clock, spot, down, plays or timing, by NFLMeta's ids or by ordinals): the owner's rule
+(2026-12-13) counts it as a copy of NFLMeta's data, so the shared app's log and the NFL runner's run logs are stamped
+like recordings, and only counts are kept from them (no ids, times of day or scores). A recording is third-party
+content: each recording folder gets a `RETENTION.json` stamp when it's made (`stamp_recording`), naming the source,
+when it was made, when it must be deleted by, and the terms' date. `recordings_due` lists recording folders with
+their stamps, reading nothing but the stamps.
 
 The data expires on its own: `sweep_expired` deletes each stamped folder past its delete-by, after offering
-it to its source's `Miner`, which may keep our own telemetry from it first. A miner's failure never keeps an
+it to its source's `Miner`, which may keep our own counts from it first. A miner's failure never keeps an
 overdue folder: the terms bind, and mining is only our benefit. The sweep never deletes an unstamped folder
 (that's the user's step, by the source's rule), never one whose source's terms allow keeping it, and never
 anything a link under its root points to.
@@ -129,7 +132,8 @@ class OnTermination(StrEnumMixin, str, Enum):
 class Telemetry(StrEnumMixin, str, Enum):
     """The two classes of what the project writes down."""
 
-    OWN_DECISIONS = "own_decisions"  # ids, kinds, reasons, timings, versions, counts: may be kept
+    OWN_DECISIONS = "own_decisions"  # ids, kinds, reasons, timings, versions, counts: may be kept, but not as a
+    # trail that could recover an NFL game from NFLMeta's feed, which follows NFLMeta's archive rule
     THIRD_PARTY_CONTENT = "third_party_content"  # anything a provider worded: its source's archive rule
 
 
@@ -224,7 +228,9 @@ _RETROSHEET_NOTICE = (
     ' parties may contact Retrosheet at "www.retrosheet.org".'
 )
 
-_NFLMETA_RETENTION = timedelta(days=7)  # the user's rule for NFLMeta's recordings and run logs, since 2026-11-15
+# The user's rule for NFLMeta's recordings and run logs, since 2026-11-15, and for the shared app's log since
+# 2026-12-13.
+_NFLMETA_RETENTION = timedelta(days=7)
 # The market service's longest-lived copy: its S3 objects expire a day after they're written. Its table rows
 # expire after an hour, and a board ignores a price more than a minute old.
 _MARKET_SERVICE_COPIES = timedelta(days=1)
@@ -500,6 +506,7 @@ READS: Mapping[str, frozenset[DataSource]] = {
     "omni/telemetry/nflmeta_mine.py": frozenset({DataSource.NFLMETA}),  # reads a recording, keeps our measurements
     "omni/telemetry/runner_log_mine.py": frozenset({DataSource.NFLMETA}),  # reads a run log that quotes the feed
     "omni/telemetry/runner_log_redact.py": frozenset({DataSource.NFLMETA}),  # and writes it in our own words
+    "omni/telemetry/shared_log_mine.py": frozenset({DataSource.NFLMETA}),  # reads the shared app's log of its games
     "omni/telemetry/miners.py": frozenset({DataSource.NFLMETA}),
     "tools/nflmeta_mine.py": frozenset({DataSource.NFLMETA}),
     "tools/redact_run_log.py": frozenset({DataSource.NFLMETA}),

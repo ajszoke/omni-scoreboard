@@ -42,7 +42,7 @@ from omni.providers.rights import (
     stamp_recording,
     sweep_expired,
 )
-from omni.app.expiry import EXPIRY_ROOTS, MINERS, NFLMETA_RUN_LOGS, RECORDINGS, expire
+from omni.app.expiry import EXPIRY_ROOTS, MINERS, NFLMETA_RUN_LOGS, RECORDINGS, SHARED_LOGS, expire
 from omni.app.football import _expiry_roots, _parse_args
 from tools import recordings_due as due_tool
 
@@ -554,8 +554,9 @@ def test_the_due_tool_expires_each_root_it_s_given_printing_names_and_counts_onl
     assert capsys.readouterr().out.splitlines()[-1] == (
         f"5 recordings under {recordings}: 0 overdue, 3 without a readable stamp"
     )
-    assert EXPIRY_ROOTS == (RECORDINGS, NFLMETA_RUN_LOGS) and set(MINERS) == {DataSource.NFLMETA}
+    assert EXPIRY_ROOTS == (RECORDINGS, NFLMETA_RUN_LOGS, SHARED_LOGS) and set(MINERS) == {DataSource.NFLMETA}
     assert RECORDINGS == REPO / "build" / "recordings" and NFLMETA_RUN_LOGS == REPO / "build" / "logs" / "nflmeta"
+    assert SHARED_LOGS == REPO / "build" / "logs" / "shared"
 
 
 def test_the_runner_s_expiry_logs_a_line_for_each_recording_deleted_under_both_its_roots(tmp_path: Path) -> None:

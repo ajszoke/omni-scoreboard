@@ -1,14 +1,15 @@
 """List the stamped recordings and run logs with their source and delete-by date; with ``--expire``, delete
 the overdue ones.
 
-    .venv/bin/python tools/recordings_due.py [--root build/recordings] [--root build/logs/nflmeta] [--expire]
+    .venv/bin/python tools/recordings_due.py [--root build/recordings] [--root build/logs/shared] [--expire]
 
-Each recording folder (and each NFL run's log folder) carries a ``RETENTION.json`` stamp from when it was
-made (`omni.providers.rights`). This prints each folder's name and what its stamp says, marking the ones
+Each recording folder (and each log folder of an NFL run, or of the shared app's run with NFL on) carries a
+``RETENTION.json`` stamp from when it was made (`omni.providers.rights`). This prints each folder's name and what its stamp says, marking the ones
 past their delete-by date as OVERDUE. A folder without a stamp is listed as unstamped, to follow its
 source's rule by hand. ``--expire`` deletes each overdue stamped folder, after offering it to its source's
 miner (`omni.app.expiry`), and never an unstamped one or one whose terms allow keeping it. It reads the
-stamps and nothing else, so it never prints a recording's content. By default it looks under both roots.
+stamps and nothing else, so it never prints a recording's content. By default it looks under every root the
+sweep covers (`omni.app.expiry.EXPIRY_ROOTS`).
 """
 
 from __future__ import annotations
@@ -31,7 +32,10 @@ def main(
 ) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
-        "--root", type=Path, action="append", help="a folder of stamped recordings (repeatable; default both)"
+        "--root",
+        type=Path,
+        action="append",
+        help="a folder of stamped recordings (repeatable; default every root the sweep covers)",
     )
     parser.add_argument("--expire", action="store_true", help="delete the overdue stamped recordings, mined first")
     args = parser.parse_args(argv)

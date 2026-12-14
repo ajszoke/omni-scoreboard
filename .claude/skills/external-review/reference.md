@@ -37,7 +37,9 @@ round-N.zip           ← plans/ (trio snapshot) + sources/ + round-N-prompt.md 
 
 ## 3. Selecting `sources/`
 
-Bundle what lets the head reason from the actual repo, not training-data guesses:
+Bundle what lets the head reason from the actual repo, not training-data guesses. Copy repo files under
+`sources/repo/`, at their paths in the repo, so the export gate can vouch for them (§3, the end); anything else
+(`omni-tree.txt`, the test snapshot) is named with `--allow`.
 
 - **The frozen kernel** (`docs/agent_context/kernel/`) — the baseline it's judging fidelity against.
 - **Current living docs:** `AGENTS.md`, `docs/agent_context/STATUS.md`, `ROADMAP.md`, the *as-built*
@@ -52,11 +54,12 @@ Bundle what lets the head reason from the actual repo, not training-data guesses
 Exclude bulk/opaque junk and anything git-ignored (secrets, `config.json`, `.venv/`).
 
 **NFL run evidence** (NFLMeta's terms allow no standing copy, and a round's zip is kept for good) goes in only as
-a mined digest (`build/telemetry/runner-log/<run>/<date>.json` and its `.md`) or a redacted log
-(`<date>.redacted.log` beside it, or one written by `tools/redact_run_log.py IN --out OUT`): never a raw
-`runner.log`, a stdout capture of the runner, or a recording. Before zipping, run
-`.venv/bin/python tools/redact_run_log.py --check sources/`: it must exit 0. It checks every `*.log` file, zips
-included, so keep run evidence named `*.log`.
+a day's digest of counts (`build/telemetry/<kind>/<date>.json` and its `.md`, copied unchanged). Never a log of
+any kind: not the runner's `runner.log`, not the shared app's `app.log`, not a stdout capture, not a recording,
+and not a redacted log either, which still retells the game in order. Put copies of the repo's docs and source
+under `sources/repo/`. Before zipping, run `.venv/bin/python tools/redact_run_log.py --check sources/`, naming any
+other hand-reviewed file (the prompt, a plan) with `--allow PATH`: it must exit 0. It fails closed on any file it
+can't vouch for, zips and nested zips included, and names each by a reason code.
 
 ---
 
