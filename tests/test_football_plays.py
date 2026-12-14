@@ -914,7 +914,11 @@ _KICKED_OFF = "K.Kicker kicks 61 yards from CIN 35 to PIT 4. "
     [
         (
             "K.Kicker kicks 65 yards from CIN 35 to end zone, Touchback.",
-            KickResult(touchback=True),
+            KickResult(end_zone=True, touchback=True),
+        ),
+        (
+            "K.Kicker kicks 62 yards from CIN 35 to PIT 3. Touchback.",
+            KickResult(landed=FieldSpot("PIT", 3), touchback=True),
         ),
         (
             "K.Kicker kicks 66 yards from BLT 35 to PIT -1, Touchback to the PIT 20.",
@@ -960,12 +964,6 @@ def _kick(words: str, play_type: str = "kickoff", number: int = 2, **fields: Any
 @pytest.mark.parametrize(
     ("kick", "expected"),
     [
-        (_kick("K.Kicker kicks 65 yards from CIN 35 to end zone, Touchback."), NextSnap(HomeAway.AWAY, 65)),
-        (_kick("K.Kicker kicks 65 yards from CIN 35 to PIT 0. Touchback."), NextSnap(HomeAway.AWAY, 65)),
-        (
-            _kick("K.Kicker kicks 66 yards from CIN 35 to PIT -1, Touchback to the PIT 20."),
-            NextSnap(HomeAway.AWAY, 80),  # a touchback that says where it puts the ball
-        ),
         (_kick(_KICKED_OFF + "R.Returner to PIT 31 for 27 yards (C.Cover)."), NextSnap(HomeAway.AWAY, 69)),
         (
             _kick(_KICKED_OFF + "R.Returner pushed ob at CIN 44 for 59 yards (C.Cover)."),
@@ -1069,6 +1067,26 @@ def test_knows_the_snap_a_kickoff_leaves(kick: FootballPlay, expected: NextSnap 
         extra_point=ConversionResult.GOOD,
     )
     assert _after_kick(scored, kick) == expected
+
+
+@pytest.mark.parametrize(
+    ("words", "to_goal"),
+    [
+        ("K.Kicker kicks 65 yards from CIN 35 to end zone, Touchback.", 65),  # it reached the end zone: the 35
+        ("K.Kicker kicks 65 yards from CIN 35 to PIT 0. Touchback.", 65),
+        ("K.Kicker kicks 68 yards from CIN 35 to PIT -3. Touchback.", 65),
+        ("K.Kicker kicks 62 yards from CIN 35 to PIT 3. Touchback.", 80),  # down in the landing zone, then in: the 20
+        ("K.Kicker kicks 40 yards from CIN 35 to PIT 25. Touchback.", 80),  # down short of the landing zone
+        ("K.Kicker kicks 62 yards from CIN 35 to PIT 3, Touchback to the PIT 35.", 65),  # a spot the words name
+        ("K.Kicker kicks 66 yards from CIN 35 to end zone, Touchback to the PIT 20.", 80),
+        ("K.Kicker kicks 65 yards from CIN 35. Touchback.", None),  # nothing says where it came down
+        ("K.Kicker kicks 62 yards from CIN 35 to NYJ 3. Touchback.", None),  # a club neither side is
+    ],
+)
+def test_a_touchback_is_at_the_35_from_the_end_zone_and_the_20_from_a_kick_that_came_down_short(
+    words: str, to_goal: int | None
+) -> None:
+    assert _after_kick(_kick(words)) == NextSnap(HomeAway.AWAY, to_goal)
 
 
 def test_a_snap_left_inside_the_ten_is_goal_to_go_and_an_unplaced_one_is_first_and_ten() -> None:

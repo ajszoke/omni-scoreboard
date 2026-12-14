@@ -259,12 +259,14 @@ class FieldSpot:
 class KickResult:
     """What a kick's words say became of the ball, as the play now stands, before any penalty on it.
 
-    ``landed`` is where the kick came down or was fielded ("to PIT 4"); ``ended`` is the last spot the words name
-    after that, where a return or a recovery left the ball ("K.Wetjen to PIT 31"). A touchback may name where it puts
-    the ball (``touchback_to``). ``recovered_by`` is the club the words say last recovered it ("RECOVERED by CIN-X.Y").
+    ``landed`` is where the kick came down or was fielded ("to PIT 4"), and ``end_zone`` says the words put that in
+    the end zone without a yard line ("to end zone"); ``ended`` is the last spot the words name after that, where a
+    return or a recovery left the ball ("K.Wetjen to PIT 31"). A touchback may name where it puts the ball
+    (``touchback_to``). ``recovered_by`` is the club the words say last recovered it ("RECOVERED by CIN-X.Y").
     """
 
     landed: FieldSpot | None = None
+    end_zone: bool = False
     ended: FieldSpot | None = None
     touchback: bool = False
     touchback_to: FieldSpot | None = None
@@ -295,7 +297,8 @@ _NO_PLAY = "No Play"
 # PIT 20".
 _KICK = re.compile(
     r"\b(?:kicks|punts)\b(?: onside)?(?: -?\d+ yards?)?(?: from [A-Z]{2,3} -?\d{1,2})?"
-    r"(?: to (?P<out>out of bounds at )?(?:(?P<club>[A-Z]{2,3}) (?P<line>-?\d{1,2})\b|(?:the )?end zone))?"
+    r"(?: to (?P<out>out of bounds at )?"
+    r"(?:(?P<club>[A-Z]{2,3}) (?P<line>-?\d{1,2})\b|(?P<end_zone>(?:the )?end zone)))?"
 )
 _SPOT = re.compile(r"\b(?:to|at) (?P<club>[A-Z]{2,3}) (?P<line>-?\d{1,2})\b")  # "to PIT 31", "ob at PIT 40"
 _TOUCHBACK = re.compile(r"\bTouchback\b(?: to the (?P<club>[A-Z]{2,3}) (?P<line>\d{1,2})\b)?")
@@ -379,6 +382,7 @@ class PlayText:
             pass
         return KickResult(
             landed=_spot(found),
+            end_zone=found["end_zone"] is not None,
             ended=_spot(ended),
             touchback=touchback is not None,
             touchback_to=_spot(touchback),

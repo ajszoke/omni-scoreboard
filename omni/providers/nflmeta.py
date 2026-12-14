@@ -79,6 +79,7 @@ from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.enum import GameStatus, HomeAway, League, SeasonStage, StrEnumMixin
 from omni.core.ids import LeagueScopedId, SourceRef
 from omni.core.time import DurationSeconds
+from omni.domain import rules
 from omni.domain.contest import TeamGame
 from omni.domain.coverage import CoverageMap, FieldCoverage
 from omni.domain.football import (
@@ -98,7 +99,7 @@ from omni.events.football import (
     FootballPlay,
     FootballPlayType,
 )
-from omni.events.football_ledger import PlayLedger
+from omni.events.football_ledger import PendingTry, PlayLedger
 from omni.models.states import HalfReceiver, ReceiverBasis
 from omni.providers.base import ProviderError
 from omni.providers.nfl_teams import NflTeamRegistry, canonical_abbreviation
@@ -553,7 +554,12 @@ class NflMetaLiveProvider:
         if state is not None:
             postseason = game.stage is SeasonStage.POSTSEASON
             state = _with_plays(
-                state, ledger, postseason=postseason, known=tracked.caught_up_plays, behind=bool(tracked.gaps)
+                state,
+                ledger,
+                postseason=postseason,
+                known=tracked.caught_up_plays,
+                behind=bool(tracked.gaps),
+                overtime_rule=rules.overtime(game),
             )
             notes += _try_told(tracked, ledger, state)
             receiver = _half_receiver(ledger, known=tracked.caught_up_plays)
@@ -890,7 +896,13 @@ def _from_plays(value: object) -> FieldCoverage:
 
 
 def _with_plays(
-    state: FootballGameState, ledger: PlayLedger, *, postseason: bool, known: bool = True, behind: bool = False
+    state: FootballGameState,
+    ledger: PlayLedger,
+    *,
+    postseason: bool,
+    known: bool = True,
+    behind: bool = False,
+    overtime_rule: rules.Overtime = rules.Overtime.UNKNOWN,
 ) -> FootballGameState:
     """The state with what only the plays can tell: timeouts, challenges, a touchdown's try, who has a kickoff
     coming, and the snap a kickoff leaves.
@@ -899,7 +911,8 @@ def _with_plays(
     its counts would be guesses: no timeouts or challenges show, and nothing is inferred from it.
 
     While a touchdown's try is owed, the scorer has the ball and the try takes the down's place (`_trying`), whatever
-    down the scoreboard reports; an overtime touchdown is held to end the game, so it owes none here.
+    down the scoreboard reports. In overtime one is owed unless the touchdown ended the game, as the game's
+    ``overtime_rule`` decides (`_try_owed`).
 
     With no down line from the scoreboard (none, or one a score left behind), the plays place the next snap: a kickoff
     when one is due, and once it has been kicked, the receiver's 1st and 10 where the kick left the ball
@@ -952,8 +965,8 @@ def _with_plays(
     state = _marked(state, counted, timeouts=timeouts, challenges=challenges)
     if interval is not None:
         return state
-    if state.period <= _REGULATION_PERIODS and (owed := ledger.pending_try(state.period)) is not None:
-        return _trying(state, owed.side)  # an overtime touchdown is held to end the game
+    if (owed := ledger.pending_try(state.period)) is not None and _try_owed(ledger, owed, state.period, overtime_rule):
+        return _trying(state, owed.side)
     if state.down is not None:
         return state  # the scoreboard's own line
     if (kickoff := ledger.next_kickoff(state.period)) is not None:
@@ -978,10 +991,23 @@ def _with_plays(
     )
 
 
+def _try_owed(ledger: PlayLedger, touchdown: PendingTry, period: int, rule: rules.Overtime) -> bool:
+    """Whether a ``touchdown`` whose try the feed hasn't written still has one to come. In regulation it does (the try
+    waived on a game's last play ends with the final). In overtime it doesn't once the touchdown ended the game: any
+    touchdown, where the first one wins, and where each team gets the ball, one by the side that leads once the other
+    has had it (`PlayLedger.overtime_won`). An overtime whose rule isn't known is held to be that one, in force in the
+    regular season and the postseason alike since 2025."""
+    if period <= _REGULATION_PERIODS:
+        return True
+    if rule is rules.Overtime.TEN_MINUTES_FIRST_TOUCHDOWN_WINS:
+        return False
+    return not ledger.overtime_won(touchdown)
+
+
 def _trying(state: FootballGameState, scorer: HomeAway) -> FootballGameState:
-    """The try after ``scorer``'s touchdown, named in the down's place. Only a fresh scoreboard line placing the scorer's
-    ball tells its kind: an extra point at the 15, a two-point try at the 2. Any other spot, or no fresh line, leaves it
-    a try of unknown kind, with that spot or none. A try has no down, whatever the line says."""
+    """The try after ``scorer``'s touchdown, named in the down's place. Only a fresh scoreboard line placing the
+    scorer's ball tells its kind: an extra point at the 15, a two-point try at the 2. Any other spot, or no fresh line,
+    leaves it a try of unknown kind, with that spot or none. A try has no down, whatever the line says."""
     placed = state.possession is scorer and state.yards_to_goal is not None  # a line a score left behind is gone
     to_goal = state.yards_to_goal if placed else None
     coverage = {

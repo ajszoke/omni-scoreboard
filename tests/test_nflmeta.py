@@ -1499,11 +1499,98 @@ def test_a_defense_s_touchdown_gives_the_defense_its_try() -> None:
     assert _snap(state) == (HomeAway.AWAY, None, None, None, SetPiece.TRY)
 
 
-def test_an_overtime_touchdown_has_no_try() -> None:
-    scored = _scoring("p1", 1, quarter=5)
-    state = _polled(
-        _home(16, "p1", situation=None, period=5, clock="6:00", status_detail="6:00 - OT"), plays=[_page(scored)]
-    )
+def _ot(number: int, words: str, play_type: str, offense: str | None, quarter: int = 5, **play: Any) -> Any:
+    """An overtime play; its row names the team with the ball (a kickoff's, the receiver)."""
+    return _change(f"o{number}", number, words, play_type=play_type, quarter=quarter, posteam_abbr=offense, **play)
+
+
+def _ot_kickoff(number: int, receiver: str, quarter: int = 5) -> Any:
+    return _ot(number, "K.Kicker kicks 65 yards to end zone, Touchback.", "kickoff", receiver, quarter)
+
+
+def _ot_touchdown(number: int, offense: str | None, quarter: int = 5, **play: Any) -> Any:
+    return _ot(number, _TD, "passing_touchdown", offense, quarter, touchdown=True, **play)
+
+
+_OT_FIELD_GOAL = "K.Kicker 40 yard field goal is GOOD."
+_OPENS = _ot_kickoff(1, "CIN")  # PIT kicks off overtime to CIN
+
+
+@pytest.mark.parametrize(
+    ("plays", "expected"),
+    [
+        (  # the opening possession's touchdown: PIT still gets the ball
+            [_OPENS, _ot(2, "C.Brown up the middle for 4 yards.", "rush", "CIN"), _ot_touchdown(3, "CIN")],
+            (HomeAway.HOME, SetPiece.TRY),
+        ),
+        (  # a kickoff returned for one on the opening play: the kicking team hasn't had the ball yet
+            [
+                _ot(
+                    1,
+                    "K.Kicker kicks 65 yards to CIN 0. R.Returner for 100 yards, TOUCHDOWN.",
+                    "kickoff_return_touchdown",
+                    "CIN",
+                    touchdown=True,
+                )
+            ],
+            (HomeAway.HOME, SetPiece.TRY),
+        ),
+        (  # the second possession's touchdown takes the lead over a field goal: the game is over
+            [_OPENS, _ot(2, _OT_FIELD_GOAL, "field_goal_good", "CIN"), _ot_kickoff(3, "PIT"), _ot_touchdown(4, "PIT")],
+            (None, None),
+        ),
+        (  # it trails a touchdown and its extra point: the try can tie it, or win it with two
+            [
+                _OPENS,
+                _ot_touchdown(2, "CIN", extra_point_result="good"),
+                _ot_kickoff(3, "PIT"),
+                _ot_touchdown(4, "PIT"),
+            ],
+            (HomeAway.AWAY, SetPiece.TRY),
+        ),
+        (  # it ties a touchdown whose try failed: the try can win it
+            [
+                _OPENS,
+                _ot_touchdown(2, "CIN", extra_point_result="failed"),
+                _ot_kickoff(3, "PIT"),
+                _ot_touchdown(4, "PIT"),
+            ],
+            (HomeAway.AWAY, SetPiece.TRY),
+        ),
+        (  # the defense's touchdown on the opening possession ends it
+            [
+                _OPENS,
+                _ot(
+                    2,
+                    "C.Passer pass INTERCEPTED by P.Safety, TOUCHDOWN.",
+                    "interception_return_touchdown",
+                    "CIN",
+                    touchdown=True,
+                    interception=True,
+                ),
+            ],
+            (None, None),
+        ),
+        (  # a later postseason period carries on from the one before, where CIN had the ball and punted
+            [_OPENS, _ot(2, "P.Punter punts 50 yards to PIT 20.", "punt", "CIN"), _ot_touchdown(3, "PIT", quarter=6)],
+            (None, None),
+        ),
+        (  # a score whose side can't be told: the try shows, and the final replaces it
+            [_OPENS, _ot(2, _OT_FIELD_GOAL, "field_goal_good", None), _ot_kickoff(3, "PIT"), _ot_touchdown(4, "PIT")],
+            (HomeAway.AWAY, SetPiece.TRY),
+        ),
+    ],
+)
+def test_an_overtime_touchdown_has_a_try_unless_it_ended_the_game(plays: list[Any], expected: tuple[Any, ...]) -> None:
+    period = max(change["play"]["quarter"] for change in plays)
+    row = _synced(plays[-1]["source_play_id"], situation=None, period=period, week=19, status_detail="6:00 - OT")
+    state = _polled(row, plays=[_page(*plays)])
+    assert _snap(state)[0::4] == expected
+
+
+def test_where_the_first_overtime_touchdown_wins_it_has_no_try() -> None:
+    row = _synced("o2", situation=None, period=5, week=11, kickoff_at="2024-11-17T18:00:00.000Z")
+    state = _polled(row, plays=[_page(_OPENS, _ot_touchdown(2, "CIN"))])
     assert _snap(state) == (None, None, None, None, None)
 
 

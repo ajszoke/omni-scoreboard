@@ -81,8 +81,10 @@ _KICKOFFS = frozenset({FootballPlayType.KICKOFF, FootballPlayType.KICKOFF_RETURN
 KICKOFF_YARDS = 35  # a kickoff goes from the kicking team's 35
 SAFETY_KICK_YARDS = 20  # the free kick after a safety goes from the kicking team's 20
 # Where the dynamic kickoff's rules put the ball for the receiving team, on its own side: a touchback (since 2025) at
-# its 35, and a kick out of bounds at its 40. A safety's free kick isn't held to be under them.
+# its 35 when the kick reached the end zone, and at its 20 when it came down short and then went in; a kick out of
+# bounds at its 40. A safety's free kick isn't held to be under them.
 KICKOFF_TOUCHBACK = 35
+KICKOFF_SHORT_TOUCHBACK = 20
 KICKOFF_OUT_OF_BOUNDS = 40
 _FIRST_DOWN = 10  # yards to gain on a first down, short of goal to go
 _FIELD = 100
@@ -364,10 +366,10 @@ class PlayLedger:
 
         The receiving team has it, unless the words say the kicking team recovered it (an onside kick, a muff) or the
         row says the receiver lost it. It's where the words leave it: the end of a return or a recovery, a touchback
-        (at the receiver's 35, or where the words say), a kick out of bounds (the receiver's 40), and then moved by
-        any penalty enforced on the play. A safety's free kick, which those rules aren't held to cover, places the ball
-        only where its words name a spot. None when the kick scored (its try is next), when the period ended after it,
-        or when nothing says who received it.
+        (`_touchback`), a kick out of bounds (the receiver's 40), and then moved by any penalty enforced on the play. A
+        safety's free kick, which those rules aren't held to cover, places the ball only where its words name a spot.
+        None when the kick scored (its try is next), when the period ended after it, or when nothing says who received
+        it.
         """
         plays = sorted((play for play in self._plays.values() if play.quarter == period), key=lambda play: play.number)
         snaps = [play for play in plays if play.play_type not in _STOPPAGES]
@@ -400,7 +402,7 @@ class PlayLedger:
         if result.touchback:
             if result.touchback_to is not None:
                 return self._to_goal(holder, result.touchback_to)
-            rule_spot = KICKOFF_TOUCHBACK
+            rule_spot = self._touchback(holder, result)
         elif result.ended is not None:
             return self._to_goal(holder, result.ended)
         elif result.recovered_by is not None and result.landed is not None:
@@ -408,6 +410,19 @@ class PlayLedger:
         elif result.out_of_bounds:
             rule_spot = KICKOFF_OUT_OF_BOUNDS
         return _FIELD - rule_spot if kickoff and rule_spot is not None else None
+
+    def _touchback(self, holder: HomeAway, result: KickResult) -> int | None:
+        """``holder``'s own yard line a kickoff's touchback puts the ball at, where the words don't name it: its 35 for
+        a kick that reached the end zone ("to end zone", its 0 or deeper), its 20 for one that came down short of it
+        and went in after. None when they don't say where the kick came down, which tells the two apart."""
+        if result.end_zone:
+            return KICKOFF_TOUCHBACK
+        landed = result.landed
+        side = self._side_coded(landed.club) if landed is not None else None
+        if landed is None or side is None:
+            return None
+        in_end_zone = side is holder and landed.line <= 0  # the kicking team's side of the field is short of it
+        return KICKOFF_TOUCHBACK if in_end_zone else KICKOFF_SHORT_TOUCHBACK
 
     def _enforced(self, holder: HomeAway, to_goal: int | None, words: str) -> int | None:
         """``holder``'s yards to goal, moved by each penalty enforced on the play: from the spot it names, or from the
@@ -487,16 +502,36 @@ class PlayLedger:
         for play in self._plays.values():
             if play.text.nullified or self.scorer(play) is not side or (shown and play.number in self._late):
                 continue
-            if play.touchdown:
-                total += 6
-            elif play.play_type is FootballPlayType.SAFETY:
-                total += 2
-            elif play.field_goal is FieldGoalResult.MADE or play.play_type is FootballPlayType.FIELD_GOAL_GOOD:
-                total += 3
-            conversion = play.conversion
-            if conversion is not None and conversion.scored:
-                total += 1 if play.extra_point is not None else 2
+            total += _points(play)
         return total
+
+    def overtime_won(self, touchdown: PendingTry) -> bool:
+        """Whether an overtime ``touchdown`` ended the game under the rules where each team gets the ball: it did once
+        the side that didn't score has had the ball in overtime and the scorer now leads.
+
+        So a touchdown on the opening possession leaves a try, unless the defense scored it, and so does one on the
+        second possession that only ties or trails. A row names the team with the ball (a kickoff's, the receiver), so
+        the other side has had it once any overtime snap's row names it. Overtime starts level, so the lead is its own
+        points. False when an overtime score's side can't be told: a try shown in error gives way to the final.
+        """
+        plays = [
+            play
+            for play in self._plays.values()
+            if play.quarter > _REGULATION_PERIODS and play.number <= touchdown.play and play.play_type not in _STOPPAGES
+        ]
+        opponent = other_side(touchdown.side)
+        if not any(self._sides.get(play.offense or "") is opponent for play in plays):
+            return False  # the other side's possession is still to come
+        lead = 0
+        for play in plays:
+            scored = 0 if play.text.nullified else _points(play)
+            if not scored:
+                continue
+            side = self.scorer(play)
+            if side is None:
+                return False
+            lead += scored if side is touchdown.side else -scored
+        return lead > 0
 
     def scorer(self, play: FootballPlay) -> HomeAway | None:
         """The side a play put points on the board for, or None if it scored none (or can't be told).
@@ -586,6 +621,21 @@ class PlayLedger:
         for play in self._plays.values():
             _credit(play, totals)
         self._totals = totals
+
+
+def _points(play: FootballPlay) -> int:
+    """The points a play put up, for whichever side scored them: a touchdown and its try, a safety, a field goal."""
+    total = 0
+    if play.touchdown:
+        total += 6
+    elif play.play_type is FootballPlayType.SAFETY:
+        total += 2
+    elif play.field_goal is FieldGoalResult.MADE or play.play_type is FootballPlayType.FIELD_GOAL_GOOD:
+        total += 3
+    conversion = play.conversion
+    if conversion is not None and conversion.scored:
+        total += 1 if play.extra_point is not None else 2
+    return total
 
 
 def _moved(own: int, yards: int, *, against_kicker: bool) -> int:
