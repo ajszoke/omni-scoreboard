@@ -306,7 +306,7 @@ _HEADLINES = (
     (re.compile(r"(?:TV|OFFICIAL) TIMEOUT"), FootballEventKind.OFFICIAL_TIMEOUT),
     (re.compile(r"TWO-MINUTE WARNING"), FootballEventKind.TWO_MINUTE_WARNING),
     (re.compile(r"TIMEOUT(?: [A-Z]{2,3})?"), FootballEventKind.TIMEOUT),
-    (re.compile(r"INJURY(?: [A-Z]{2,3})?"), FootballEventKind.INJURY),
+    (re.compile(r"INJURY(?: OFF)?(?: [A-Z]{2,3})?"), FootballEventKind.INJURY),
     (re.compile(r"(?:REVIEW|.+ CHALLENGE): (?:STANDS|REVERSED)"), FootballEventKind.REVIEW),
     (re.compile(r"[A-Z]{2,3} \+\d+"), FootballEventKind.SCORE),
 )

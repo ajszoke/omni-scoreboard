@@ -442,3 +442,8 @@ def test_a_night_without_a_usage_line_has_no_quota_figures(nights: list[tuple[da
 )
 def test_a_line_only_like_the_2026_11_19_runner_s_own_is_not_placed(line: str) -> None:
     assert read_line(line).kind.value == "unparsed"
+
+
+@pytest.mark.parametrize("headline", ["INJURY", "INJURY BAL", "INJURY OFF", "INJURY OFF BAL"])
+def test_an_injury_and_a_return_from_one_both_read_as_injuries(headline: str) -> None:
+    assert read_line(f"18:22:03    > {headline} | {PHRASE}, returned").event is FootballEventKind.INJURY
