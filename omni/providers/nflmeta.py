@@ -295,6 +295,12 @@ class InjuryStatus(StrEnumMixin, str, Enum):
     def words(self) -> str:
         return _INJURY_WORDS[self]
 
+    @property
+    def headline(self) -> str:
+        """The caption's lead: a player back in the game is off the injury report, which the headline says before
+        the club (``INJURY OFF BUF``), so a return doesn't read at a glance as a new injury."""
+        return "INJURY OFF" if self is InjuryStatus.RETURNED else "INJURY"
+
 
 _INJURY_WORDS = {
     InjuryStatus.QUESTIONABLE_TO_RETURN: "questionable to return",
@@ -1002,7 +1008,7 @@ def _injury_events(tracked: _TrackedGame, row: Mapping[str, Any], now: datetime)
         what = f" ({reported.injury})" if reported.injury else ""
         summary = PlaySummary(
             tone=PlayTone.ALERT,
-            headline=f"INJURY {reported.team}".strip(),
+            headline=f"{reported.status.headline} {reported.team}".strip(),
             detail=f"{reported.player}{what}, {reported.status.words}",
         )
         event_key = f"injury:{reported.team}:{reported.player}:{reported.status.value}"

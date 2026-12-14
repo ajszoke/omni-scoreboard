@@ -442,6 +442,19 @@ def test_an_injury_is_news_once_and_again_when_it_changes() -> None:
     assert changed[1].summary.headline == "INJURY WAS"
 
 
+def test_a_player_who_returns_reads_as_off_the_injury_report() -> None:
+    feed = FakeFeed()
+    hurt = {"player_name": "Dalton Risner", "team_abbr": "CIN", "injury": "Knee", "reported_at": "2026-11-16T01:55:00Z"}
+    states = ("questionable_to_return", "doubtful_to_return", "out", "returned", "carted_off")
+    feed.scores = [_scores(_row(injuries=[{**hurt, "state": state}])) for state in states]
+    provider = _provider(feed)
+    headlines = [[event.summary.headline for event in provider.poll(GAME, _at(T0)).events] for _ in states]
+    # the first report, then each change of status; only the return reads as off the report
+    assert headlines == [["INJURY CIN"], ["INJURY CIN"], ["INJURY CIN"], ["INJURY OFF CIN"], ["INJURY CIN"]]
+    assert InjuryStatus.RETURNED.headline == "INJURY OFF"
+    assert {status.headline for status in InjuryStatus if status is not InjuryStatus.RETURNED} == {"INJURY"}
+
+
 def test_unknown_feed_words_read_as_their_catch_alls() -> None:
     assert PlaySyncStatus("whatever") is PlaySyncStatus.UNKNOWN
     assert InjuryStatus("carted_off") is InjuryStatus.OTHER

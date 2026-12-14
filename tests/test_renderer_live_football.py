@@ -634,3 +634,41 @@ def test_with_no_timeouts_shown_the_challenges_take_their_place(profile: PanelPr
         return min(op.x if across else op.y for op in _ops(state, profile).rects() if op.color == color)
 
     assert lead(half, RED) == lead(in_play, YELLOW) < lead(in_play, RED)
+
+
+# --- an injury's caption -------------------------------------------------------------------------------------------
+
+
+def _injury(headline: str, status: str) -> PlaySummary:
+    """An injury's caption in the provider's shape: the headline over the player, what's hurt, and the status."""
+    return PlaySummary(tone=PlayTone.ALERT, headline=headline, detail=f"Dalton Risner (Knee), {status}")
+
+
+_INJURIES = {
+    "injury": _injury("INJURY CIN", "questionable to return"),
+    "injury_off": _injury("INJURY OFF CIN", "returned"),  # a player back in the game
+}
+
+
+@pytest.mark.parametrize("name", list(_INJURIES))
+def test_golden_injury_caption(name: str) -> None:
+    """The quad is the one board with a strip to caption an injury in."""
+    state, _, win = STATES["drive"]
+    canvas = PillowCanvas(128, 64)
+    card = live_football_card(state, last_play=_INJURIES[name], win_probability=win)
+    LiveFootballRenderer().render(card, _context(PanelProfile.QUAD_128X64, 0.0, logos=LOGOS), canvas)
+    _assert_matches_golden(canvas.image(), f"live_football_{name}_quad_128x64.png")
+
+
+@pytest.mark.parametrize("club", sorted(NFL_TEAMS))
+def test_a_return_from_injury_fits_the_quads_strip_whole_for_every_club(club: str) -> None:
+    headline = f"INJURY OFF {club}"
+    canvas = _ops(STATES["drive"][0], PanelProfile.QUAD_128X64, last_play=_injury(headline, "returned"))
+    (drawn,) = [op for op in canvas.texts() if op.text == headline]
+    assert drawn.x == 0 and _ink(drawn)[1] < 128  # at the strip's left edge, whole: not scrolling
+
+
+@pytest.mark.parametrize("profile", [PanelProfile.STACK_64X64, PanelProfile.SINGLE_64X32])
+def test_the_small_boards_draw_no_injury_caption(profile: PanelProfile) -> None:
+    for play in _INJURIES.values():
+        assert not any("INJURY" in text for text in _texts(STATES["drive"][0], profile, last_play=play))
