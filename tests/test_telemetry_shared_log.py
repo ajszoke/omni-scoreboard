@@ -241,23 +241,27 @@ def test_a_garbled_mark_mines_nothing(tmp_path: Path) -> None:
 def test_field_lines_are_counted_by_their_typed_reasons_alone() -> None:
     lines = [
         f"  field: {GAME}:live taken",
-        f"  field: {GAME}:live taken (no spot)",
+        f"  field: {GAME}:live taken (no spot) | spot from kick",
         f"  field: {GAME}:live unreadable (no spot, no down) | kickoff (score)",
-        f"  field: {GAME}:live left behind (touchdown) | kickoff (score)",
+        f"  field: {GAME}:live left behind (touchdown) | try (kick)",
+        f"  field: {GAME}:live absent | try (unknown)",
+        f"  field: {GAME}:live absent | after kickoff",
         f"  field: {GAME}:live absent | kickoff set aside (rekick)",
         f"  field: {GAME}:live left behind ({PHRASE}) | kickoff ({PHRASE})",
         f"  field: {GAME}:live {PHRASE}!",
     ]
     counts = mine_lines(lines)
-    assert counts["lines"] == {"field": 7}
+    assert counts["lines"] == {"field": 9}
     assert counts["fields"] == {
-        "by_line": {"absent": 1, "left behind": 2, "none": 1, "taken": 2, "unreadable": 1},
+        "by_line": {"absent": 3, "left behind": 2, "none": 1, "taken": 2, "unreadable": 1},
         "gaps": {"no down": 1, "no spot": 2},
         "left_by": {"other": 1, "touchdown": 1},
-        "kickoffs": {"other": 1, "score": 2},
+        "by_plays": {"after kickoff": 1, "kickoff": 2, "kickoff set aside": 1, "spot from kick": 1, "try": 2},
+        "kickoffs": {"other": 1, "score": 1},
         "set_aside": {"rekick": 1},
+        "tries": {"kick": 1, "unknown": 1},
     }
-    assert {"fields", "by_line", "no spot", "left behind", "rekick"} <= MEASURES
+    assert {"fields", "by_line", "by_plays", "tries", "no spot", "left behind", "rekick", "after kickoff"} <= MEASURES
     written = json.dumps(counts)
     for named in (PHRASE, "40217", "22920"):
         assert named not in written

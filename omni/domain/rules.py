@@ -1,7 +1,8 @@
 """How a game can end, by league, stage and season, so a decision or a replay can say which rules it assumed.
 
-`RULES` names this table by version: a rule changed or a mode added moves it. Nothing reads these modes to
-decide yet. They're here so that what a board decided can be read beside the rules it took for granted.
+`RULES` names this table by version: a rule changed or a mode added moves it. They're here so that what a board
+decided can be read beside the rules it took for granted, and the NFL provider reads `Overtime` to tell whether an
+overtime touchdown still has its try to come.
 
 - **MLB extra innings** (`ExtraInnings`): since 2020 a regular-season game starts each extra half-inning
   with a runner on second base. A postseason game never has. Read 2026-11-17 on MLB.com

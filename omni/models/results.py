@@ -64,7 +64,7 @@ class UnavailableReason(StrEnumMixin, str, Enum):
     VENUE_UNKNOWN = "venue_unknown"  # the schedule doesn't say whether the site is neutral
     OVERTIME = "overtime"
     INTERVAL = "interval"  # between periods: the end of a quarter, halftime
-    SET_PIECE = "set_piece"  # a kickoff: no down to score
+    SET_PIECE = "set_piece"  # a kickoff or a try: no down to score
     NO_SNAP = "no_snap"  # nothing describes a next scrimmage snap: a try after a score
     SCORE_UNKNOWN = "score_unknown"
     PERIOD_UNKNOWN = "period_unknown"

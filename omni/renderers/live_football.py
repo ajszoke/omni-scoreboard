@@ -7,7 +7,9 @@ challenges (red bulbs, round like baseball's ABS challenges), each stack burning
 what's left sits at the bottom. Where no timeouts show but the challenges do (over halftime, as the
 timeouts start over), the challenges take the timeouts' place, so no gap opens before them (above them, in
 the single's lane of dots). An orange football, the legacy board's own possession marker, sits
-beside the score of the side with the ball.
+beside the score of the side with the ball. A kickoff, or the try after a touchdown (``PAT``, ``2PT``, or
+``TRY`` while its kind is unknown), names itself in the down's place, a size down; the ball is the kicking side's,
+or the scoring side's.
 
 - quad_128x64 : the 40px team block beside a state module (the quarter and clock, the down and
   distance, and the spot of the ball, red inside the 20), over a 24px strip with the last play: a
@@ -248,6 +250,8 @@ class _Suffix(Enum):
 
 
 _STACK_SUFFIX = _Suffix.INLINE  # at the stack's size a raised suffix is barely smaller than the number
+# The try after a touchdown, by its kind: short enough for every profile's down line as they are.
+_TRY_LABELS = {SetPiece.EXTRA_POINT: "PAT", SetPiece.TWO_POINT: "2PT", SetPiece.TRY: "TRY"}
 
 
 def _down_pieces(
@@ -255,12 +259,15 @@ def _down_pieces(
 ) -> list[_Piece] | None:
     """The down and distance, ``3rd & 7``, with ``goal`` standing in for the distance at goal to go.
 
-    A kickoff names itself (``kickoff``) in the down's place. None with no live down. The ampersand
-    keeps a pixel of air either side, so ``2&3`` can't run together into ``283``.
+    A set piece names itself in the down's place: a kickoff (``kickoff``), and the try after a touchdown
+    (`_TRY_LABELS`). None with no live down. The ampersand keeps a pixel of air either side, so ``2&3``
+    can't run together into ``283``.
     """
-    if state.set_piece is SetPiece.KICKOFF:
+    piece = state.set_piece
+    if piece is not None:
         smaller = _SIZE_DOWN[font]  # a size down, on the down line's bottom row
-        return [_Piece(kickoff, smaller, drop=_bottom_row(font) - _bottom_row(smaller))]
+        label = kickoff if piece is SetPiece.KICKOFF else _TRY_LABELS[piece]
+        return [_Piece(label, smaller, drop=_bottom_row(font) - _bottom_row(smaller))]
     if state.down is None or state.distance is None:
         return None
     number, ordinal = period_parts(state.down)

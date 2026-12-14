@@ -22,9 +22,9 @@ One line per change, so a running board's log reads as a story rather than a hea
   with when its game ended and what that rests on, which orders the finals, a final whose result a later answer
   changed (`corrected`), and each game whose result waits for its feed to say final (`unconfirmed`).
 - A **field** line under a refresh names a live football card whose field basis changed with an answer the pass
-  took (`omni.domain.football_basis.FieldBasis`): what became of the scoreboard's down line, and any kickoff the
-  plays put in the down's place or set aside, in typed reasons alone (``field: nfl:nflmeta:22920:live unreadable
-  (no spot) | kickoff (score)``). No score, down, spot, clock, play or feed word goes into one.
+  took (`omni.domain.football_basis.FieldBasis`): what became of the scoreboard's down line, and what the plays put
+  in the down's place or beside it, in typed reasons alone (``field: nfl:nflmeta:22920:live unreadable (no spot) |
+  kickoff (score)``). No score, down, spot, clock, play or feed word goes into one.
 - An **up** line is written at a card's first committed frame, with why the queue chose it and how its
   teams were drawn: logo variant, tile or color bar, meter color, and the contrast policy that chose
   them. A **frame** line is written when an explicit frame goes up, with why.

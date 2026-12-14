@@ -27,7 +27,7 @@ from omni.core.time import DurationSeconds
 from omni.domain.baseball import WinProbability
 from omni.domain.contest import TeamGame
 from omni.domain.football import FootballGameState, FootballInterval, PlaySummary, PlayTone, SetPiece
-from omni.domain.football_basis import FieldBasis, KickoffReason, LineBasis, LineGap
+from omni.domain.football_basis import FieldBasis, KickoffReason, LineBasis, LineGap, PlaysBasis
 from omni.events.football import EntryLabel, FootballEvent, FootballEventKind
 from omni.models.states import HalfReceiver
 from omni.preferences.favorites import Favorites
@@ -796,7 +796,7 @@ def test_a_fields_basis_is_told_when_an_answer_changes_it_and_only_then() -> Non
     game = nfl_game()
     taken = FieldBasis(line=LineBasis.TAKEN)
     no_spot = FieldBasis(line=LineBasis.TAKEN, gaps=(LineGap.SPOT,))
-    kicking = FieldBasis(line=LineBasis.ABSENT, kickoff=KickoffReason.SCORE)
+    kicking = FieldBasis(line=LineBasis.ABSENT, plays=PlaysBasis.KICKOFF, why=KickoffReason.SCORE)
     board.answer(game, None)  # before kickoff: nothing to tell
     board.answer(game, drive(), basis=taken)
     assert board.at(0, game).fields == ((CardId("nfl:nflmeta:401:live"), taken),)

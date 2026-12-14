@@ -10,7 +10,7 @@ from omni.app.trace import DecisionTracer
 from omni.cards.base import CardId, EndBasis, GameEnd
 from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.ids import SourceRef
-from omni.domain.football_basis import FieldBasis, KickoffReason, LineBasis, LineGap
+from omni.domain.football_basis import FieldBasis, KickoffReason, LineBasis, LineGap, PlaysBasis
 from omni.queue.scheduler import Missed, MissReason, SelectionReason
 from omni.tower.board import BoardFrame, BoardHealth, BoardNote, BoardPayload, FrameKind, SourceHealth
 from omni.tower.lane import ChangeKind, EndReason, LaneChange
@@ -124,7 +124,9 @@ def test_a_live_football_fields_basis_is_written_when_it_changes() -> None:
     refresh = _refresh()
     tracer.refreshed(refresh, took=timedelta(0), next_at=LATER)
     live = CardId("nfl:nflmeta:22920:live")
-    unread = FieldBasis(line=LineBasis.UNREADABLE, gaps=(LineGap.SPOT, LineGap.DOWN), kickoff=KickoffReason.SCORE)
+    unread = FieldBasis(
+        line=LineBasis.UNREADABLE, gaps=(LineGap.SPOT, LineGap.DOWN), plays=PlaysBasis.KICKOFF, why=KickoffReason.SCORE
+    )
     fields = ((live, unread), (live, FieldBasis(line=LineBasis.TAKEN)))
     tracer.refreshed(
         dataclasses.replace(refresh, pipeline=dataclasses.replace(refresh.pipeline, fields=fields)),

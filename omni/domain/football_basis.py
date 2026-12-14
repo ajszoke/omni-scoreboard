@@ -1,5 +1,5 @@
-"""What a live football field rests on: the scoreboard's down line as the provider read it, and a kickoff the plays
-infer in the down's place.
+"""What a live football field rests on: the scoreboard's down line as the provider read it, and what the plays infer
+in the down's place or beside it: a kickoff, the snap a kickoff leaves, a touchdown's try.
 
 The board's field comes from two feeds that don't move together: the scoreboard's down line, and the plays behind it.
 `FieldBasis` names which of them the field stands on and why, in our own words alone (no score, down, spot, clock or
@@ -13,7 +13,7 @@ from enum import Enum
 
 from omni.core.enum import StrEnumMixin
 
-__all__ = ["FieldBasis", "KickoffReason", "LineBasis", "LineGap", "ScorePosting"]
+__all__ = ["FieldBasis", "KickoffReason", "LineBasis", "LineGap", "PlaysBasis", "ScorePosting", "TryKind"]
 
 
 class KickoffReason(StrEnumMixin, str, Enum):
@@ -24,6 +24,24 @@ class KickoffReason(StrEnumMixin, str, Enum):
     REKICK = "rekick"  # a kickoff a penalty wiped out ("No Play"), kicked again
     HALF = "half"  # the second half opens with one
     TOSS = "toss"  # the game, or overtime, opens with one the coin toss decides
+
+
+class TryKind(StrEnumMixin, str, Enum):
+    """A touchdown's try, by its kind as a fresh scoreboard line's spot tells it."""
+
+    KICK = "kick"  # an extra point, from the 15
+    TWO = "two"  # a two-point try, from the 2
+    UNKNOWN = "unknown"  # no fresh line has placed it
+
+
+class PlaysBasis(StrEnumMixin, str, Enum):
+    """What the plays put in the down's place, or beside the scoreboard's down."""
+
+    KICKOFF = "kickoff"  # a kickoff, in the down's place, by its `KickoffReason`
+    KICKOFF_SET_ASIDE = "kickoff set aside"  # one the plays still call for, after the scoreboard put the ball in play
+    AFTER_KICKOFF = "after kickoff"  # the receiver's 1st and 10 where the kick left the ball
+    SPOT_FROM_KICK = "spot from kick"  # the scoreboard's down, with the spot where the kick left the ball
+    TRY = "try"  # a touchdown's try, in the down's place, by its `TryKind`
 
 
 class LineBasis(StrEnumMixin, str, Enum):
@@ -61,22 +79,21 @@ class FieldBasis:
     """What a live football field rests on, as one answer read it.
 
     ``line`` is what became of the scoreboard's down line; ``gaps`` the checks it failed (a line taken without its
-    spot is still taken), and ``left_by`` the score that left it behind. ``kickoff`` is why the plays put a kickoff
-    in the down's place; with ``set_aside``, why they would have, though the scoreboard has posted a down for the
-    receiving side since the score, so the kickoff isn't shown.
+    spot is still taken), and ``left_by`` the score that left it behind. ``plays`` is what the plays inferred in the
+    down's place or beside it, and ``why``: a kickoff's reason, or a try's kind.
     """
 
     line: LineBasis
     gaps: tuple[LineGap, ...] = ()
     left_by: ScorePosting | None = None
-    kickoff: KickoffReason | None = None
-    set_aside: bool = False
+    plays: PlaysBasis | None = None
+    why: KickoffReason | TryKind | None = None
 
     @property
     def words(self) -> str:
         """The basis as a log line says it: ``unreadable (no spot, no down) | kickoff (score)``."""
-        why = [str(self.left_by)] if self.left_by is not None else [str(gap) for gap in self.gaps]
-        said = str(self.line) + (f" ({', '.join(why)})" if why else "")
-        if self.kickoff is not None:
-            said += f" | kickoff{' set aside' if self.set_aside else ''} ({self.kickoff})"
+        because = [str(self.left_by)] if self.left_by is not None else [str(gap) for gap in self.gaps]
+        said = str(self.line) + (f" ({', '.join(because)})" if because else "")
+        if self.plays is not None:
+            said += f" | {self.plays}" + (f" ({self.why})" if self.why is not None else "")
         return said
