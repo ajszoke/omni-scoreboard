@@ -10,6 +10,7 @@ from omni.app.trace import DecisionTracer
 from omni.cards.base import CardId, EndBasis, GameEnd
 from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.ids import SourceRef
+from omni.domain.football_basis import FieldBasis, KickoffReason, LineBasis, LineGap
 from omni.queue.scheduler import Missed, MissReason, SelectionReason
 from omni.tower.board import BoardFrame, BoardHealth, BoardNote, BoardPayload, FrameKind, SourceHealth
 from omni.tower.lane import ChangeKind, EndReason, LaneChange
@@ -114,6 +115,26 @@ def test_a_corrected_final_and_a_final_its_feed_hasnt_confirmed_are_written() ->
         "  unconfirmed: mlb:mlb_statsapi:g2 (final on the schedule; its feed hasn't said so)",
         lines[0],
         "  corrected: mlb:mlb_statsapi:g1:final",
+    ]
+
+
+def test_a_live_football_fields_basis_is_written_when_it_changes() -> None:
+    lines: list[str] = []
+    tracer = DecisionTracer(lines.append, timezone=timezone.utc)
+    refresh = _refresh()
+    tracer.refreshed(refresh, took=timedelta(0), next_at=LATER)
+    live = CardId("nfl:nflmeta:22920:live")
+    unread = FieldBasis(line=LineBasis.UNREADABLE, gaps=(LineGap.SPOT, LineGap.DOWN), kickoff=KickoffReason.SCORE)
+    fields = ((live, unread), (live, FieldBasis(line=LineBasis.TAKEN)))
+    tracer.refreshed(
+        dataclasses.replace(refresh, pipeline=dataclasses.replace(refresh.pipeline, fields=fields)),
+        took=timedelta(0),
+        next_at=LATER,
+    )
+    assert lines[1:] == [
+        lines[0],
+        "  field: nfl:nflmeta:22920:live unreadable (no spot, no down) | kickoff (score)",
+        "  field: nfl:nflmeta:22920:live taken",
     ]
 
 

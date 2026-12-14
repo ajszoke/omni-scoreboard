@@ -26,6 +26,7 @@ from omni.domain.football import (
     TeamTimeouts,
     other_side,
 )
+from omni.domain.football_basis import KickoffReason
 from omni.domain.teams import Team
 from omni.events.football import (
     _NAME,
@@ -41,7 +42,7 @@ from omni.events.football import (
 )
 from omni.events.football_clubs import club_code
 
-__all__ = ["PlayLedger", "PlayerLine"]
+__all__ = ["KickoffCall", "PlayLedger", "PlayerLine"]
 
 _TIMEOUTS_PER_HALF = 3
 _TIMEOUTS_IN_OVERTIME = 2
@@ -112,6 +113,16 @@ _KICKS = frozenset(
         FootballPlayType.PUNT_RETURN_TOUCHDOWN,
     }
 )
+
+
+@dataclass(frozen=True, slots=True)
+class KickoffCall:
+    """A kickoff the plays say is next: the kicking side and its own yard line (either None when unknown), and why
+    the plays say so."""
+
+    kicker: HomeAway | None
+    own_line: int | None
+    reason: KickoffReason
 
 
 @dataclass(slots=True)
@@ -270,11 +281,16 @@ class PlayLedger:
         return other_side(self._sides[opening.offense])
 
     def next_kickoff(self, period: int) -> tuple[HomeAway | None, int | None] | None:
-        """Whether a kickoff is next in ``period``: the kicking side and its own yard line, or None.
+        """Whether a kickoff is next in ``period``: the kicking side and its own yard line, or None (`kickoff_call`)."""
+        call = self.kickoff_call(period)
+        return (call.kicker, call.own_line) if call is not None else None
 
-        Either can be unknown (None) when the coin toss decides: before the opening kickoff, and in
-        overtime. A kickoff follows a score once its try is done, and opens the second half. A later
-        overtime period carries on from the one before, so it doesn't open with one.
+    def kickoff_call(self, period: int) -> KickoffCall | None:
+        """Whether a kickoff is next in ``period``, by whom, from where and why; None if not.
+
+        The kicker and the spot can be unknown (None) when the coin toss decides: before the opening kickoff, and in
+        overtime. A kickoff follows a score once its try is done, and opens the second half. A later overtime period
+        carries on from the one before, so it doesn't open with one.
         """
         snaps = sorted(
             (play for play in self._plays.values() if play.quarter == period and play.play_type not in _STOPPAGES),
@@ -282,19 +298,20 @@ class PlayLedger:
         )
         if not snaps:
             if period == 1 or period == _REGULATION_PERIODS + 1:
-                return None, None
+                return KickoffCall(None, None, KickoffReason.TOSS)
             if period == 3:
                 receiver = self.second_half_receiver()
-                return (other_side(receiver), KICKOFF_YARDS) if receiver is not None else (None, None)
+                kicker = other_side(receiver) if receiver is not None else None
+                return KickoffCall(kicker, KICKOFF_YARDS if kicker is not None else None, KickoffReason.HALF)
             return None
         last = snaps[-1]
         if last.play_type in _KICKOFFS and last.text.nullified:
-            return self._rekick(last)
+            return KickoffCall(*self._rekick(last), KickoffReason.REKICK)
         if last.play_type is FootballPlayType.SAFETY:
             kicker = self._sides.get(last.offense or "")  # the team caught in its own end zone kicks
             if kicker is None:
-                return None, None
-            return kicker, self._moved_by_penalties(kicker, SAFETY_KICK_YARDS, last)
+                return KickoffCall(None, None, KickoffReason.SAFETY)
+            return KickoffCall(kicker, self._moved_by_penalties(kicker, SAFETY_KICK_YARDS, last), KickoffReason.SAFETY)
         if last.touchdown and last.conversion is None:
             return None  # the try comes first
         if not (last.touchdown or last.field_goal is FieldGoalResult.MADE):
@@ -302,8 +319,8 @@ class PlayLedger:
                 return None
         scorer = self.scorer(last)
         if scorer is None:
-            return None, None
-        return scorer, self._moved_by_penalties(scorer, KICKOFF_YARDS, last)
+            return KickoffCall(None, None, KickoffReason.SCORE)
+        return KickoffCall(scorer, self._moved_by_penalties(scorer, KICKOFF_YARDS, last), KickoffReason.SCORE)
 
     def _rekick(self, kickoff: FootballPlay) -> tuple[HomeAway | None, int | None]:
         """A kickoff a penalty wiped out is kicked again, from where the penalty moves it."""

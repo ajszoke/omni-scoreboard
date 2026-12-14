@@ -27,6 +27,7 @@ from omni.core.time import DurationSeconds
 from omni.domain.baseball import WinProbability
 from omni.domain.contest import TeamGame
 from omni.domain.football import FootballGameState, FootballInterval, PlaySummary, PlayTone, SetPiece
+from omni.domain.football_basis import FieldBasis, KickoffReason, LineBasis, LineGap
 from omni.events.football import EntryLabel, FootballEvent, FootballEventKind
 from omni.models.states import HalfReceiver
 from omni.preferences.favorites import Favorites
@@ -125,6 +126,7 @@ class FakeNflFeeds:
         poll_every: int = 10,
         notes: tuple[FeedNote, ...] = (),
         receiver: HalfReceiver | None = None,
+        basis: FieldBasis | None = None,
     ) -> None:
         snapshot = NflLiveSnapshot(
             game=game,
@@ -137,6 +139,7 @@ class FakeNflFeeds:
             poll_every=DurationSeconds(poll_every),
             notes=notes,
             receiver=receiver,
+            basis=basis,
         )
         reading = NflReading(snapshot, arrived, current_for)
         self.waiting[game.id].append(reading)
@@ -786,3 +789,22 @@ def test_a_final_carries_no_meter() -> None:
     board.answer(GAME, FINAL_STATE, phase=NflPhase.POST)
     board.at(110, GAME)
     assert board.payload(GAME, "final").win_probability is None
+
+
+def test_a_fields_basis_is_told_when_an_answer_changes_it_and_only_then() -> None:
+    board = Board()
+    game = nfl_game()
+    taken = FieldBasis(line=LineBasis.TAKEN)
+    no_spot = FieldBasis(line=LineBasis.TAKEN, gaps=(LineGap.SPOT,))
+    kicking = FieldBasis(line=LineBasis.ABSENT, kickoff=KickoffReason.SCORE)
+    board.answer(game, None)  # before kickoff: nothing to tell
+    board.answer(game, drive(), basis=taken)
+    assert board.at(0, game).fields == ((CardId("nfl:nflmeta:401:live"), taken),)
+    board.answer(game, drive(clock=590), basis=taken)
+    assert board.at(10, game).fields == ()
+    board.answer(game, drive(clock=580), basis=no_spot)
+    board.answer(game, KICKOFF, basis=kicking)
+    held = (FeedNote(FeedNoteKind.OLDER_ANSWER),)
+    board.answer(game, drive(), basis=taken, notes=held)  # a held row: the newest answer again, telling nothing
+    live = CardId("nfl:nflmeta:401:live")
+    assert board.at(20, game).fields == ((live, no_spot), (live, kicking))

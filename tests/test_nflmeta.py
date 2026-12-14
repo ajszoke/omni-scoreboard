@@ -146,7 +146,9 @@ def test_reads_a_live_game_into_the_football_state() -> None:
             {"possession_abbr": "PIT", "down": None, "distance": None, "yardline_100": 65},
             (HomeAway.AWAY, None, None, 65),
         ),
-        ({"possession_abbr": "PIT", "down": 2, "distance": 3, "yardline_100": 0}, (HomeAway.AWAY, None, None, None)),
+        ({"possession_abbr": "PIT", "down": 2, "distance": 3, "yardline_100": 0}, (HomeAway.AWAY, 2, 3, None)),
+        ({"possession_abbr": "PIT", "down": 1, "distance": 10, "yardline_100": None}, (HomeAway.AWAY, 1, 10, None)),
+        ({"possession_abbr": "PIT", "down": 1, "distance": None, "yardline_100": 40}, (HomeAway.AWAY, None, None, 40)),
         ({"possession_abbr": "DAL", "down": 2, "distance": 3, "yardline_100": 40}, (None, None, None, None)),
         ({"possession_abbr": None, "down": 2, "distance": 3, "yardline_100": 40}, (None, None, None, None)),
         (None, (None, None, None, None)),
@@ -1216,7 +1218,7 @@ def test_counts_withheld_until_the_plays_are_read_through_are_unavailable_then_i
         (None, (FieldCoverage.UNAVAILABLE,) * 3),
         (
             {"possession_abbr": "PIT", "down": 2, "distance": 3, "yardline_100": 0},
-            (FieldCoverage.REPORTED, FieldCoverage.UNAVAILABLE, FieldCoverage.UNAVAILABLE),
+            (FieldCoverage.REPORTED, FieldCoverage.REPORTED, FieldCoverage.UNAVAILABLE),  # the down stands alone
         ),
         (
             {"possession_abbr": "PIT", "down": None, "distance": None, "yardline_100": 65},

@@ -236,3 +236,28 @@ def test_a_garbled_mark_mines_nothing(tmp_path: Path) -> None:
     (folder / MINED_FILE).write_text("{")
     stamp = stamp_recording(folder, DataSource.NFLMETA, created)
     assert mine_app_log(folder, tmp_path / "telemetry", stamp) is None
+
+
+def test_field_lines_are_counted_by_their_typed_reasons_alone() -> None:
+    lines = [
+        f"  field: {GAME}:live taken",
+        f"  field: {GAME}:live taken (no spot)",
+        f"  field: {GAME}:live unreadable (no spot, no down) | kickoff (score)",
+        f"  field: {GAME}:live left behind (touchdown) | kickoff (score)",
+        f"  field: {GAME}:live absent | kickoff set aside (rekick)",
+        f"  field: {GAME}:live left behind ({PHRASE}) | kickoff ({PHRASE})",
+        f"  field: {GAME}:live {PHRASE}!",
+    ]
+    counts = mine_lines(lines)
+    assert counts["lines"] == {"field": 7}
+    assert counts["fields"] == {
+        "by_line": {"absent": 1, "left behind": 2, "none": 1, "taken": 2, "unreadable": 1},
+        "gaps": {"no down": 1, "no spot": 2},
+        "left_by": {"other": 1, "touchdown": 1},
+        "kickoffs": {"other": 1, "score": 2},
+        "set_aside": {"rekick": 1},
+    }
+    assert {"fields", "by_line", "no spot", "left behind", "rekick"} <= MEASURES
+    written = json.dumps(counts)
+    for named in (PHRASE, "40217", "22920"):
+        assert named not in written
