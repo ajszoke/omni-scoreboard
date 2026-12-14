@@ -27,7 +27,7 @@ from omni.events.football import (
     summarize_play,
 )
 from omni.events.football_clubs import PLAY_BY_PLAY_CODES, canonical_play_text, club_code
-from omni.events.football_ledger import NextSnap, PlayerLine, PlayLedger
+from omni.events.football_ledger import NextSnap, PendingTry, PlayerLine, PlayLedger
 from omni.providers.nfl_teams import NflTeamRegistry
 
 _TEAMS = NflTeamRegistry.default()
@@ -1096,3 +1096,32 @@ def test_no_snap_is_left_by_a_kick_the_period_ended_on_or_before_any_kick() -> N
     assert _after_kick(kick, timeout) == NextSnap(HomeAway.AWAY, 69)  # a stoppage leaves it as it was
     assert _after_kick(kick, play(3, "END QUARTER 2", "end_of_half", quarter=2)) is None
     assert _after_kick(kick, period=3) is None  # nothing yet in the third
+
+
+@pytest.mark.parametrize(
+    ("plays", "expected"),
+    [
+        ([], None),
+        ([_scored("passing_touchdown", offense="CIN")], PendingTry(HomeAway.HOME, 1)),
+        ([_scored("interception_return_touchdown", offense="CIN", interception=True)], PendingTry(HomeAway.AWAY, 1)),
+        ([_scored("kickoff_return_touchdown", offense="PIT")], PendingTry(HomeAway.AWAY, 1)),  # the receiver's
+        ([_scored("passing_touchdown", offense="CIN", extra_point=ConversionResult.GOOD)], None),  # the try is in
+        ([_scored("passing_touchdown", offense="CIN", two_point=ConversionResult.FAILURE)], None),
+        ([_scored("passing_touchdown")], None),  # nothing says who scored
+        ([play(1, "D, TOUCHDOWN. PENALTY on CIN-X.Y, Holding, 10 yards - No Play.", "penalty", touchdown=True)], None),
+        (
+            [
+                _scored("passing_touchdown", offense="CIN"),
+                play(2, "Timeout #1 by PIT at 05:00.", "timeout"),  # a stoppage leaves the try owed
+            ],
+            PendingTry(HomeAway.HOME, 1),
+        ),
+        ([_scored("passing_touchdown", offense="CIN"), play(2, "B.Back up the middle.", offense="PIT")], None),
+    ],
+)
+def test_knows_when_a_touchdown_s_try_is_next_and_who_scored_it(
+    plays: list[FootballPlay], expected: PendingTry | None
+) -> None:
+    ledger = _ledger()
+    ledger.absorb(plays)
+    assert ledger.pending_try(1) == expected

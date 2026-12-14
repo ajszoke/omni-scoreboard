@@ -1422,25 +1422,125 @@ def test_points_no_play_accounts_for_yet_hold_back_the_kickoff_s_snap() -> None:
             _synced("p3", situation=None, clock="0:00"),
             [_SCORED, _kicked(_TOUCHBACK), _change("p3", 3, "END QUARTER 2", play_type="end_of_half")],
         ),
-        (
-            _synced("p2", situation=None),
-            [
-                _SCORED,
-                _kicked(
-                    "C.Kicker kicks 99 yards from CIN 35 to PIT -34. R.Returner for 100 yards, TOUCHDOWN.",
-                    play_type="kickoff_return_touchdown",
-                    touchdown=True,
-                ),
-            ],
-        ),
     ],
 )
-def test_no_first_down_follows_a_kick_the_half_ended_on_or_one_returned_for_a_score(
-    row: dict[str, Any], plays: list[Any]
-) -> None:
+def test_no_first_down_follows_a_kick_the_half_ended_on(row: dict[str, Any], plays: list[Any]) -> None:
     state = _polled(row, plays=[_page(*plays)])
     assert _snap(state) == (None, None, None, None, None)
     assert _covered(state, *_SNAP) == (FieldCoverage.UNAVAILABLE,) * 3
+
+
+def test_a_kickoff_returned_for_a_score_leaves_the_returners_try_not_a_first_down() -> None:
+    returned = _kicked(
+        "C.Kicker kicks 99 yards from CIN 35 to PIT -34. R.Returner for 100 yards, TOUCHDOWN.",
+        play_type="kickoff_return_touchdown",
+        touchdown=True,
+    )
+    state = _polled(_synced("p2", situation=None), plays=[_page(_SCORED, returned)])
+    assert _snap(state) == (HomeAway.AWAY, None, None, None, SetPiece.TRY)
+
+
+def _line(possession: str, to_goal: int, down: int = 1, distance: int = 10) -> dict[str, Any]:
+    """A scoreboard line, written fresh."""
+    return {"possession_abbr": possession, "down": down, "distance": distance, "text": "line", "yardline_100": to_goal}
+
+
+def _try_notes(snapshot: Any) -> list[tuple[str, str | None]]:
+    tries = (FeedNoteKind.TRY_FROM_SPOT, FeedNoteKind.TRY_UNKNOWN)
+    return [(note.kind.value, note.detail) for note in snapshot.notes if note.kind in tries]
+
+
+def test_a_touchdown_s_pending_try_gives_the_scorer_the_ball_and_no_down() -> None:
+    state = _polled(_home(16, "p1", situation=None), plays=[_page(_scoring("p1", 1))])
+    assert _snap(state) == (HomeAway.HOME, None, None, None, SetPiece.TRY)
+    assert _covered(state, *_SNAP) == (
+        FieldCoverage.INFERRED,
+        FieldCoverage.NOT_APPLICABLE,  # a try has no down
+        FieldCoverage.UNAVAILABLE,
+    )
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        (_line("CIN", 15, distance=15), (HomeAway.HOME, None, None, 15, SetPiece.EXTRA_POINT)),  # its down unshown
+        (_line("CIN", 2, distance=2), (HomeAway.HOME, None, None, 2, SetPiece.TWO_POINT)),
+        (_line("CIN", 8, distance=8), (HomeAway.HOME, None, None, 8, SetPiece.TRY)),  # moved by a flag: kind unknown
+        (_line("PIT", 75), (HomeAway.HOME, None, None, None, SetPiece.TRY)),  # not the scorer's ball: no spot
+    ],
+)
+def test_only_a_fresh_line_s_spot_tells_a_try_s_kind(line: dict[str, Any], expected: tuple[Any, ...]) -> None:
+    state = _polled(_home(16, "p1", situation=line), plays=[_page(_scoring("p1", 1))])
+    assert _snap(state) == expected
+    placed = expected[3] is not None
+    assert _covered(state, FootballField.DOWN_DISTANCE, FootballField.SPOT) == (
+        FieldCoverage.NOT_APPLICABLE,
+        FieldCoverage.REPORTED if placed else FieldCoverage.UNAVAILABLE,
+    )
+
+
+def test_a_line_the_touchdown_left_behind_tells_nothing_of_its_try() -> None:
+    goal = _line("CIN", 4, distance=4)
+    state = _polled(_home(10, "p0", situation=goal), _home(16, "p1", situation=goal), plays=[_page(_scoring("p1", 1))])
+    assert _snap(state) == (HomeAway.HOME, None, None, None, SetPiece.TRY)
+
+
+def test_a_defense_s_touchdown_gives_the_defense_its_try() -> None:
+    pick_six = _change(
+        "p1",
+        1,
+        "A.Passer pass short left INTERCEPTED by D.Back. D.Back for 40 yards, TOUCHDOWN.",
+        play_type="interception_return_touchdown",
+        touchdown=True,
+        interception=True,
+        posteam_abbr="CIN",
+    )
+    state = _polled(_synced("p1", situation=None, away_team={"abbr": "PIT", "score": 6}), plays=[_page(pick_six)])
+    assert _snap(state) == (HomeAway.AWAY, None, None, None, SetPiece.TRY)
+
+
+def test_an_overtime_touchdown_has_no_try() -> None:
+    scored = _scoring("p1", 1, quarter=5)
+    state = _polled(
+        _home(16, "p1", situation=None, period=5, clock="6:00", status_detail="6:00 - OT"), plays=[_page(scored)]
+    )
+    assert _snap(state) == (None, None, None, None, None)
+
+
+def test_once_the_try_is_in_the_kickoff_follows_and_the_try_is_noted_once() -> None:
+    feed = FakeFeed()
+    feed.scores = [
+        _scores(_home(16, "p1", situation=None)),
+        _scores(_home(17, "p1", situation=None)),
+        _scores(_home(17, "p1", situation=None)),
+    ]
+    feed.plays = [_page(_scoring("p1", 1)), _page(_scoring("p1", 1, revision=2, extra_point_result="good"))]
+    provider = _provider(feed)
+    trying = provider.poll(GAME, _at(T0))
+    assert _snap(trying.state)[4] is SetPiece.TRY and _try_notes(trying) == []
+    kicking = provider.poll(GAME, _at(T0 + S10))
+    assert _snap(kicking.state) == (HomeAway.HOME, None, None, 65, SetPiece.KICKOFF)
+    assert _try_notes(kicking) == [("try kind unknown", None)]
+    assert _try_notes(provider.poll(GAME, _at(T0 + S20))) == []
+
+
+def test_a_try_a_fresh_line_placed_is_noted_by_the_kind_it_told_once_the_game_moves_past_it() -> None:
+    feed = FakeFeed()
+    feed.scores = [
+        _scores(_home(16, "p1", situation=_line("CIN", 15, distance=15))),
+        _scores(_home(16, "p1", situation=_line("CIN", 10, distance=10))),  # a flag moves it: the kind already told
+        _scores(_final_row(home_team={"abbr": "CIN", "score": 16})),  # a try waived at the end ends with the final
+    ]
+    feed.plays = [_page(_scoring("p1", 1, quarter=4))]
+    for row in feed.scores[:2]:
+        row["data"][0].update(period=4, clock="0:00", status_detail="0:00 - 4th")
+    provider = _provider(feed)
+    assert _snap(provider.poll(GAME, _at(T0)).state)[4] is SetPiece.EXTRA_POINT
+    moved = provider.poll(GAME, _at(T0 + S10))
+    assert _snap(moved.state)[3:] == (10, SetPiece.TRY) and _try_notes(moved) == []
+    final = provider.poll(GAME, _at(T0 + S20))
+    assert _snap(final.state) == (None, None, None, None, None)
+    assert _try_notes(final) == [("try kind from spot", "extra_point")]
 
 
 @pytest.mark.parametrize(

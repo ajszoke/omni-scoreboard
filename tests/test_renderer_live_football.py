@@ -124,6 +124,50 @@ STATES = {
         None,  # a fresh half: nothing on the strip yet
         WinProbability(home=97.0, away=3.0),
     ),
+    "try_extra_point": (
+        FootballGameState(
+            period=2,
+            clock_seconds=412,
+            away_score=7,
+            home_score=13,
+            possession=H,  # the side that scored, from the 15
+            yards_to_goal=15,
+            set_piece=SetPiece.EXTRA_POINT,
+            timeouts=TeamTimeouts(away=3, home=2),
+            challenges=TeamChallenges(away=2, home=2),
+        ),
+        PlaySummary(tone=PlayTone.SCORE, headline="TOUCHDOWN CIN", detail="B.Back up the middle for 3 yards"),
+        WinProbability(home=74.0, away=26.0),
+    ),
+    "try_two_point": (
+        FootballGameState(
+            period=4,
+            clock_seconds=88,
+            away_score=21,
+            home_score=19,
+            possession=H,  # from the 2
+            yards_to_goal=2,
+            set_piece=SetPiece.TWO_POINT,
+            timeouts=TeamTimeouts(away=1, home=0),
+            challenges=TeamChallenges(away=1, home=0),
+        ),
+        PlaySummary(tone=PlayTone.SCORE, headline="TOUCHDOWN CIN", detail="A.Passer to C.Catcher for 18 yards"),
+        WinProbability(home=41.0, away=59.0),
+    ),
+    "try_unknown": (
+        FootballGameState(
+            period=3,
+            clock_seconds=300,
+            away_score=14,
+            home_score=10,
+            possession=A,  # its kind and spot not yet told
+            set_piece=SetPiece.TRY,
+            timeouts=TeamTimeouts(away=3, home=3),
+            challenges=TeamChallenges(away=2, home=1),
+        ),
+        PlaySummary(tone=PlayTone.SCORE, headline="TOUCHDOWN PIT", detail="D.Runner left end for 9 yards"),
+        WinProbability(home=38.0, away=62.0),
+    ),
     "final": (
         FootballGameState(period=4, clock_seconds=0, away_score=27, home_score=24, interval=FootballInterval.FINAL),
         None,
@@ -438,6 +482,37 @@ def test_a_kickoff_label_is_a_size_down_on_the_down_lines_bottom_row(profile: Pa
     down_face = {PanelProfile.QUAD_128X64: "8x13", PanelProfile.STACK_64X64: "5x7", PanelProfile.SINGLE_64X32: "4x6"}
     smaller = {"8x13": "6x10", "5x7": "4x6", "4x6": "tom-thumb"}[down_face[profile]]
     assert label.font == smaller
+
+
+_SIZE_DOWN_FACE = {
+    PanelProfile.QUAD_128X64: "6x10",
+    PanelProfile.STACK_64X64: "4x6",
+    PanelProfile.SINGLE_64X32: "tom-thumb",
+}
+_TRIES = {"try_extra_point": "PAT", "try_two_point": "2PT", "try_unknown": "TRY"}
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+@pytest.mark.parametrize(("name", "label"), list(_TRIES.items()))
+def test_a_try_names_its_kind_in_the_downs_place_a_size_down(profile: PanelProfile, name: str, label: str) -> None:
+    state, _, _ = STATES[name]
+    canvas = _ops(state, profile)
+    texts = [op.text for op in canvas.texts() if op.text]
+    assert label in texts and "&" not in texts
+    if state.yards_to_goal is not None:
+        assert str(state.yards_to_goal) in texts
+    assert next(op for op in canvas.texts() if op.text == label).font == _SIZE_DOWN_FACE[profile]
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+def test_a_trys_ball_sits_with_the_side_that_scored(profile: PanelProfile) -> None:
+    home = STATES["try_extra_point"][0]
+
+    def rows(state: FootballGameState) -> list[int]:
+        return [op.y for op in _ops(state, profile).ops if op.op == "set_pixel" and op.color == BALL]
+
+    away = rows(dataclasses.replace(home, possession=A))
+    assert away and rows(home) and min(rows(home)) > max(away)  # the away row is the upper one
 
 
 # --- what's next at a break that a kickoff ends --------------------------------------------------------------

@@ -44,7 +44,7 @@ from omni.events.football import (
 )
 from omni.events.football_clubs import club_code
 
-__all__ = ["NextSnap", "PlayLedger", "PlayerLine"]
+__all__ = ["NextSnap", "PendingTry", "PlayLedger", "PlayerLine"]
 
 _TIMEOUTS_PER_HALF = 3
 _TIMEOUTS_IN_OVERTIME = 2
@@ -139,6 +139,14 @@ class NextSnap:
         """The yards to gain: 10, or the goal line inside the 10; 10 when the spot isn't known."""
         to_goal = self.yards_to_goal
         return min(to_goal, _FIRST_DOWN) if to_goal is not None else _FIRST_DOWN
+
+
+@dataclass(frozen=True, slots=True)
+class PendingTry:
+    """A touchdown whose try is next: the side that scored it, and its play's number."""
+
+    side: HomeAway
+    play: int
 
 
 @dataclass(slots=True)
@@ -303,10 +311,7 @@ class PlayLedger:
         overtime. A kickoff follows a score once its try is done, and opens the second half. A later
         overtime period carries on from the one before, so it doesn't open with one.
         """
-        snaps = sorted(
-            (play for play in self._plays.values() if play.quarter == period and play.play_type not in _STOPPAGES),
-            key=lambda play: play.number,
-        )
+        snaps = self._snaps(period)
         if not snaps:
             if period == 1 or period == _REGULATION_PERIODS + 1:
                 return None, None
@@ -331,6 +336,27 @@ class PlayLedger:
         if scorer is None:
             return None, None
         return scorer, self._moved_by_penalties(scorer, KICKOFF_YARDS, last)
+
+    def pending_try(self, period: int) -> PendingTry | None:
+        """The try ``period``'s newest snap owes: a touchdown that stands, whose try the feed hasn't written yet, by
+        the side that scored it (`scorer`: a defense's or a return's touchdown is the other side's). None when the
+        newest snap is anything else, or nothing says who scored.
+
+        As `next_kickoff` does, this holds every touchdown to owe its try until the feed writes one: a try waived at
+        the end of a game ends with the final."""
+        snaps = self._snaps(period)
+        last = snaps[-1] if snaps else None
+        if last is None or not last.touchdown or last.conversion is not None or last.text.nullified:
+            return None
+        scorer = self.scorer(last)
+        return PendingTry(scorer, last.number) if scorer is not None else None
+
+    def _snaps(self, period: int) -> list[FootballPlay]:
+        """``period``'s plays in order, without the stoppages between them."""
+        return sorted(
+            (play for play in self._plays.values() if play.quarter == period and play.play_type not in _STOPPAGES),
+            key=lambda play: play.number,
+        )
 
     def after_kick(self, period: int) -> NextSnap | None:
         """The snap a kick leaves next in ``period``, once the period's newest snap is a kickoff (or a safety's free

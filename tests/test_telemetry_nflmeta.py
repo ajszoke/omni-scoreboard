@@ -205,7 +205,7 @@ def test_the_event_mix_and_notes_by_kind_alone(counts: dict[str, Any]) -> None:
         "timeout": 1,
         "two_minute_warning": 1,
     }
-    assert counts["notes"] == {"late play": 1}
+    assert counts["notes"] == {"late play": 1, "try kind unknown": 1}  # no fresh line placed the touchdown's try
 
 
 def test_billing_and_polling_per_endpoint(counts: dict[str, Any]) -> None:

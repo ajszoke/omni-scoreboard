@@ -198,6 +198,8 @@ class FeedNoteKind(StrEnumMixin, str, Enum):
     OLDER_ANSWER = "older answer"  # observed before the newest one taken for the game: the newest stands, unmoved
     UNTIMED_ANSWER = "untimed answer"  # no time to place it by, once one with a time was taken: the newest stands
     SUSPECT_CLOCK = "suspect clock"  # further behind than a late copy: held until the row after it bears it out
+    TRY_FROM_SPOT = "try kind from spot"  # once a try is over: a fresh scoreboard line put it at the 15 or the 2
+    TRY_UNKNOWN = "try kind unknown"  # once a try is over: no fresh scoreboard line put it at the 15 or the 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -318,6 +320,8 @@ _OVERTIME_UNITS = frozenset({"overtime", "ot"})
 _REGULATION_PERIODS = 4
 _HALFTIME_PERIOD = 2
 _FIELD = 100  # goal line to goal line
+# Where a try is snapped from, by its kind: an extra point from the 15 (since 2015), a two-point try from the 2.
+_TRY_SPOTS: dict[int | None, SetPiece] = {15: SetPiece.EXTRA_POINT, 2: SetPiece.TWO_POINT}
 _GAME_STATUS = {NflPhase.PRE: GameStatus.PREGAME, NflPhase.IN: GameStatus.LIVE, NflPhase.POST: GameStatus.FINAL}
 _NEXT_SNAP = (FootballField.POSSESSION, FootballField.DOWN_DISTANCE, FootballField.SPOT)
 _COUNTS = (FootballField.TIMEOUTS, FootballField.CHALLENGES)  # what each side has left, which only the plays tell
@@ -405,6 +409,8 @@ class _TrackedGame:
     shown_points: dict[HomeAway, int] = field(default_factory=dict)  # scored from the scoreboard alone
     gaps: dict[HomeAway, tuple[MonotonicTime, int]] = field(default_factory=dict)  # since, and the newest play then
     baselined: bool = False  # gaps already open on the first full look are old news, not events
+    trying: int | None = None  # the touchdown, by its play, whose try the field shows
+    try_kind: SetPiece | None = None  # the try's kind, once a fresh scoreboard line's spot has told it
 
 
 @dataclass(slots=True)
@@ -549,6 +555,7 @@ class NflMetaLiveProvider:
             state = _with_plays(
                 state, ledger, postseason=postseason, known=tracked.caught_up_plays, behind=bool(tracked.gaps)
             )
+            notes += _try_told(tracked, ledger, state)
             receiver = _half_receiver(ledger, known=tracked.caught_up_plays)
         caught_up = _caught_up(row, phase, tracked, ledger)
         if last_read and not caught_up:  # parked short of the game's end: say why
@@ -885,11 +892,14 @@ def _from_plays(value: object) -> FieldCoverage:
 def _with_plays(
     state: FootballGameState, ledger: PlayLedger, *, postseason: bool, known: bool = True, behind: bool = False
 ) -> FootballGameState:
-    """The state with what only the plays can tell: timeouts, challenges, who has a kickoff coming, and the snap a
-    kickoff leaves.
+    """The state with what only the plays can tell: timeouts, challenges, a touchdown's try, who has a kickoff
+    coming, and the snap a kickoff leaves.
 
     Until the play feed has been read through (``known``), the ledger holds only part of the game, so
     its counts would be guesses: no timeouts or challenges show, and nothing is inferred from it.
+
+    While a touchdown's try is owed, the scorer has the ball and the try takes the down's place (`_trying`), whatever
+    down the scoreboard reports; an overtime touchdown is held to end the game, so it owes none here.
 
     With no down line from the scoreboard (none, or one a score left behind), the plays place the next snap: a kickoff
     when one is due, and once it has been kicked, the receiver's 1st and 10 where the kick left the ball
@@ -940,8 +950,12 @@ def _with_plays(
             challenges=None,
         )
     state = _marked(state, counted, timeouts=timeouts, challenges=challenges)
-    if interval is not None or state.down is not None:
-        return state  # a break, or the scoreboard's own line
+    if interval is not None:
+        return state
+    if state.period <= _REGULATION_PERIODS and (owed := ledger.pending_try(state.period)) is not None:
+        return _trying(state, owed.side)  # an overtime touchdown is held to end the game
+    if state.down is not None:
+        return state  # the scoreboard's own line
     if (kickoff := ledger.next_kickoff(state.period)) is not None:
         kicker, kicked_from = kickoff  # the kicking side has the ball, at its own yard line
         to_goal = _FIELD - kicked_from if kicked_from is not None else None
@@ -962,6 +976,41 @@ def _with_plays(
     return _marked(
         state, coverage, possession=snap.side, down=1, distance=snap.distance, yards_to_goal=snap.yards_to_goal
     )
+
+
+def _trying(state: FootballGameState, scorer: HomeAway) -> FootballGameState:
+    """The try after ``scorer``'s touchdown, named in the down's place. Only a fresh scoreboard line placing the scorer's
+    ball tells its kind: an extra point at the 15, a two-point try at the 2. Any other spot, or no fresh line, leaves it
+    a try of unknown kind, with that spot or none. A try has no down, whatever the line says."""
+    placed = state.possession is scorer and state.yards_to_goal is not None  # a line a score left behind is gone
+    to_goal = state.yards_to_goal if placed else None
+    coverage = {
+        FootballField.POSSESSION: FieldCoverage.INFERRED,
+        FootballField.DOWN_DISTANCE: FieldCoverage.NOT_APPLICABLE,
+    }
+    if not placed:
+        coverage[FootballField.SPOT] = FieldCoverage.UNAVAILABLE
+    kind = _TRY_SPOTS.get(to_goal, SetPiece.TRY)
+    return _marked(state, coverage, set_piece=kind, possession=scorer, down=None, distance=None, yards_to_goal=to_goal)
+
+
+def _try_told(tracked: _TrackedGame, ledger: PlayLedger, state: FootballGameState) -> list[FeedNote]:
+    """Once a try the field showed is over, one note of whether a fresh scoreboard line told its kind by its spot, the
+    15 or the 2, or nothing did: how often the feed's line places a try before its snap, counted."""
+    piece = state.set_piece
+    owed = ledger.pending_try(state.period) if piece is not None and piece.is_try else None
+    play = owed.play if owed is not None else None
+    notes: list[FeedNote] = []
+    if tracked.trying is not None and tracked.trying != play:
+        told = tracked.try_kind
+        kind = FeedNoteKind.TRY_FROM_SPOT if told is not None else FeedNoteKind.TRY_UNKNOWN
+        notes.append(FeedNote(kind, told.value if told is not None else None))
+        tracked.trying, tracked.try_kind = None, None
+    if play is not None:
+        tracked.trying = play
+        if piece is not SetPiece.TRY:
+            tracked.try_kind = piece
+    return notes
 
 
 def _half_receiver(ledger: PlayLedger, *, known: bool) -> HalfReceiver | None:
