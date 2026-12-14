@@ -60,6 +60,12 @@ weights (``RZ 1.19 b 3.21 turn 3.82 mass 3.36``) and its league's target with ev
 is a game's factor changing: why it's 1 if it is, the touchdown reference's figures (``W 36.9% -> 46.3%
 (+9.4 pp, S 9.4 pp)``), the model, the branch and the release generation, both weights, and the game's and its
 league's shares with the factor and without it, before and after the favorite floor.
+
+A shadow never stops the board. A **shadow stopped** line says one was stopped for the rest of the run, why, and on
+which of the board's inputs (``shadow stopped 19:05:12 omni-board-policy/5 over omni-board-policy/4: its step failed
+(RuntimeError: ...) on input 412 | its comparison is unusable from here; the board carries on``); a **shadow
+untraced** line, that its lines couldn't be written, so none of its are from then on. Either way, nothing about the
+comparison counts from that instant.
 """
 
 from __future__ import annotations
@@ -67,7 +73,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta, tzinfo
 
-from omni.app.loop import Painted, Presentation, Refresh
+from omni.app.loop import Painted, Presentation, Refresh, ShadowStopped
 from omni.app.versions import ShadowVersion, Versions
 from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.colors import RGBColor
@@ -116,6 +122,7 @@ class DecisionTracer:
         self._paint_error: str | None = None
         self._versions: Versions | None = None
         self._shadows: set[ShadowVersion] = set()  # each shadow policy whose name is written
+        self._untraced: set[ShadowVersion] = set()  # each shadow policy whose lines couldn't be written
 
     def versions(self, versions: Versions) -> None:
         """Write what the run decides with: the first time, and after that only when any of it changed."""
@@ -167,7 +174,9 @@ class DecisionTracer:
             self._log(f"note {self._clock(painted.at)}: {note.value}")
         self.decided(painted.decisions)
         for step in painted.shadows:
-            self._shadowed(step)
+            self._shadow(step, painted.at)
+        for stopped in painted.stopped:
+            self._log(self._stopped(stopped))
         if painted.render_error is not None:
             if painted.render_error != self._paint_error:
                 self._paint_error = painted.render_error
@@ -199,6 +208,28 @@ class DecisionTracer:
         swap = interruption.last_swap
         line += f" | last swap {self._clock(swap.utc) if swap is not None else '-'}"
         return line + f" | {len(interruption.outstanding)} in flight"
+
+    def _shadow(self, step: ShadowStep, at: datetime) -> None:
+        """A shadow's lines, unless they couldn't be written before: a shadow's own words never stop the board's
+        trace, nor the board. Once they fail, the trace says so, and writes none of that shadow's again."""
+        named = ShadowVersion(step.policy, step.base)
+        if named in self._untraced:
+            return
+        try:
+            self._shadowed(step)
+        except Exception as exc:
+            self._untraced.add(named)
+            self._log(
+                f"shadow untraced {self._clock(at)} {named}: {type(exc).__name__}: {exc} | its lines stop here, so its"
+                " comparison is unusable from here; the board carries on"
+            )
+
+    def _stopped(self, stopped: ShadowStopped) -> str:
+        named = ShadowVersion(stopped.policy, stopped.base)
+        return (
+            f"shadow stopped {self._clock(stopped.at)} {named}: {stopped.fault.value} ({stopped.error}) on input"
+            f" {stopped.generation} | its comparison is unusable from here; the board carries on"
+        )
 
     def _shadowed(self, step: ShadowStep) -> None:
         """What the shadow beside the board would have put up and taken down, and what it decided, each marked; first

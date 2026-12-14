@@ -46,8 +46,8 @@ without NFL's source.
 - under the board policy's settings (`omni-board-policy/3`), what the policy decided and why, after the board's own
   lines of the same step (`omni.replay.policy_lines`);
 - beside shadows (``shadows``: each a policy's rules, `omni.tower.shadow`), what each would have put up and taken
-  down and what it decided, each line marked ``shadow``, after the board's. NFL's red-zone lens (``red_zone``) measures
-  each live NFL game for them, from the same released states.
+  down and what it decided, each line marked ``shadow``, after the board's, and a shadow the loop stopped (it raised),
+  with why. NFL's red-zone lens (``red_zone``) measures each live NFL game for them, from the same released states.
 
 **What a run measures** (`MixedRun`): every request each source got; what each account spent of its month, as the
 quota ledger counts it (`QuotaLedger.charge`: one request each, and for NFLMeta the rows its billing model bills: one
@@ -858,6 +858,10 @@ def _lines(step: MixedStep, seen: _Seen, zone: ZoneInfo) -> list[str]:
             f"{seconds}  shadow  {line}" for line in (_describe(change, None) for change in shadow.changes) if line
         )
         lines.extend(f"{seconds}  shadow  {policy_line(decision)}" for decision in shadow.decisions)
+    lines.extend(
+        f"{seconds}  shadow  stopped {stopped.policy.value}: {stopped.fault.value} ({stopped.error})"
+        for stopped in painted.stopped
+    )
     return lines
 
 

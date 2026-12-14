@@ -355,6 +355,13 @@ with its own queue, ledger and simulated receipts (`omni/tower/shadow.py`), and 
 checked as the app starts. A model that fails its checks leaves it off, and the app starts without it and says why;
 so does policy 1, which it can't layer over. No setting chooses it to drive the board, and nothing it decides reaches
 the board, its credit or its requests.
+- **It can't stop the board:** each paint steps it once the board's frame is drawn and handed to the display, on the
+  very input the board's cue was decided from (`BoardCue.input`; the step and the paint carry that input's generation).
+  A shadow that raises, or whose catch-up on its own deadlines runs past its budget (500 ms of the frame thread), is
+  stopped for the rest of the run, and the board paints on. Its comparison is unusable from that instant: the trace
+  says so once (`shadow stopped`), as it does when the shadow's own lines can't be written (`shadow untraced`). It
+  isn't restarted: a fault that recurs on the same input would cost every frame, and a fresh shadow would have none of
+  the board's history to compare.
 - **A layer:** /5 is `/4` plus the red-zone factor: the factor over the board's own policy's weights
   (`DirectorPolicy.base`), primetime ranked exactly as `/4` ranks it (§3.2), the factor multiplying that weight.
 - **Its base is the board's policy:** with `--board-policy 4` the shadow is `/4` plus the factor; on a board rolled
@@ -409,10 +416,11 @@ q'_g      = the favorite floor's projection (§3.4)
 - **No promotion, reminder or interrupt** reads the factor.
 
 **Traces.** The versions line ends `| shadow omni-board-policy/5 over omni-board-policy/4`, and each shadow line is
-marked `shadow`, once named with its base. A /5 base line adds its game's `RZ`, `b0`, `b_turn` and `b_mass`, and its
-league's target with every factor at 1. An `rz` line writes each change in a game's factor: why it's 1 if it is,
-`W_now`, `W_reference`, the signed and clamped points, the model, the branch and the release generation, both `b`
-values, and the game's and its league's shares with and without the factor, before and after the floor.
+marked `shadow`, once named with its base; a `shadow stopped` or `shadow untraced` line ends its comparison. A /5 base
+line adds its game's `RZ`, `b0`, `b_turn` and `b_mass`, and its league's target with every factor at 1. An `rz` line
+writes each change in a game's factor: why it's 1 if it is, `W_now`, `W_reference`, the signed and clamped points, the
+model, the branch and the release generation, both `b` values, and the game's and its league's shares with and without
+the factor, before and after the floor.
 
 **The evidence so far:**
 - **The shadow packet** (`tools/red_zone_packet.py`; `tests/fixtures/replay/red-zone-packet.md`): /4 and /5 over
