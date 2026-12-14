@@ -82,7 +82,7 @@ class RedZoneMask(StrEnumMixin, str, Enum):
     # From the released state.
     INTERVAL = "interval"  # between periods, or the final
     OVERTIME = "overtime"
-    SET_PIECE = "set_piece"  # a kickoff
+    SET_PIECE = "set_piece"  # a kickoff, or the try after a touchdown
     NO_SNAP = "no_snap"  # possession, the down and distance or the spot isn't known: a try, or a gap in the feed
     DOWN_INVALID = "down_invalid"  # a distance of 0, or past the goal line
     OUTSIDE_RED_ZONE = "outside_red_zone"

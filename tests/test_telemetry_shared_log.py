@@ -236,3 +236,17 @@ def test_a_garbled_mark_mines_nothing(tmp_path: Path) -> None:
     (folder / MINED_FILE).write_text("{")
     stamp = stamp_recording(folder, DataSource.NFLMETA, created)
     assert mine_app_log(folder, tmp_path / "telemetry", stamp) is None
+
+
+def test_each_try_is_counted_by_whether_a_fresh_line_told_its_kind() -> None:
+    lines = [
+        f"  dropped: {GAME}: try kind from spot: extra_point",
+        f"  dropped: {GAME}: try kind from spot: two_point",
+        f"  dropped: {GAME}: try kind unknown",
+        "refresh 20:00:00 in 0.4s: source fresh | next 20:00:10",
+    ]
+    counts = mine_lines(lines)
+    assert counts["feed_notes"] == {"try kind from spot": 2, "try kind unknown": 1, "dropped_other": 0}
+    written = json.dumps(counts)
+    for named in ("40217", "20:0", "extra_point", "two_point"):
+        assert named not in written

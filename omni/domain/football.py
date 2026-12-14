@@ -43,9 +43,17 @@ class FootballInterval(StrEnumMixin, str, Enum):
 
 
 class SetPiece(StrEnumMixin, str, Enum):
-    """A restart with no down, which a board names in the down's place."""
+    """A restart with no down, which a board names in the down's place: a kickoff, or the try after a touchdown."""
 
     KICKOFF = "kickoff"
+    EXTRA_POINT = "extra_point"  # a try to be kicked, from the 15
+    TWO_POINT = "two_point"  # a try to be run or passed in, from the 2
+    TRY = "try"  # a try whose kind nothing has told yet
+
+    @property
+    def is_try(self) -> bool:
+        """Whether this is the try after a touchdown, of whatever kind."""
+        return self is not SetPiece.KICKOFF
 
 
 class PlayTone(StrEnumMixin, str, Enum):
@@ -141,9 +149,10 @@ class FootballGameState:
     """One moment of a live football game.
 
     ``possession``, ``down``, ``distance`` and ``yards_to_goal`` describe the next snap and are all None
-    when there isn't one to describe: a try after a score, an interval, or a feed that hasn't said. A
-    kickoff is a ``set_piece``: the kicking side has the ball, ``yards_to_goal`` counted from where it
-    kicks (65 from its own 35). Overtime periods count on past 4.
+    when there isn't one to describe: an interval, or a feed that hasn't said. A kickoff is a ``set_piece``:
+    the kicking side has the ball, ``yards_to_goal`` counted from where it kicks (65 from its own 35). So is
+    the try after a touchdown: the scoring side has the ball, with no down, from its spot when that's known.
+    Overtime periods count on past 4.
 
     Over halftime no one has the ball: ``receiving`` names the side due to receive the second half's kickoff,
     or None until the plays say. It's None at any other moment: while play is on (a live kickoff's kicker is

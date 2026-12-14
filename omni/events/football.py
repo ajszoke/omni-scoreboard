@@ -2,10 +2,10 @@
 
 A `FootballPlay` is one row of a game's play-by-play, typed. Its words are the league's own play text,
 whose grammar is regular enough to read who did what ("J.Burrow pass short right to J.Chase to PIT 26 for
-4 yards (J.Dean)"); `PlayText` reads it. A review rewrites a play's text in place, appending the ruling
-and then the play as it now stands, so everything here reads the text after the last ruling. The text
-names a few clubs by play-by-play codes ("BLT" for Baltimore): `PlayText` reads and shows them as the
-board's abbreviations.
+4 yards (J.Dean)") and where a kick left the ball; `PlayText` reads it. A review rewrites a play's text in
+place, appending the ruling and then the play as it now stands, so everything here reads the text after the
+last ruling. The text names a few clubs by play-by-play codes ("BLT" for Baltimore): `PlayText` reads and
+shows them as the board's abbreviations.
 
 A `FootballEvent` is what a board's play strip shows: a play, a timeout, a review's result, a conversion
 or an injury, already put into a headline, a description, and the involved players' lines for the game.
@@ -34,11 +34,13 @@ __all__ = [
     "ConversionResult",
     "EntryLabel",
     "FieldGoalResult",
+    "FieldSpot",
     "FootballEvent",
     "FootballEventKind",
     "FootballGameEventType",
     "FootballPlay",
     "FootballPlayType",
+    "KickResult",
     "PlayText",
     "Review",
     "ReviewVerdict",
@@ -244,6 +246,34 @@ class TimeoutCall:
         return f"{self.team} #{self.number}" + (f" at {self.clock}" if self.clock else "")
 
 
+@dataclass(frozen=True, slots=True)
+class FieldSpot:
+    """A yard line as play text names it: the club whose half it's in, and the line, "PIT 31". A line of 0 or less
+    is in that club's end zone ("PIT -1")."""
+
+    club: str  # the club's abbreviation
+    line: int
+
+
+@dataclass(frozen=True, slots=True)
+class KickResult:
+    """What a kick's words say became of the ball, as the play now stands, before any penalty on it.
+
+    ``landed`` is where the kick came down or was fielded ("to PIT 4"), and ``end_zone`` says the words put that in
+    the end zone without a yard line ("to end zone"); ``ended`` is the last spot the words name after that, where a
+    return or a recovery left the ball ("K.Wetjen to PIT 31"). A touchback may name where it puts the ball
+    (``touchback_to``). ``recovered_by`` is the club the words say last recovered it ("RECOVERED by CIN-X.Y").
+    """
+
+    landed: FieldSpot | None = None
+    end_zone: bool = False
+    ended: FieldSpot | None = None
+    touchback: bool = False
+    touchback_to: FieldSpot | None = None
+    out_of_bounds: bool = False
+    recovered_by: str | None = None
+
+
 # The league's play text. A name is an initial or two, a dot, then the surname ("J.Burrow", "A.St. Brown").
 _NAME = r"[A-Z][A-Za-z']{0,2}\.(?:St\. )?[A-Z][A-Za-z'\-]+"
 _REVIEW = re.compile(
@@ -262,6 +292,17 @@ _FOUL_SIDE = re.compile(r"^(?:offensive|defensive)\s+(?=\S)", re.IGNORECASE)
 _LEADING_TAGS = re.compile(rf"^(?:\s*\([^)]*\)\s*|\s*{_NAME} reported in as eligible\.\s*)+")
 _CONVERSION = re.compile(r"TOUCHDOWN(?: \[[^\]]*\])?\.\s*(?P<try>.+)$")  # "[Y.Black]" credits a QB hit
 _NO_PLAY = "No Play"
+# A kick and where it came down: "kicks 61 yards from CIN 35 to PIT 4", "kicks onside 12 yards from CIN 35 to CIN 47",
+# "kicks 65 yards from NYJ 35 to end zone", "kicks 59 yards from CIN 35 to out of bounds at PIT 6", "punts 45 yards to
+# PIT 20".
+_KICK = re.compile(
+    r"\b(?:kicks|punts)\b(?: onside)?(?: -?\d+ yards?)?(?: from [A-Z]{2,3} -?\d{1,2})?"
+    r"(?: to (?P<out>out of bounds at )?"
+    r"(?:(?P<club>[A-Z]{2,3}) (?P<line>-?\d{1,2})\b|(?P<end_zone>(?:the )?end zone)))?"
+)
+_SPOT = re.compile(r"\b(?:to|at) (?P<club>[A-Z]{2,3}) (?P<line>-?\d{1,2})\b")  # "to PIT 31", "ob at PIT 40"
+_TOUCHBACK = re.compile(r"\bTouchback\b(?: to the (?P<club>[A-Z]{2,3}) (?P<line>\d{1,2})\b)?")
+_RECOVERED = re.compile(r"\b(?:RECOVERED|recovered) by (?P<club>[A-Z]{2,3})\b")
 
 
 def _untagged(text: str) -> str:
@@ -323,6 +364,38 @@ class PlayText:
         """The try after a touchdown, in words ("E.McPherson extra point is GOOD")."""
         found = _CONVERSION.search(self.standing)
         return found["try"].split(",")[0].rstrip(".") if found else None
+
+    @property
+    def kick(self) -> KickResult | None:
+        """What became of a kick, as the play now stands (`KickResult`), or None for words that tell of no kick."""
+        words = self.standing.split("PENALTY")[0]  # a flag's words name its own spots
+        found = _KICK.search(words)
+        if found is None:
+            return None
+        rest = words[found.end() :]
+        ended = None
+        for ended in _SPOT.finditer(rest):
+            pass
+        touchback = _TOUCHBACK.search(rest)
+        recovered = None
+        for recovered in _RECOVERED.finditer(rest):
+            pass
+        return KickResult(
+            landed=_spot(found),
+            end_zone=found["end_zone"] is not None,
+            ended=_spot(ended),
+            touchback=touchback is not None,
+            touchback_to=_spot(touchback),
+            out_of_bounds=found["out"] is not None or "out of bounds" in rest,
+            recovered_by=club_code(recovered["club"]) if recovered is not None else None,
+        )
+
+
+def _spot(found: re.Match[str] | None) -> FieldSpot | None:
+    """The yard line a match names in its ``club`` and ``line`` groups, if it names one."""
+    if found is None or found["club"] is None:
+        return None
+    return FieldSpot(club_code(found["club"]), int(found["line"]))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
