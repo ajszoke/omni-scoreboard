@@ -60,14 +60,15 @@ the ledger through the provider's metered fetcher (`omni.app.quota.MeteredHttp`)
 age, and its health goes stale naming the quota. MLB's asks spend their own account.
 
 **Feeds.** Each answer about a game is kept as its read returns, with when it arrived: `take` hands each over
-once, oldest first, and `latest` gives the newest. An answer the plan had given up on still counts, since the
-provider has already moved past the plays it brought. Each counts as current for two of its own read's cadence
-(`NflReading.current_for`): a favorite's game read every 10 s for 20 s, another game read on its own every 30 s for
-60 s, the others' read together every 45 s for 90 s, so a card read at a slower pace isn't dimmed between its reads.
-An answer observed before the newest one kept for its game, by whichever read (the others', a final's, the day's
-list), is a copy from before it: the newest is kept again in its place, with no events and a note
-(`FeedNoteKind.OLDER_ANSWER`), so it never moves the game's field. One further behind than `LATE_COPY_SPAN` is the
-feed's clock gone back, and is kept as the newest (`FeedNote.older`).
+once, oldest first, and `latest` gives the newest that wasn't held. An answer the plan had given up on still counts,
+since the provider has already moved past the plays it brought. Each counts as current for two of its own read's
+cadence (`NflReading.current_for`): a favorite's game read every 10 s for 20 s, another game read on its own every 30 s
+for 60 s, the others' read together every 45 s for 90 s, so a card read at a slower pace isn't dimmed between its
+reads. A row the game's feed clock can't place at or after the newest kept for it (`FeedClock`), by whichever read
+(its own, the others', a final's, the day's list), is held: a copy from before it, a row with no time, or one so far
+behind it's a suspected step back of the feed's clock until the row after it bears that out. It's handed over as the
+newest again, with no events and a note saying why (`NflLiveSnapshot.rejected`), for its note alone: it never moves
+the game's field, never becomes its newest, and never ends a final's read again.
 
 **The meter**, when the board has a market, is read as the pipeline asks for it, on the exchange's own account: a
 game's win probability from its public quotes (`PollSource.PLAY_MARKET`, every 5 s while the game is wanted), read
@@ -104,7 +105,7 @@ from omni.tower.interruption import Interruption
 from omni.providers.nflmeta import (
     DEFAULT_POLL,
     NFLMETA_SOURCE,
-    FeedNote,
+    FeedClock,
     NflLiveSnapshot,
     NflMetaLiveProvider,
     NflPhase,
@@ -185,13 +186,14 @@ class _Game:
     day: date
     contest: TeamGame
     favorite: bool
-    latest: NflReading
+    latest: NflReading  # the newest answer kept that wasn't held
+    heard: ClockReading  # when an answer about it last arrived, held or not: the date's freshness
     untaken: deque[NflReading] = field(default_factory=lambda: deque(maxlen=_KEEP))
     seen_in: bool = False  # an answer has had it in progress
     ended: bool = False  # it has left the games in progress since: its final is to be read, once
     done: bool = False  # its final is in hand and settled: nothing is left to read
     hold_ends: MonotonicTime | None = None  # a followed game's halftime hold, once it has begun
-    observed_at: datetime | None = None  # when the newest answer kept was observed; an older one is kept as it again
+    clock: FeedClock = field(default_factory=FeedClock)  # by the rows kept: one it holds is handed over for its note
     read_alone: bool = False  # a read of it on its own has answered: the plays the next brings are news
     wanted_again: bool = False  # the pipeline asked for it again after a host's gap: no answer about it filed since
 
@@ -509,7 +511,7 @@ class PlannedNfl:
 
     def _freshest(self, day: date) -> ClockReading | None:
         """The newest answer about a date: its day list, or a read of one of its games."""
-        arrivals = [game.latest.arrived for game in self._filed(day)]
+        arrivals = [game.heard for game in self._filed(day)]
         listing = self._days.get(day)
         if listing is not None and listing.listed is not None:
             arrivals.append(listing.listed)
@@ -620,21 +622,26 @@ class PlannedNfl:
         return self._file(snapshot, game.day, arrived, current_for) if game is not None else None
 
     def _file(self, snapshot: NflLiveSnapshot, day: date, arrived: ClockReading, current_for: timedelta) -> _Game:
-        """Keep an answer about a game, current for ``current_for``: its newest, one more to take, and where the game
-        stands. An answer observed before the newest kept is kept as that one again, noted (`FeedNote.older`)."""
+        """Keep an answer about a game, current for ``current_for``: one more to take, and, unless its row was held,
+        its newest and where the game stands. A row the game's feed clock holds (`FeedClock`), or one the provider
+        held already, is handed over as the newest again, for its note alone (`NflLiveSnapshot.rejected`)."""
         game = self._games.get(snapshot.game.id)
-        if game is not None and (older := FeedNote.older(snapshot.observed_at, game.observed_at)) is not None:
-            snapshot = dataclasses.replace(game.latest.snapshot, events=(), notes=(older,))
+        if game is not None:
+            held = None if snapshot.rejected else game.clock.check(snapshot.observed_at)
+            if held is not None:
+                snapshot = dataclasses.replace(game.latest.snapshot, events=(), notes=(held,))
         reading = NflReading(snapshot, arrived, current_for)
         if game is None:
             favorite = self._favorites.of(snapshot.game) is not None
             game = self._games[snapshot.game.id] = _Game(
-                day=day, contest=snapshot.game, favorite=favorite, latest=reading
+                day=day, contest=snapshot.game, favorite=favorite, latest=reading, heard=arrived
             )
-        game.contest, game.latest, game.wanted_again = snapshot.game, reading, False
-        if snapshot.observed_at is not None:  # an answer with no time leaves the newest kept as it was
-            game.observed_at = snapshot.observed_at
+        game.heard = arrived
         game.untaken.append(reading)
+        if snapshot.rejected:
+            return game  # it says nothing new of the game: a final read again still waits for an answer that does
+        game.clock.take(snapshot.observed_at)
+        game.contest, game.latest, game.wanted_again = snapshot.game, reading, False
         game.ended = game.ended and snapshot.phase is NflPhase.POST  # an answer that has it still on calls it back
         game.seen_in = game.seen_in or snapshot.phase is NflPhase.IN
         game.done = game.done or snapshot.settled

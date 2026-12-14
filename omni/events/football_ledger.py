@@ -419,6 +419,9 @@ class PlayLedger:
                     summary=summary,
                     players_line=self._players_line(after),
                     play=after.number,
+                    scored_or_turned_over=after.scored_or_turned_over,  # the play as the ruling leaves it
+                    scored=after.scored,
+                    changes_hands=after.changes_hands,
                 )
             )
         if before.conversion is None and after.conversion is not None:

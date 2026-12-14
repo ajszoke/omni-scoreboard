@@ -719,7 +719,6 @@ class _ReplayNfl:
         self._read_to: dict[LeagueScopedId, datetime] = {}  # the world's time each game's plays were read to
         self._done: set[LeagueScopedId] = set()  # read final: nothing left to ask
         self._waiting: dict[LeagueScopedId, list[NflReading]] = {}
-        self._latest: dict[LeagueScopedId, NflReading] = {}
 
     def read_due(self, at: ClockReading) -> None:
         """Read each live or final game whose read is due as of ``at``."""
@@ -736,9 +735,6 @@ class _ReplayNfl:
 
     def take(self, game: TeamGame) -> list[NflReading]:
         return self._waiting.pop(game.id, [])
-
-    def latest(self, game: TeamGame) -> NflReading | None:
-        return self._latest.get(game.id)
 
     def read_again(self, games: Collection[LeagueScopedId]) -> None:
         """A final the pipeline held at a host's gap: its game is read again at its next read, as any live game is."""
@@ -775,7 +771,6 @@ class _ReplayNfl:
         )
         reading = NflReading(snapshot, at, current_for=NFL_FEED_EVERY * 2)
         self._waiting.setdefault(game_id, []).append(reading)
-        self._latest[game_id] = reading
         score = (frame.state.away_score, frame.state.home_score)
         self._served.setdefault((game_id, *score, False), at.monotonic)
         if final:
