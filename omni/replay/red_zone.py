@@ -588,7 +588,7 @@ class MatchedRun:
         reading = self.at(now)
         cue = self.board.cue(reading)
         self.board.committed(cue, reading)
-        steps = tuple(shadow.step(self.board.input, reading) for shadow in self.shadows)
+        steps = tuple(shadow.step(cue.input, reading) for shadow in self.shadows)  # the input the cue decided from
         self.board.changes(), self.board.decisions()  # the board's own: the shadows are what's compared
         self.keeper.observe(now, shadows=steps, view=self._view)
 

@@ -225,3 +225,26 @@ def test_a_mixed_replay_s_shadows_run_beside_the_board_policy_s_own_settings() -
 
     with pytest.raises(ValueError, match="own settings"):
         run_mixed(mixed_slate(), profile=PanelProfile.QUAD_128X64, shadows=(v5_rules(PolicyName.BOARD_V4),))
+
+
+def test_a_mixed_replay_writes_a_shadow_the_loop_stopped_where_it_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
+    from omni.core.enum import PanelProfile
+    from omni.policy.settings import PolicySettings
+    from omni.replay import mixed
+    from omni.tower.board import BoardInput
+    from omni.tower.director import v5_rules
+    from omni.tower.shadow import Overdue, ShadowLane
+    from tests.test_replay_mixed import _playing, _short
+
+    class _Broken(ShadowLane):
+        def step(self, board: BoardInput, at: ClockReading, *, overdue: Overdue | None = None) -> ShadowStep:
+            raise RuntimeError("the books don't balance")
+
+    monkeypatch.setattr(mixed, "ShadowLane", _Broken)
+    settings = PolicySettings(policy=PolicyName.BOARD_V4)
+    run = mixed.run_mixed(
+        _short(_playing()), profile=PanelProfile.QUAD_128X64, settings=settings, shadows=(v5_rules(settings.policy),)
+    )
+    assert [line for line in run.decisions if "shadow" in line] == [
+        "     0.0  shadow  stopped omni-board-policy/5: its step failed (RuntimeError: the books don't balance)"
+    ]

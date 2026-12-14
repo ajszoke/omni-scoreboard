@@ -47,7 +47,7 @@ from omni.tower.decisions import (
 )
 from omni.tower.director import DirectorPolicy, v5_rules
 from omni.tower.interruption import Interruption, InterruptionReason
-from omni.tower.shadow import ShadowLane, ShadowStep
+from omni.tower.shadow import ShadowLane, ShadowOverran, ShadowStep
 from tests.board_policy import PROFILES, T0, Run, action, at, evidence, facts, games, live, offline
 from tests.football_fixtures import nfl_game
 
@@ -438,6 +438,30 @@ def test_an_interruption_reaches_the_shadow_after_its_own_deadlines_up_to_the_ga
     shadow.interrupted(Interruption(serial=2, reason=InterruptionReason.OUTPUT_LOSS, before=at(130), after=at(131)))
     step = shadow.step(board.input, at(140))
     assert any(isinstance(note, BaseTurnNote) for note in step.decisions)
+
+
+def test_a_shadow_out_of_time_stops_partway_through_its_catch_up_and_one_with_time_to_spare_decides_as_ever() -> None:
+    spare, short, untimed = _Matched(), _Matched(), _Matched()
+    for matched in (spare, short, untimed):
+        _two_games(matched.run)
+        matched.run.publish()
+        matched.go(30)
+    board = spare.run.board
+    timed = spare.shadow.step(board.input, at(400), overdue=lambda: False)
+    plain = untimed.shadow.step(untimed.run.board.input, at(400))
+    assert [str(note) for note in timed.decisions] == [str(note) for note in plain.decisions] and timed.decisions
+    assert timed.generation == board.input.generation == plain.generation  # the input each decided from
+    asked: list[bool] = []
+
+    def overdue() -> bool:
+        asked.append(True)
+        return len(asked) > 1  # time for one of its own deadlines, not two
+
+    with pytest.raises(ShadowOverran, match="out of time after 1 of its own deadlines, still behind"):
+        short.shadow.step(short.run.board.input, at(400), overdue=overdue)
+    gap = Interruption(serial=1, reason=InterruptionReason.OUTPUT_LOSS, before=at(800), after=at(801))
+    with pytest.raises(ShadowOverran, match="out of time after 0 of its own deadlines"):
+        short.shadow.interrupted(gap, overdue=lambda: True)
 
 
 def test_a_shadow_runs_beside_a_ranked_policy_over_that_policy_alone() -> None:

@@ -11,7 +11,8 @@ A refresh publishes the board's input whole (`publish`): the queue's cards as on
 source's health with them. The board decides against the latest input only, so it never sees half a
 refresh: a final without the one that ended earlier, or new cards beside old health. A card drawn from
 one view is booked only if the latest still holds it as drawn; one that changed or left in the meantime
-books nothing, and its newer version, if any, counts from its own first frame.
+books nothing, and its newer version, if any, counts from its own first frame. Each cue carries the input it was
+decided from (`BoardCue.input`), so a shadow beside the board reads the same refresh the decision read.
 
 A card on air:
 - comes down at once if it leaves the queue (its game moved on: factual invalidation), if it expires,
@@ -79,7 +80,7 @@ with `decisions`, for the trace.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Union
@@ -182,6 +183,11 @@ class BoardInput:
     policy: PolicyView = EMPTY_POLICY_VIEW  # what the policy reads about each game, from the same refresh
     after: int = 0  # the newest host interruption the refresh had taken in before it published
 
+    @property
+    def generation(self) -> int:
+        """Which refresh published it: its cards' view's number, new with each publish."""
+        return self.cards.generation
+
 
 class CommitOutcome(StrEnumMixin, str, Enum):
     """What a frame the display showed did for the cue it was drawn from (`BoardSession.committed`)."""
@@ -225,10 +231,13 @@ BoardPayload = Union[ScoreboardCard[Any], BoardFrame]
 
 @dataclass(frozen=True, slots=True)
 class BoardCue:
-    """What should be on the board now: one occurrence of a card or a frame."""
+    """What should be on the board now: one occurrence of a card or a frame, and the input it was decided from."""
 
     segment: Segment[BoardPayload]
     occurrence: int  # counts what has gone up: the same card up again is a new occurrence
+    # The very input the decision read, whatever a refresh has published since: what a shadow beside the board decides
+    # from too, so the two never read different refreshes.
+    input: BoardInput = field(compare=False, repr=False)
     reason: SelectionReason | None = None  # why the queue chose the card; None for a frame
     stale: bool = False  # its data is past its age: draw it marked stale
 
@@ -339,7 +348,7 @@ class BoardSession:
         board = self._input  # one input for the whole decision, whatever a refresh publishes meanwhile
         if board.after < self._awaiting:  # published before a host's gap: none of it airs
             self._air_frame(BoardFrame(FrameKind.HELD, "catching up after an interruption"), at)
-            return self._cue(board.health)
+            return self._cue(board)
         if self._director is not None and not self._unconfirmed:
             return self._cue_policy(self._director, board, at)
         health = board.health
@@ -355,7 +364,7 @@ class BoardSession:
                 self._air_card(pick, board.cards, at)
             else:
                 self._air_frame(self._explicit(health, at), at)
-        return self._cue(health)
+        return self._cue(board)
 
     def decisions(self) -> list[PolicyDecision]:
         """What the policy decided since the last ask, oldest first, for the trace; nothing under policy v1."""
@@ -611,15 +620,16 @@ class BoardSession:
         self._changes.append(LaneChange(kind, on.segment, at, reason=reason, aired=aired))
         self._on_air = None
 
-    def _cue(self, health: BoardHealth) -> BoardCue:
+    def _cue(self, board: BoardInput) -> BoardCue:
+        """The cue for what's on air, decided from ``board``."""
         on = self._on_air
         assert on is not None
         if on.pick is None:
-            return BoardCue(on.segment, on.occurrence)
+            return BoardCue(on.segment, on.occurrence, board)
         card = on.segment.frames[0]
         assert not isinstance(card, BoardFrame)
-        stale = health.source is SourceHealth.STALE or card.stale_since is not None
-        return BoardCue(on.segment, on.occurrence, reason=on.pick.reason, stale=stale)
+        stale = board.health.source is SourceHealth.STALE or card.stale_since is not None
+        return BoardCue(on.segment, on.occurrence, board, reason=on.pick.reason, stale=stale)
 
     def _explicit(self, health: BoardHealth, at: ClockReading) -> BoardFrame:
         """The explicit frame for when no card should be up: offline, a game with no feed, games held in the TV
@@ -652,7 +662,7 @@ class BoardSession:
                 self._air_policy(air, board.cards, at)
             else:
                 self._air_frame(self._explicit(health, at), at)
-        return self._cue(health)
+        return self._cue(board)
 
     def _review_policy(
         self, director: PolicyDirector, on: _OnAir, air: Air, board: BoardInput, at: ClockReading

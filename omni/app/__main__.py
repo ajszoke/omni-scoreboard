@@ -67,7 +67,8 @@ Under a ranked policy (``--board-policy 4`` or ``3``), `omni-board-policy/5` run
 board's own policy, whose rules it layers over so that the two differ by the factor alone, for the trace alone
 (`omni.tower.shadow`). It's a second director over the board's own input, with its own queue, ledger and simulated
 receipts, whose decisions are written marked ``shadow``. It never decides what the board shows, asks no source, and
-isn't a setting in the config digest. Its model, ``wp-fastr-2.1.0``, which measures each live NFL game's red-zone
+isn't a setting in the config digest; one that fails or runs past its time is stopped for the run, and the board paints
+on (``shadow stopped``, `omni.app.loop`). Its model, ``wp-fastr-2.1.0``, which measures each live NFL game's red-zone
 moments with the schedule's venues, is loaded and checked as the app starts. The versions line names both, the shadow
 with the policy it layers over (``models NFL wp-fastr-2.1.0@f833d26ff10b [shadow:td-ref] manifest cd285638f9a4 |
 shadow omni-board-policy/5 over omni-board-policy/4``). Under policy 1, which it can't layer over, none runs, and the

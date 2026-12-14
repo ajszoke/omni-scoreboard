@@ -73,10 +73,17 @@ Each card that reaches the panel is traced at its first committed frame, with ho
 (`Presentation`).
 
 **Shadows** (`omni.tower.shadow.ShadowLane`), when given, decide beside the board from the very input the board just
-cued from, at each paint, each with its own queue and simulated receipts; the interruptions the board takes in reach
-them at the same point. What each decided comes back on the paint (`Painted.shadows`), for the trace. A shadow reads
-nothing the board doesn't already hold and tells nothing back: no source, pipeline, queue booking or frame changes
-because of it.
+cued from (`BoardCue.input`, whatever a refresh has published since), at each paint, each with its own queue and
+simulated receipts; the interruptions the board takes in reach them first, as they reach the board. What each decided
+comes back on the paint (`Painted.shadows`), stamped with that input's generation as the paint is
+(`Painted.generation`), for the trace. A shadow reads nothing the board doesn't already hold and tells nothing back: no
+source, pipeline, queue booking or frame changes because of it. Nor can it hold up or stop the board's frame:
+- shadows step only once the frame is drawn and handed to the display, each on its own;
+- one that raises, taking in an interruption or stepping, is stopped for the rest of the run, and so is one whose
+  catch-up on its own deadlines runs past its budget (`SHADOW_BUDGET`, timed on the clock a paint is given). The paint
+  says so once (`Painted.stopped`): its comparison with the board is unusable from that instant. Stopping, rather than
+  starting it afresh, keeps a fault that would recur on the same input from costing every frame, and a fresh shadow
+  would decide from none of the board's history, so its comparison would be no more usable.
 """
 
 from __future__ import annotations
@@ -86,6 +93,7 @@ from collections import deque
 from collections.abc import Callable, Collection, Hashable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
+from enum import Enum
 from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
@@ -104,7 +112,7 @@ from omni.app.pipeline import (
 )
 from omni.cards.base import CardId, ScoreboardCard
 from omni.core.clock import Clock, ClockReading, MonotonicTime
-from omni.core.enum import League, Sport
+from omni.core.enum import League, Sport, StrEnumMixin
 from omni.core.ids import LeagueScopedId
 from omni.domain.contest import TeamGame
 from omni.policy.view import EMPTY_POLICY_VIEW, PolicyView
@@ -131,7 +139,7 @@ from omni.tower.board import (
     SourceHealth,
 )
 from omni.tower.interruption import Interruption, InterruptionPolicy, InterruptionWatch
-from omni.tower.shadow import ShadowLane, ShadowStep
+from omni.tower.shadow import Overdue, ShadowLane, ShadowOverran, ShadowStep
 from omni.tower.lane import ChangeKind, LaneChange, earliest
 from omni.tower.segment import Surface
 from omni.policy.names import PolicyName
@@ -142,6 +150,7 @@ from omni.tower.decisions import PolicyDecision
 __all__ = [
     "FRESH_PAST_DUE",
     "OFFLINE_AFTER",
+    "SHADOW_BUDGET",
     "UNSHOWN_AFTER",
     "AppLoop",
     "InterruptibleSource",
@@ -150,6 +159,8 @@ __all__ = [
     "Presentation",
     "QuotaNote",
     "Refresh",
+    "ShadowFault",
+    "ShadowStopped",
     "TickResult",
 ]
 
@@ -163,6 +174,11 @@ FRESH_PAST_DUE = timedelta(minutes=2)
 
 # A frame sent to a display that confirms what it shows, unconfirmed this long after it was sent, is given up on.
 UNSHOWN_AFTER = timedelta(seconds=30)
+
+# The longest a shadow's work in one paint may run on the frame thread before its catch-up stops: five frames at 10 a
+# second. A shadow kept up by a paint every tenth of a second has a deadline or none to catch up on, its turns being
+# seconds long.
+SHADOW_BUDGET = timedelta(milliseconds=500)
 
 # Why a quota is holding a scope's asks back, while it is: e.g. "quota: NFLMeta rows 8% left, background slowed".
 QuotaNote = Callable[[PollScope], str | None]
@@ -208,6 +224,26 @@ class Presentation:
     contrast: VisualContrastPolicy  # the legibility policy the treatment was resolved under
 
 
+class ShadowFault(StrEnumMixin, str, Enum):
+    """Why a shadow beside the board was stopped."""
+
+    INTERRUPTION = "taking in an interruption failed"
+    STEP = "its step failed"
+    OVERRAN = "it ran past its time"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ShadowStopped:
+    """A shadow stopped for the rest of the run, and why: its comparison with the board is unusable from ``at``."""
+
+    policy: PolicyName
+    base: PolicyName | None  # the policy it layered over
+    at: datetime  # the paint it stopped in
+    fault: ShadowFault
+    error: str  # what it raised
+    generation: int  # the board's input it was deciding from
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Painted:
     """What one paint did."""
@@ -227,6 +263,8 @@ class Painted:
     resumed: Interruption | None = None  # the paint's first frame up is the first since this interruption
     unknown_display: timedelta = timedelta(0)  # display time unknown after output losses, so far
     shadows: tuple[ShadowStep, ...] = ()  # what each shadow beside the board decided this paint
+    generation: int = 0  # the board's input its cue was decided from (`BoardInput.generation`); each shadow step's too
+    stopped: tuple[ShadowStopped, ...] = ()  # shadows stopped this paint, each for the rest of the run
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -294,6 +332,7 @@ class AppLoop:
         fresh_past_due: timedelta = FRESH_PAST_DUE,
         interruptions: InterruptionPolicy | None = None,
         shadows: Sequence[ShadowLane] = (),
+        shadow_budget: timedelta = SHADOW_BUDGET,
     ) -> None:
         if not schedules:
             raise ValueError("a board needs at least one schedule source")
@@ -336,8 +375,11 @@ class AppLoop:
         self._fresh_past_due = fresh_past_due
         self._quota = quota  # why a quota holds a scope back; None: no quota is consulted
         self._board = BoardSession(queue, sink.profile, policy=policy, settings=settings, favorites=favorites)
-        self._shadows = tuple(shadows)  # policies beside the board, for the trace alone
+        self._shadows = list(shadows)  # policies beside the board, for the trace alone, while they run
+        self._shadow_budget = shadow_budget
+        self._shadow_gaps: list[Interruption] = []  # interruptions the board took in, for the shadows' next step
         self._shadowed: tuple[ShadowStep, ...] = ()  # what they decided this paint
+        self._stopped: list[ShadowStopped] = []  # the shadows stopped since the last paint
         self._frames = BoardFrameRenderer()
         self._health_changes_at: MonotonicTime | None = None  # when a league's health next changes by itself
 
@@ -392,19 +434,29 @@ class AppLoop:
         )
 
     def paint(self, at: ClockReading, *, clock: Clock | None = None) -> Painted:
-        """Draw what the board says should be up at ``at``, and hand it to the display.
+        """Draw what the board says should be up at ``at``, and hand it to the display; then step the shadows beside
+        it.
 
         The frame counts from when the display showed it. A display that confirms what it shows books each frame
         when its word arrives, at the instant it was heard. Otherwise the commit shows the frame: ``clock``, when
         given, is read again once the commit returns, and that reading starts a card's dwell, books it and starts
-        its lines. Without one (a replay, a test), no time passes between the two.
+        its lines. Without one (a replay, a test), no time passes between the two. ``clock`` also times each
+        shadow's work against its budget; without one, it's untimed.
         """
         self._observe(at)
         self._interrupt_board()  # a host's gap first: a frame sent before it books nothing after it
         self._credit(at)
         self._interrupt_board()  # then a loss the display just reported
         cue = self._board.cue(at)
-        self._shadowed = tuple(shadow.step(self._board.input, at) for shadow in self._shadows)
+        shown = self._show(cue, at, clock)
+        self._step_shadows(cue, at, clock)  # only now: nothing a shadow does can hold up or stop the board's frame
+        if isinstance(shown, Exception):
+            return self._failed(at, cue, shown)
+        return self._painted(shown, cue)
+
+    def _show(self, cue: BoardCue, at: ClockReading, clock: Clock | None) -> ClockReading | Exception:
+        """Draw ``cue`` and hand it to the display: the reading its frame counts from, or the failure that kept it off
+        the panel."""
         payload = cue.payload
         lanes = _ShownLines(self._lanes, (Surface.BOARD, cue.occurrence), at.monotonic)
         context = RenderContext(
@@ -420,7 +472,7 @@ class AppLoop:
         try:
             frame = self._sink.new_frame()
         except Exception as exc:
-            return self._failed(at, exc)
+            return exc
         canvas = DimmedCanvas(frame) if cue.stale else frame
         try:
             if isinstance(payload, BoardFrame):
@@ -429,20 +481,20 @@ class AppLoop:
                 self._registry.render(payload, context, canvas)
         except Exception as exc:
             self._board.failed(cue, at)
-            return self._failed(at, exc)
+            return exc
         sink = self._sink
         if isinstance(sink, AcknowledgingSink):  # a display that confirms what it shows
             try:
                 sent = sink.send(frame)
             except Exception as exc:
-                return self._failed(at, exc)
+                return exc
             self._sent.append(_Sent(sent, cue, lanes, context, at))
             self._credit(at)  # a frame the display shows already is confirmed at once
-            return self._painted(at, cue)
+            return at
         try:
             sink.commit(frame)  # it shows the frame as it commits it
         except Exception as exc:
-            return self._failed(at, exc)
+            return exc
         shown = at
         if clock is None:
             lanes.commit()
@@ -450,7 +502,49 @@ class AppLoop:
             shown = clock.read()
             lanes.shown(shown.monotonic)
         self._commit(cue, context, shown, confirmed=True)
-        return self._painted(shown, cue)
+        return shown
+
+    def _step_shadows(self, cue: BoardCue, at: ClockReading, clock: Clock | None) -> None:
+        """Step each running shadow at ``at`` on the input ``cue`` was decided from, the interruptions the board took
+        in since its last step first. Each runs on its own: one that raises, or whose catch-up runs past its budget,
+        is stopped for the rest of the run, and the paint says so."""
+        gaps, self._shadow_gaps = self._shadow_gaps, []
+        steps: list[ShadowStep] = []
+        for shadow in tuple(self._shadows):
+            fault = ShadowFault.INTERRUPTION
+            overdue = self._overdue(clock)
+            try:
+                for interruption in gaps:
+                    shadow.interrupted(interruption, overdue=overdue)
+                fault = ShadowFault.STEP
+                steps.append(shadow.step(cue.input, at, overdue=overdue))
+            except ShadowOverran as exc:
+                self._stop(shadow, ShadowFault.OVERRAN, exc, at, cue)
+            except Exception as exc:
+                self._stop(shadow, fault, exc, at, cue)
+        self._shadowed = tuple(steps)
+
+    def _overdue(self, clock: Clock | None) -> Overdue | None:
+        """Whether a shadow's work, starting now, has run past its budget, on ``clock``; untimed without one."""
+        if clock is None:
+            return None
+        read = clock.monotonic
+        until = read() + self._shadow_budget
+        return lambda: read() >= until
+
+    def _stop(self, shadow: ShadowLane, fault: ShadowFault, exc: Exception, at: ClockReading, cue: BoardCue) -> None:
+        """Stop ``shadow`` for the rest of the run: from ``at``, nothing it decides compares with the board."""
+        self._shadows.remove(shadow)
+        self._stopped.append(
+            ShadowStopped(
+                policy=shadow.policy,
+                base=shadow.base,
+                at=at.utc,
+                fault=fault,
+                error=f"{type(exc).__name__}: {exc}",
+                generation=cue.input.generation,
+            )
+        )
 
     def _credit(self, at: ClockReading) -> None:
         """Book what the display confirmed since it was last asked, as of ``at``: each confirmed frame's cue, at the
@@ -512,14 +606,14 @@ class AppLoop:
     def _painted(self, at: ClockReading, cue: BoardCue) -> Painted:
         """What this paint did: the frame or card it drew and handed over, and what the board did meanwhile."""
         payload = cue.payload
-        said = self._said()
+        said = self._said(cue)
         if isinstance(payload, BoardFrame):
             return Painted(at=at.utc, shown=None, frame=payload.kind, **said)
         return Painted(at=at.utc, shown=payload.id, reason=cue.reason, stale=cue.stale, **said)
 
-    def _said(self) -> dict[str, Any]:
-        """What the board did, noted and decided since the last paint, and what the display confirmed and the
-        interruptions taken in meanwhile: each is said once."""
+    def _said(self, cue: BoardCue) -> dict[str, Any]:
+        """What the board did, noted and decided since the last paint, what the display confirmed and the
+        interruptions taken in meanwhile, and what the shadows decided from ``cue``'s input: each is said once."""
         changes, notes, decisions = self._board_says()
         said: dict[str, Any] = {
             "changes": changes,
@@ -531,13 +625,15 @@ class AppLoop:
             "resumed": self._resumed,
             "unknown_display": self._board.unknown_display,
             "shadows": self._shadowed,
+            "generation": cue.input.generation,
+            "stopped": tuple(self._stopped),
         }
         self._presented, self._confirmed, self._interrupted, self._resumed = None, [], [], None
-        self._shadowed = ()
+        self._shadowed, self._stopped = (), []
         return said
 
-    def _failed(self, at: ClockReading, exc: Exception) -> Painted:
-        return Painted(at=at.utc, shown=None, render_error=f"{type(exc).__name__}: {exc}", **self._said())
+    def _failed(self, at: ClockReading, cue: BoardCue, exc: Exception) -> Painted:
+        return Painted(at=at.utc, shown=None, render_error=f"{type(exc).__name__}: {exc}", **self._said(cue))
 
     # --- interruptions -------------------------------------------------------------------------------------------
 
@@ -568,8 +664,7 @@ class AppLoop:
         for interruption in self._take(self._for_paint):
             self._sent.clear()  # sent before the interruption: its word renews nothing
             self._board.interrupted(interruption)
-            for shadow in self._shadows:
-                shadow.interrupted(interruption)
+            self._shadow_gaps.append(interruption)  # the shadows take it in before their next step, after the frame
             self._resuming = interruption
             self._interrupted.append(interruption)
 
