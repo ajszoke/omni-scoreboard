@@ -119,7 +119,9 @@ released state only (`omni.app.policy_facts`):
     swing is put down to one of them: the answer's first score, turnover or ruling, else its last play.
 
 **Notes.** What the feed says about a poll reaches the warnings in our own words alone (`FeedNote.ours`): its kind,
-how many, and which entry by our own label. The feed's own words go only to a log stamped to expire.
+how many, and which entry by our own label. The feed's own words go only to a log stamped to expire. An answer that
+changes what its game's live field rests on (`NflLiveSnapshot.basis`) is told too, by the live card and typed reasons
+alone, once per change (`PipelineResult.fields`).
 
 **Priority** is the scheduler's bands: a favorite's game (`Favorites`, for NFL's own clubs) is in the favorite band;
 the others are normal.
@@ -184,6 +186,7 @@ from omni.core.time import DurationSeconds
 from omni.domain.baseball import WinProbability
 from omni.domain.contest import TeamGame
 from omni.domain.football import FootballGameState
+from omni.domain.football_basis import FieldBasis
 from omni.domain.football_records import RegularSeasonRecords
 from omni.events.football import FootballEvent, FootballEventKind
 from omni.events.nfl_breaks import nfl_break_evidence, nfl_latest_action
@@ -370,6 +373,7 @@ class _Live:
     ended: datetime | None = None  # when its final was first answered, for one a host's gap left unshown
     generation: int = 0  # its released states so far: a new one counts, a repeat of the newest doesn't
     counted: FootballGameState | None = None  # the newest released state counted
+    basis: FieldBasis | None = None  # what the newest answer's field rested on, as the pass last told it
 
 
 @dataclass(slots=True)
@@ -414,6 +418,7 @@ class _Pass:
     finals: list[CardId] = field(default_factory=list)
     ends: list[tuple[CardId, GameEnd]] = field(default_factory=list)
     corrections: list[CardId] = field(default_factory=list)
+    fields: list[tuple[CardId, FieldBasis]] = field(default_factory=list)
     held: set[LeagueScopedId] = field(default_factory=set)
     releases: list[tuple[LeagueScopedId, datetime]] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
@@ -496,6 +501,7 @@ class LiveFootballPipeline:
             ends=tuple(out.ends),
             unconfirmed=tuple(sorted(self._unconfirmed, key=str)),
             corrections=tuple(out.corrections),
+            fields=tuple(out.fields),
             policy=self._policy_view(at),
         )
 
@@ -646,6 +652,9 @@ class LiveFootballPipeline:
         out.warnings.extend(_noted(game.id, snapshot.notes))
         if snapshot.rejected:
             return  # a held row: the newest answer again, for its note alone
+        if snapshot.basis is not None and snapshot.basis != live.basis:
+            live.basis = snapshot.basis
+            out.fields.append((CardId(_live_key(game)), snapshot.basis))
         self._count(game.id, reading)
         arrival = Arrival(received=reading.arrived, as_of=snapshot.observed_at)
         state = snapshot.state
@@ -1226,7 +1235,7 @@ class LiveFootballPipeline:
         viewer's clock."""
         ends = shown.break_ends_at
         lag = self._guard.policy.broadcast_lag.as_timedelta()
-        key = f"{game.id}:live"
+        key = _live_key(game)
         return ScoreboardCard(
             id=CardId(key),
             kind=CardKind.LIVE_GAME,
@@ -1460,6 +1469,11 @@ def _field_of(state: FootballGameState) -> tuple[object, ...]:
         state.set_piece,
         state.receiving,
     )
+
+
+def _live_key(game: TeamGame) -> str:
+    """A game's live card's id and dedupe key."""
+    return f"{game.id}:live"
 
 
 def _score(state: FootballGameState) -> tuple[int, int]:

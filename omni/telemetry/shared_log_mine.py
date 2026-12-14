@@ -12,7 +12,11 @@ NFLMeta's recordings (`omni.app.app_log`), and what outlives it is counts.
 - **decisions**: base turns by why, leases by event, frames by kind, interruptions by why, board notes by kind,
   cards that left unseen by why, and the shadow's lines by kind;
 - **refreshes** by the source's health, and how long each took, in buckets;
-- **feed notes** among a refresh's dropped lines, by kind, and the rest of those lines.
+- **feed notes** among a refresh's dropped lines, by kind, and the rest of those lines;
+- **fields**: a live football card's field basis changing, by what became of the scoreboard's down line, the checks
+  it failed and the score that left it behind; and by what the plays inferred (a kickoff, set aside or not, the snap
+  after a kickoff, a spot from a kick, a try), the kickoffs by reason and the tries by kind
+  (`omni.domain.football_basis`).
 
 Every name it keeps is one of our enums' values or a word of its own; nothing of a line is copied, so no id, card,
 time of day, score or provider word reaches the day's digest (`build/telemetry/shared-app/<date>.json`, the day its
@@ -31,6 +35,7 @@ from typing import Any
 
 from omni.app.app_log import APP_LOG_FILE
 from omni.core.enum import League, StrEnumMixin
+from omni.domain.football_basis import KickoffReason, LineBasis, LineGap, PlaysBasis, ScorePosting, TryKind
 from omni.providers.nflmeta import FeedNoteKind
 from omni.providers.rights import RetentionStamp
 from omni.queue.scheduler import MissReason, SelectionReason
@@ -56,6 +61,7 @@ class AppLineKind(StrEnumMixin, str, Enum):
     FINAL = "final"
     CORRECTED = "corrected"
     UNCONFIRMED = "unconfirmed"
+    FIELD = "field"
     NOTE = "note"
     PAINT_FAILED = "paint failed"
     PAINT_RECOVERED = "paint recovered"
@@ -126,6 +132,7 @@ _PREFIXES = (
     ("  final: ", AppLineKind.FINAL),
     ("  corrected: ", AppLineKind.CORRECTED),
     ("  unconfirmed: ", AppLineKind.UNCONFIRMED),
+    ("  field: ", AppLineKind.FIELD),
     ("shadow ", AppLineKind.SHADOW),
     ("omni.app: ", AppLineKind.APP),
     ("expiry", AppLineKind.EXPIRY),
@@ -145,6 +152,16 @@ _FIRST = re.compile(r": (?P<first>[a-z_]+)\b.*")  # a lease's event, a frame's k
 _UNSEEN = re.compile(r"  unseen: \S+ \((?P<why>[^()]*)\)")
 _NOTED = re.compile(r"  dropped: \S+: (?P<rest>.*)")
 _TIMES = re.compile(r" x(?P<times>\d+)(?::.*)?")
+# A field line: the card, what became of its down line (and why), then what the plays inferred (and why).
+_FIELD = re.compile(
+    r"  field: \S+ (?P<line>[a-z ]+?)(?: \((?P<why>[^()]*)\))?(?: \| (?P<plays>[a-z ]+?)(?: \((?P<reason>[^()]*)\))?)?"
+)
+# What a plays part's reason counts under, by what the plays inferred.
+_REASONS: dict[str, tuple[str, type[Enum]]] = {
+    PlaysBasis.KICKOFF.value: ("kickoffs", KickoffReason),
+    PlaysBasis.KICKOFF_SET_ASIDE.value: ("set_aside", KickoffReason),
+    PlaysBasis.TRY.value: ("tries", TryKind),
+}
 _NONE = "none"  # a card with no league, or a line with no reason
 _OTHER = "other"  # a reason, or a word, of no kind we know
 
@@ -156,11 +173,17 @@ MEASURES = measures_of(
     FeedNoteKind,
     FrameKind,
     InterruptionReason,
+    KickoffReason,
     League,
     LeaseEvent,
+    LineBasis,
+    LineGap,
     MissReason,
+    PlaysBasis,
+    ScorePosting,
     SelectionReason,
     SourceHealth,
+    TryKind,
     names=(
         _NONE,
         _OTHER,
@@ -186,6 +209,14 @@ MEASURES = measures_of(
         "took",
         "feed_notes",
         "dropped_other",
+        "fields",
+        "by_line",
+        "gaps",
+        "left_by",
+        "by_plays",
+        "kickoffs",
+        "set_aside",
+        "tries",
     ),
 )
 
@@ -227,6 +258,30 @@ def _feed_note(line: str) -> tuple[str, int] | None:
     return None
 
 
+def _field(line: str, fields: dict[str, Counter[str]]) -> None:
+    """Count a field line: its down line's fate and why, and what the plays inferred and why, each as our enums'
+    values."""
+    found = _FIELD.fullmatch(line)
+    if found is None:
+        fields["by_line"][_NONE] += 1
+        return
+    basis = _named(found["line"], LineBasis)
+    fields["by_line"][basis] += 1
+    whys = found["why"].split(", ") if found["why"] is not None else []
+    for why in whys:
+        if basis == LineBasis.LEFT_BEHIND.value:
+            fields["left_by"][_named(why, ScorePosting)] += 1
+        else:
+            fields["gaps"][_named(why, LineGap)] += 1
+    if found["plays"] is None:
+        return
+    plays = _named(found["plays"], PlaysBasis)
+    fields["by_plays"][plays] += 1
+    if plays in _REASONS and found["reason"] is not None:
+        name, enum = _REASONS[plays]
+        fields[name][_named(found["reason"], enum)] += 1
+
+
 def mine_lines(lines: Iterable[str]) -> dict[str, Any]:
     """The counts of the shared app's log ``lines``: by kind, and what each kind says in our own vocabulary."""
     kinds: Counter[str] = Counter()
@@ -241,6 +296,9 @@ def mine_lines(lines: Iterable[str]) -> dict[str, Any]:
     health: Counter[str] = Counter()
     notes: Counter[str] = Counter()
     dropped_other = 0
+    fields: dict[str, Counter[str]] = {
+        name: Counter() for name in ("by_line", "gaps", "left_by", "by_plays", "kickoffs", "set_aside", "tries")
+    }
     for line in lines:
         kind, rest = _kind(line)
         kinds[kind.value] += 1
@@ -274,6 +332,8 @@ def mine_lines(lines: Iterable[str]) -> dict[str, Any]:
         elif kind is AppLineKind.SHADOW:
             word = line.removeprefix("shadow ").split(" ", 1)[0]
             decisions["shadow"][word if word in _WORDS else _OTHER] += 1
+        elif kind is AppLineKind.FIELD:
+            _field(line, fields)
         elif kind is AppLineKind.DROPPED:
             noted = _feed_note(line)
             if noted is None:
@@ -287,6 +347,7 @@ def mine_lines(lines: Iterable[str]) -> dict[str, Any]:
         "decisions": {name: dict(sorted(tally.items())) for name, tally in decisions.items()},
         "refreshes": {"health": dict(sorted(health.items())), "took": span_histogram(took)},
         "feed_notes": dict(sorted(notes.items())) | {"dropped_other": dropped_other},
+        "fields": {name: dict(sorted(tally.items())) for name, tally in fields.items()},
     }
 
 

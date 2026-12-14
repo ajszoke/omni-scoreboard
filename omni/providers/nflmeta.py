@@ -14,6 +14,16 @@ that a complete read doesn't have yet is read for again, for up to `MISMATCH_RET
 timeouts and no win probability; timeouts and challenges come from the play text (`PlayLedger`), and the
 meter from elsewhere.
 
+**The down line.** The scoreboard's line (``situation``) is the next snap's: its side, down and distance, and its spot
+when NFLMeta could parse one from the line's words (a down stands without it, `_read_line`). A score that posts while
+the line stands still leaves the line behind: it's from before the score, and it's held until the feed writes a new
+one. A touchdown's try belongs to its touchdown, so a try whose point posts after the kickoff's line leaves that line
+standing (`_left_behind`). While no down stands, the plays put a kickoff in its place when one is next
+(`PlayLedger.kickoff_call`), until the scoreboard has posted a down for the receiving side since the score or the
+period's start: the kickoff is done then, whatever the plays haven't caught up with (`_kickoff_passed`). A try the
+plays owe, the 1st and 10 a kickoff leaves, and a spot from a kick's words defer to a down line the provider takes in
+the same way (`_with_plays`). Each answer says what its field rests on (`NflLiveSnapshot.basis`).
+
 Breaks drain the feed too:
 - **Halftime**, until the half's last play is in, for up to `HALFTIME_GRACE`. A board that starts
   mid-break drains too, when its first read of the game didn't finish. The hold runs from the break's
@@ -89,6 +99,16 @@ from omni.domain.football import (
     PlaySummary,
     PlayTone,
     SetPiece,
+    other_side,
+)
+from omni.domain.football_basis import (
+    FieldBasis,
+    KickoffReason,
+    LineBasis,
+    LineGap,
+    PlaysBasis,
+    ScorePosting,
+    TryKind,
 )
 from omni.events.football import (
     ConversionResult,
@@ -99,7 +119,7 @@ from omni.events.football import (
     FootballPlay,
     FootballPlayType,
 )
-from omni.events.football_ledger import PendingTry, PlayLedger
+from omni.events.football_ledger import KickoffCall, PendingTry, PlayLedger
 from omni.models.states import HalfReceiver, ReceiverBasis
 from omni.providers.base import ProviderError
 from omni.providers.nfl_teams import NflTeamRegistry, canonical_abbreviation
@@ -199,8 +219,6 @@ class FeedNoteKind(StrEnumMixin, str, Enum):
     OLDER_ANSWER = "older answer"  # observed before the newest one taken for the game: the newest stands, unmoved
     UNTIMED_ANSWER = "untimed answer"  # no time to place it by, once one with a time was taken: the newest stands
     SUSPECT_CLOCK = "suspect clock"  # further behind than a late copy: held until the row after it bears it out
-    TRY_FROM_SPOT = "try kind from spot"  # once a try is over: a fresh scoreboard line put it at the 15 or the 2
-    TRY_UNKNOWN = "try kind unknown"  # once a try is over: no fresh scoreboard line put it at the 15 or the 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -347,6 +365,10 @@ class NflLiveSnapshot:
     ``receiver`` is who receives the second half's kickoff, inferred from the opening kickoff once the play feed
     has been read through (a model's first-half input), and None until then or without one; its basis says it's
     inferred, since a toss winner who chooses to kick makes it wrong.
+
+    ``basis`` is what the field rests on (`FieldBasis`): the scoreboard's down line as read, and what the plays put in
+    the down's place or beside it (a kickoff, a try, the snap after a kickoff, a spot from a kick). None before
+    kickoff.
     """
 
     game: TeamGame
@@ -361,6 +383,7 @@ class NflLiveSnapshot:
     notes: tuple[FeedNote, ...] = ()
     drain_left: timedelta | None = None  # while the final drains: how long after this look its last read is due
     receiver: HalfReceiver | None = None
+    basis: FieldBasis | None = None
 
     @property
     def rejected(self) -> bool:
@@ -410,14 +433,19 @@ class _TrackedGame:
     watch_until: MonotonicTime | None = None  # reading the feed every poll until then, for a correction
     injuries: dict[tuple[str, str], _Injury] | None = None  # None until the first look
     caught_up_plays: bool = False  # the play feed has been read to its end since the last (re)start
-    stale_situation: str | None = None  # a down line the feed left behind when the score moved
-    last_situation: str | None = None
+    stale_line: tuple[Any, ...] | None = None  # a down line the feed left behind when the score moved
+    left_by: ScorePosting | None = None  # the score that left it behind
+    last_line: tuple[Any, ...] | None = None
     last_scores: tuple[int, int] | None = None
+    try_for: HomeAway | None = None  # a touchdown the scoreboard posted whose try hasn't posted yet
+    try_lines: int = 0  # lines the feed has written since that touchdown posted
+    sequences: int = 0  # scoring sequences the scoreboard has posted: a touchdown's try belongs to its touchdown's
+    epoch: tuple[int, int] | None = None  # the period and the scoring sequence `downs` were posted in
+    # Sides the scoreboard has posted a down for in that epoch, each with the first line it posted one in.
+    downs: dict[HomeAway, tuple[Any, ...] | None] = field(default_factory=dict)
     shown_points: dict[HomeAway, int] = field(default_factory=dict)  # scored from the scoreboard alone
     gaps: dict[HomeAway, tuple[MonotonicTime, int]] = field(default_factory=dict)  # since, and the newest play then
     baselined: bool = False  # gaps already open on the first full look are old news, not events
-    trying: int | None = None  # the touchdown, by its play, whose try the field shows
-    try_kind: SetPiece | None = None  # the try's kind, once a fresh scoreboard line's spot has told it
 
 
 @dataclass(slots=True)
@@ -535,9 +563,12 @@ class NflMetaLiveProvider:
             state = _state(row, game) if phase is not NflPhase.PRE else None
         except (KeyError, TypeError, ValueError) as exc:
             raise ProviderError(f"NFLMeta sent an unreadable game {game_id}: {exc}") from exc
-        if state is not None and _stale_situation(tracked, row, state):
+        left_by = _left_behind(tracked, row, state) if state is not None else None
+        if state is not None and left_by is not None:
             left_behind = {field: FieldCoverage.UNAVAILABLE for field in _NEXT_SNAP if state.known(field)}
             state = _marked(state, left_behind, possession=None, down=None, distance=None, yards_to_goal=None)
+        if state is not None:
+            _posted_down(tracked, state, _line_key(row.get("situation")))
         if phase is NflPhase.POST and tracked.final_at is None:
             tracked.final_at = at.monotonic
         at_half = state is not None and state.interval is FootballInterval.HALFTIME
@@ -556,9 +587,11 @@ class NflMetaLiveProvider:
         if state is not None:
             scored = _unexplained_points(game, tracked, ledger, state, at.monotonic, last=last_read)
         events = scored + plays + _injury_events(tracked, row, at.utc)
-        receiver = None
+        receiver = basis = None
         if state is not None:
             postseason = game.stage is SeasonStage.POSTSEASON
+            call = ledger.kickoff_call(state.period) if tracked.caught_up_plays else None
+            passed = call is not None and _kickoff_passed(tracked, call)
             state = _with_plays(
                 state,
                 ledger,
@@ -566,9 +599,11 @@ class NflMetaLiveProvider:
                 known=tracked.caught_up_plays,
                 behind=bool(tracked.gaps),
                 overtime_rule=rules.overtime(game),
+                kickoff_due=not passed,
+                opening_line=_opening_line(tracked, state, _line_key(row.get("situation"))),
             )
-            notes += _try_told(tracked, ledger, state)
             receiver = _half_receiver(ledger, known=tracked.caught_up_plays)
+            basis = _field_basis(state, _read_line(row.get("situation"), game), left_by, call, passed=passed)
         caught_up = _caught_up(row, phase, tracked, ledger)
         if last_read and not caught_up:  # parked short of the game's end: say why
             short = "the last read after the final didn't finish" if tracked.draining else "no end of game in the feed"
@@ -589,6 +624,7 @@ class NflMetaLiveProvider:
             notes=tuple(notes),
             drain_left=drain_left,
             receiver=receiver,
+            basis=basis,
         )
         tracked.clock.take(observed_at)
         return tracked.latest
@@ -705,6 +741,8 @@ class NflMetaLiveProvider:
         game = self._game(row)
         phase = NflPhase(row["phase"])
         state = _without_plays(_state(row, game)) if phase is not NflPhase.PRE else None
+        line = _read_line(row.get("situation"), game)
+        basis = _field_basis(state, line, None, None, passed=False) if state is not None else None
         return NflLiveSnapshot(
             game=game,
             phase=phase,
@@ -715,6 +753,7 @@ class NflMetaLiveProvider:
             observed_at=_instant(row.get("observed_at")),
             poll_every=poll_every,
             settled=phase is NflPhase.POST,
+            basis=basis,
         )
 
     def _game(self, row: Mapping[str, Any]) -> TeamGame:
@@ -789,19 +828,101 @@ def _sync(row: Mapping[str, Any]) -> tuple[PlaySyncStatus, str | None]:
     return PlaySyncStatus(sync.get("status")), play_id if isinstance(play_id, str) else None
 
 
-def _stale_situation(tracked: _TrackedGame, row: Mapping[str, Any], state: FootballGameState) -> bool:
-    """Whether the feed's down line is one it left behind: the score moved and the line didn't.
+def _left_behind(tracked: _TrackedGame, row: Mapping[str, Any], state: FootballGameState) -> ScorePosting | None:
+    """What left the scoreboard's down line behind, while it's held as left behind; None while it's taken.
 
-    It stays stale until the feed writes a new one.
+    The scoreboard can post a score before it writes the line after it, so a line that stood still while the score
+    moved is from before the score: it's held as left behind until the feed writes a new one. The line is all of it
+    (its words, side, down, distance and spot), so one the feed has moved on in any part is taken.
+
+    A touchdown's try belongs to the touchdown's scoring sequence, and its point can post well after the touchdown's,
+    once the feed has written the kickoff's line. So the try leaves the line the touchdown left behind held, and a line
+    the feed wrote since taken: only the line that stood when the sequence's points first posted is from before them.
+    The try is owed from the touchdown's posting until it posts, another score does, or the feed writes its second
+    line since (`_TRY_LINES`): by then the receiving side has snapped, and a missed try, which posts nothing, is long
+    done, so a later two for that side is a score of its own.
     """
-    text = (row.get("situation") or {}).get("text")
+    line = _line_key(row.get("situation"))
     scores = (state.away_score, state.home_score)
-    if tracked.last_scores is not None and scores != tracked.last_scores and text == tracked.last_situation:
-        tracked.stale_situation = text
-    elif text != tracked.stale_situation:
-        tracked.stale_situation = None
-    tracked.last_scores, tracked.last_situation = scores, text
-    return text is not None and text == tracked.stale_situation
+    if tracked.try_for is not None and line != tracked.last_line:
+        tracked.try_lines += 1
+        if tracked.try_lines >= _TRY_LINES:
+            tracked.try_for = None
+    last = tracked.last_scores
+    if last is not None and scores != last:
+        posting, side = _posting(last, scores, tracked.try_for)
+        tracked.try_for, tracked.try_lines = (side if posting is ScorePosting.TOUCHDOWN else None), 0
+        if posting is not ScorePosting.TRY:
+            tracked.sequences += 1
+            if line is not None and line == tracked.last_line:
+                tracked.stale_line, tracked.left_by = line, posting
+    if line != tracked.stale_line:
+        tracked.stale_line = tracked.left_by = None
+    tracked.last_scores, tracked.last_line = scores, line
+    return tracked.left_by
+
+
+def _line_key(situation: Any) -> tuple[Any, ...] | None:
+    """The scoreboard's down line, to tell whether it moved: its words and each part it places; None with no line."""
+    if not isinstance(situation, Mapping):
+        return None
+    return tuple(situation.get(part) for part in ("text", "possession_abbr", "down", "distance", "yardline_100"))
+
+
+_TRY_LINES = 2  # a touchdown's try posts before the feed's second line after it: the kickoff's, then the first snap's
+_POSTINGS = {
+    6: ScorePosting.TOUCHDOWN,
+    7: ScorePosting.TOUCHDOWN_AND_TRY,
+    8: ScorePosting.TOUCHDOWN_AND_TRY,
+    3: ScorePosting.FIELD_GOAL,
+    2: ScorePosting.TWO_POINTS,
+}
+
+
+def _posting(
+    before: tuple[int, int], after: tuple[int, int], try_for: HomeAway | None
+) -> tuple[ScorePosting, HomeAway | None]:
+    """How the scoreboard's score moved, and for which side when one side alone gained: one or two to the side
+    whose touchdown's try is owed (``try_for``) is that try."""
+    gains = {HomeAway.AWAY: after[0] - before[0], HomeAway.HOME: after[1] - before[1]}
+    moved = [side for side, gained in gains.items() if gained]
+    if len(moved) != 1 or gains[moved[0]] < 0:
+        return ScorePosting.UNUSUAL, None
+    side, points = moved[0], gains[moved[0]]
+    if side is try_for and points <= 2:
+        return ScorePosting.TRY, side
+    return _POSTINGS.get(points, ScorePosting.UNUSUAL), side
+
+
+def _posted_down(tracked: _TrackedGame, state: FootballGameState, line: tuple[Any, ...] | None) -> None:
+    """Note which side the scoreboard has posted a down for (one the provider takes, not left behind), in the period
+    and scoring sequence it was posted in, and the first ``line`` it posted one in: what `_kickoff_passed` and
+    `_opening_line` read."""
+    epoch = (state.period, tracked.sequences)
+    if tracked.epoch != epoch:
+        tracked.epoch, tracked.downs = epoch, {}
+    if state.down is not None and state.possession is not None:
+        tracked.downs.setdefault(state.possession, line)
+
+
+def _opening_line(tracked: _TrackedGame, state: FootballGameState, line: tuple[Any, ...] | None) -> bool:
+    """Whether ``state``'s down is the first the scoreboard posted for its side since the score or the period began
+    (``line``): a kick's next snap, and the only line a kick's spot can fill (`_spotted`). Any later line is a later
+    snap's."""
+    return state.possession is not None and tracked.downs.get(state.possession, line) == line
+
+
+def _kickoff_passed(tracked: _TrackedGame, call: KickoffCall) -> bool:
+    """Whether the kickoff the plays call for is done by the scoreboard: it has posted a down for the receiving side
+    (either side, when the kicker isn't known) since the score, in the same period, or since the period began.
+
+    The plays trail the scoreboard, so they can still call for a kickoff (a re-kick included) after the scoreboard
+    has put the ball in play. The scoreboard's line is the newer word: once it has, the kickoff isn't put back in the
+    down's place when the line is later left behind, unreadable or gone.
+    """
+    if call.kicker is None:
+        return bool(tracked.downs)
+    return other_side(call.kicker) in tracked.downs
 
 
 def _unexplained_points(
@@ -909,6 +1030,8 @@ def _with_plays(
     known: bool = True,
     behind: bool = False,
     overtime_rule: rules.Overtime = rules.Overtime.UNKNOWN,
+    kickoff_due: bool = True,
+    opening_line: bool = True,
 ) -> FootballGameState:
     """The state with what only the plays can tell: timeouts, challenges, a touchdown's try, who has a kickoff
     coming, and the snap a kickoff leaves.
@@ -916,15 +1039,20 @@ def _with_plays(
     Until the play feed has been read through (``known``), the ledger holds only part of the game, so
     its counts would be guesses: no timeouts or challenges show, and nothing is inferred from it.
 
-    While a touchdown's try is owed, the scorer has the ball and the try takes the down's place (`_trying`), whatever
-    down the scoreboard reports. In overtime one is owed unless the touchdown ended the game, as the game's
-    ``overtime_rule`` decides (`_try_owed`).
+    While a touchdown's try is owed, the scorer has the ball and the try takes the down's place (`_trying`), unless
+    the scoreboard already gives the other side the ball (`_try_line`): the plays trail the scoreboard. In overtime
+    one is owed unless the touchdown ended the game, as the game's ``overtime_rule`` decides (`_try_owed`).
 
-    With no down line from the scoreboard (none, or one a score left behind), the plays place the next snap: a kickoff
-    when one is due, and once it has been kicked, the receiver's 1st and 10 where the kick left the ball
-    (`PlayLedger.after_kick`). That 1st and 10 waits while the scoreboard shows points no play accounts for yet
-    (``behind``), since the kickoff may no longer be the newest snap, and at 0:00, when the period has no snap left.
-    The scoreboard's own line replaces it as soon as it gives one.
+    Otherwise the scoreboard's own down line (taken, not left behind) is the next snap, and nothing the plays infer
+    replaces it;
+    one without its spot takes the spot where a kick left the ball, when it's that kick's next snap (`_spotted`): the
+    first down its side was posted since the score or the period began (``opening_line``), with no points on the
+    scoreboard that no play accounts for (``behind``).
+    With no down line from the scoreboard (none, an unreadable one, or one a score left behind), the plays place the
+    next snap: a kickoff when one is due, and once it has been kicked, the receiver's 1st and 10 where the kick left
+    the ball (`PlayLedger.after_kick`). That 1st and 10 waits while the scoreboard shows points no play accounts for
+    yet (``behind``), since the kickoff may no longer be the newest snap, and at 0:00, when the period has no snap
+    left. The scoreboard's own line replaces it as soon as it gives one.
 
     Over halftime no one has the ball: the plays tell who receives the second half's kickoff
     (``receiving``), and timeouts start over, so none show. At regulation's end overtime has its own
@@ -934,6 +1062,8 @@ def _with_plays(
 
     The coverage says which of those a None is: a count the plays can't give yet is UNAVAILABLE, one
     with nothing to count is NOT_APPLICABLE, and whatever the plays do give is INFERRED.
+
+    A kickoff the scoreboard has already put in play isn't ``kickoff_due`` (`_kickoff_passed`), and isn't shown.
     """
     if not known:
         return _marked(state, dict.fromkeys(_COUNTS, FieldCoverage.UNAVAILABLE), timeouts=None, challenges=None)
@@ -971,11 +1101,12 @@ def _with_plays(
     state = _marked(state, counted, timeouts=timeouts, challenges=challenges)
     if interval is not None:
         return state
-    if (owed := ledger.pending_try(state.period)) is not None and _try_owed(ledger, owed, state.period, overtime_rule):
+    owed = ledger.pending_try(state.period)
+    if owed is not None and _try_owed(ledger, owed, state.period, overtime_rule) and _try_line(state, owed.side):
         return _trying(state, owed.side)
     if state.down is not None:
-        return state  # the scoreboard's own line
-    if (kickoff := ledger.next_kickoff(state.period)) is not None:
+        return _spotted(state, ledger, opening=opening_line and not behind)  # the scoreboard's own line
+    if kickoff_due and (kickoff := ledger.next_kickoff(state.period)) is not None:
         kicker, kicked_from = kickoff  # the kicking side has the ball, at its own yard line
         to_goal = _FIELD - kicked_from if kicked_from is not None else None
         coverage = {
@@ -1010,6 +1141,27 @@ def _try_owed(ledger: PlayLedger, touchdown: PendingTry, period: int, rule: rule
     return not ledger.overtime_won(touchdown)
 
 
+def _try_line(state: FootballGameState, scorer: HomeAway) -> bool:
+    """Whether the try after ``scorer``'s touchdown takes the down's place: unless the scoreboard gives the other side
+    the ball. The plays trail the scoreboard, so a line that does is a later snap's (the receiver's, after the
+    kickoff), and it stands. The scorer's own line is the try's, and its spot tells the try's kind (`_trying`)."""
+    return state.possession is not other_side(scorer)
+
+
+def _spotted(state: FootballGameState, ledger: PlayLedger, *, opening: bool) -> FootballGameState:
+    """The scoreboard's own down line, with a spot it lacks filled in from where a kick left the ball when the line is
+    plainly that kick's next snap (``opening``): the side the plays give the ball to, at the 1st and 10 they place.
+    Otherwise a missing spot stays unknown."""
+    if state.yards_to_goal is not None or not opening:
+        return state
+    snap = ledger.after_kick(state.period)
+    if snap is None or snap.yards_to_goal is None or snap.side is not state.possession:
+        return state
+    if (state.down, state.distance) != (1, snap.distance):
+        return state  # a penalty or a snap since the kick: its spot is no longer the line's
+    return _marked(state, {FootballField.SPOT: FieldCoverage.INFERRED}, yards_to_goal=snap.yards_to_goal)
+
+
 def _trying(state: FootballGameState, scorer: HomeAway) -> FootballGameState:
     """The try after ``scorer``'s touchdown, named in the down's place. Only a fresh scoreboard line placing the
     scorer's ball tells its kind: an extra point at the 15, a two-point try at the 2. Any other spot, or no fresh line,
@@ -1024,25 +1176,6 @@ def _trying(state: FootballGameState, scorer: HomeAway) -> FootballGameState:
         coverage[FootballField.SPOT] = FieldCoverage.UNAVAILABLE
     kind = _TRY_SPOTS.get(to_goal, SetPiece.TRY)
     return _marked(state, coverage, set_piece=kind, possession=scorer, down=None, distance=None, yards_to_goal=to_goal)
-
-
-def _try_told(tracked: _TrackedGame, ledger: PlayLedger, state: FootballGameState) -> list[FeedNote]:
-    """Once a try the field showed is over, one note of whether a fresh scoreboard line told its kind by its spot, the
-    15 or the 2, or nothing did: how often the feed's line places a try before its snap, counted."""
-    piece = state.set_piece
-    owed = ledger.pending_try(state.period) if piece is not None and piece.is_try else None
-    play = owed.play if owed is not None else None
-    notes: list[FeedNote] = []
-    if tracked.trying is not None and tracked.trying != play:
-        told = tracked.try_kind
-        kind = FeedNoteKind.TRY_FROM_SPOT if told is not None else FeedNoteKind.TRY_UNKNOWN
-        notes.append(FeedNote(kind, told.value if told is not None else None))
-        tracked.trying, tracked.try_kind = None, None
-    if play is not None:
-        tracked.trying = play
-        if piece is not SetPiece.TRY:
-            tracked.try_kind = piece
-    return notes
 
 
 def _half_receiver(ledger: PlayLedger, *, known: bool) -> HalfReceiver | None:
@@ -1197,14 +1330,97 @@ def _ended_period(status_detail: str, period: int) -> int | None:
     return nth if 1 <= nth <= _REGULATION_PERIODS else None
 
 
+@dataclass(frozen=True, slots=True)
+class _Line:
+    """The scoreboard's down line as read: what of the next snap it places, and the checks it failed."""
+
+    possession: HomeAway | None
+    down: int | None
+    distance: int | None
+    yards_to_goal: int | None
+    gaps: tuple[LineGap, ...]
+
+
+def _read_line(situation: Any, game: TeamGame) -> _Line | None:
+    """The scoreboard's down line (the row's ``situation``) as far as it can be placed; None when the row gives none.
+
+    Nothing is placed without a side of the game's own to have the ball, and no down without its distance. A down
+    stands without its spot: NFLMeta parses the spot from the line's words, and leaves it null when it can't or when
+    the words disagree with the down, while it gives a line at all only with a valid down, distance and side. A spot
+    on a goal line (0 or 100) is none a snap is taken from.
+    """
+    if not isinstance(situation, Mapping):
+        return None
+    holder = situation.get("possession_abbr")
+    sides = {game.away.abbreviation: HomeAway.AWAY, game.home.abbreviation: HomeAway.HOME}
+    possession = sides.get(canonical_abbreviation(holder)) if isinstance(holder, str) else None
+    raw_down, raw_distance, raw_yards = (situation.get(k) for k in ("down", "distance", "yardline_100"))
+    yards = raw_yards if isinstance(raw_yards, int) and 1 <= raw_yards <= 99 else None
+    down = raw_down if isinstance(raw_down, int) and 1 <= raw_down <= 4 else None
+    distance = max(raw_distance, 0) if isinstance(raw_distance, int) else None
+    read = {LineGap.POSSESSION: possession, LineGap.SPOT: yards, LineGap.DOWN: down, LineGap.DISTANCE: distance}
+    gaps = tuple(gap for gap, value in read.items() if value is None)
+    if possession is None:
+        return _Line(None, None, None, None, gaps)
+    if down is None or distance is None:
+        return _Line(possession, None, None, yards, gaps)
+    return _Line(possession, down, distance, yards, gaps)
+
+
+def _field_basis(
+    state: FootballGameState,
+    line: _Line | None,
+    left_by: ScorePosting | None,
+    call: KickoffCall | None,
+    *,
+    passed: bool,
+) -> FieldBasis:
+    """What ``state``'s field rests on: what became of the scoreboard's down ``line`` (left behind by ``left_by``),
+    and what the plays inferred in the down's place or beside it (`_inferred`)."""
+    if state.set_piece is None and state.coverage[FootballField.DOWN_DISTANCE] is FieldCoverage.NOT_APPLICABLE:
+        return FieldBasis(line=LineBasis.BREAK)
+    if left_by is not None:
+        basis = FieldBasis(line=LineBasis.LEFT_BEHIND, left_by=left_by)
+    elif line is None:
+        basis = FieldBasis(line=LineBasis.ABSENT)
+    else:
+        basis = FieldBasis(line=LineBasis.TAKEN if line.down is not None else LineBasis.UNREADABLE, gaps=line.gaps)
+    plays, why = _inferred(state, call, passed=passed)
+    return dataclasses.replace(basis, plays=plays, why=why) if plays is not None else basis
+
+
+_TRY_KINDS = {SetPiece.EXTRA_POINT: TryKind.KICK, SetPiece.TWO_POINT: TryKind.TWO, SetPiece.TRY: TryKind.UNKNOWN}
+
+
+def _inferred(
+    state: FootballGameState, call: KickoffCall | None, *, passed: bool
+) -> tuple[PlaysBasis | None, KickoffReason | TryKind | None]:
+    """What the plays put in ``state``'s down's place or beside it, and why: the kickoff ``call`` (set aside when the
+    scoreboard has ``passed`` it), a try by its kind, the 1st and 10 a kickoff left, or the spot a kick gave the
+    scoreboard's own down."""
+    piece = state.set_piece
+    if piece is not None and piece.is_try:
+        return PlaysBasis.TRY, _TRY_KINDS[piece]
+    if piece is SetPiece.KICKOFF:
+        return PlaysBasis.KICKOFF, call.reason if call is not None else None
+    if state.coverage[FootballField.DOWN_DISTANCE] is FieldCoverage.INFERRED:
+        return PlaysBasis.AFTER_KICKOFF, None
+    if state.down is not None and state.coverage[FootballField.SPOT] is FieldCoverage.INFERRED:
+        return PlaysBasis.SPOT_FROM_KICK, None
+    if passed and call is not None and state.interval is None and state.down is None:
+        return PlaysBasis.KICKOFF_SET_ASIDE, call.reason
+    return None, None
+
+
 def _state(row: Mapping[str, Any], game: TeamGame) -> FootballGameState:
     """The scoreboard row as a football state, with what each field rests on.
 
     The row has no timeouts or challenges; only the plays can give those (`_with_plays`). A part the row leaves
     out shows a stand-in where the board needs one: the 1st period, a 0:00 clock, play on. The next snap's
-    possession, down and spot are None when the row doesn't place them, and mean nothing over halftime or after
-    the final. Over halftime what's left to tell is who receives the second half's kickoff, which only the plays
-    may (`receiving`); at the end of a tied regulation, overtime's coin toss hasn't said yet.
+    possession, down and spot are None when the row doesn't place them (`_read_line`: a down stands without its spot),
+    and mean nothing over halftime or after the final. Over halftime what's left to tell is who receives the second
+    half's kickoff, which only the plays may (`receiving`); at the end of a tied regulation, overtime's coin toss
+    hasn't said yet.
 
     A break whose words name the period it ends (`_ended_period`) is that period's, whatever the row's period says:
     the row's can already read the period to come, as at a tied regulation's end, which then drew as overtime's.
@@ -1223,18 +1439,12 @@ def _state(row: Mapping[str, Any], game: TeamGame) -> FootballGameState:
             interval = FootballInterval.END_OF_QUARTER  # words that read as halftime past the 2nd: overtime has none
     # Between quarters the situation is the next snap's, by the same team; over halftime it's stale.
     live = row["phase"] == NflPhase.IN and interval is not FootballInterval.HALFTIME
-    situation = row.get("situation") if live else None
-    possession: HomeAway | None = None
-    down = distance = yards_to_goal = None
-    if isinstance(situation, Mapping):
-        holder = situation.get("possession_abbr")
-        sides = {game.away.abbreviation: HomeAway.AWAY, game.home.abbreviation: HomeAway.HOME}
-        possession = sides.get(canonical_abbreviation(holder)) if isinstance(holder, str) else None
-        raw_down, raw_distance, raw_yards = (situation.get(k) for k in ("down", "distance", "yardline_100"))
-        if possession is not None and isinstance(raw_yards, int) and 1 <= raw_yards <= 99:
-            yards_to_goal = raw_yards
-            if isinstance(raw_down, int) and 1 <= raw_down <= 4 and isinstance(raw_distance, int):
-                down, distance = raw_down, max(raw_distance, 0)
+    line = _read_line(row.get("situation"), game) if live else None
+    possession, down, distance, yards_to_goal = (
+        (line.possession, line.down, line.distance, line.yards_to_goal)
+        if line is not None
+        else (None, None, None, None)
+    )
     coverage = {
         FootballField.PERIOD: FieldCoverage.REPORTED if period >= 1 else FieldCoverage.DEFAULTED,
         FootballField.CLOCK: FieldCoverage.REPORTED if clock else FieldCoverage.DEFAULTED,

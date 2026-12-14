@@ -546,6 +546,14 @@ def test_a_market_that_goes_quiet_takes_the_meter_away() -> None:
     assert lines[-1] == "PIT @ CIN 0-10 Q2 13:09 [in] | home ball, 2&6, 75 to go | TO 3-3 CH 2-2"
 
 
+def test_a_down_without_its_spot_is_logged_without_one() -> None:
+    feed = FakeFeed()
+    feed.scores = [_scores(_row(situation={"possession_abbr": "CIN", "down": 2, "distance": 6, "yardline_100": None}))]
+    board, _, lines = _board(feed)
+    board.step(_at(T0))
+    assert lines[0] == "PIT @ CIN 0-10 Q2 13:09 [in] | home ball, 2&6 | TO 3-3 CH 2-2"
+
+
 def test_logs_the_feeds_own_trouble() -> None:
     feed = FakeFeed()
     feed.scores = [_scores(_synced("p0")), _scores(_synced("p1"))]

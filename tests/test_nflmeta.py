@@ -146,7 +146,9 @@ def test_reads_a_live_game_into_the_football_state() -> None:
             {"possession_abbr": "PIT", "down": None, "distance": None, "yardline_100": 65},
             (HomeAway.AWAY, None, None, 65),
         ),
-        ({"possession_abbr": "PIT", "down": 2, "distance": 3, "yardline_100": 0}, (HomeAway.AWAY, None, None, None)),
+        ({"possession_abbr": "PIT", "down": 2, "distance": 3, "yardline_100": 0}, (HomeAway.AWAY, 2, 3, None)),
+        ({"possession_abbr": "PIT", "down": 1, "distance": 10, "yardline_100": None}, (HomeAway.AWAY, 1, 10, None)),
+        ({"possession_abbr": "PIT", "down": 1, "distance": None, "yardline_100": 40}, (HomeAway.AWAY, None, None, 40)),
         ({"possession_abbr": "DAL", "down": 2, "distance": 3, "yardline_100": 40}, (None, None, None, None)),
         ({"possession_abbr": None, "down": 2, "distance": 3, "yardline_100": 40}, (None, None, None, None)),
         (None, (None, None, None, None)),
@@ -1216,7 +1218,7 @@ def test_counts_withheld_until_the_plays_are_read_through_are_unavailable_then_i
         (None, (FieldCoverage.UNAVAILABLE,) * 3),
         (
             {"possession_abbr": "PIT", "down": 2, "distance": 3, "yardline_100": 0},
-            (FieldCoverage.REPORTED, FieldCoverage.UNAVAILABLE, FieldCoverage.UNAVAILABLE),
+            (FieldCoverage.REPORTED, FieldCoverage.REPORTED, FieldCoverage.UNAVAILABLE),  # the down stands alone
         ),
         (
             {"possession_abbr": "PIT", "down": None, "distance": None, "yardline_100": 65},
@@ -1458,11 +1460,6 @@ def _line(possession: str, to_goal: int, down: int = 1, distance: int = 10) -> d
     return {"possession_abbr": possession, "down": down, "distance": distance, "text": "line", "yardline_100": to_goal}
 
 
-def _try_notes(snapshot: Any) -> list[tuple[str, str | None]]:
-    tries = (FeedNoteKind.TRY_FROM_SPOT, FeedNoteKind.TRY_UNKNOWN)
-    return [(note.kind.value, note.detail) for note in snapshot.notes if note.kind in tries]
-
-
 def test_a_touchdown_s_pending_try_gives_the_scorer_the_ball_and_no_down() -> None:
     state = _polled(_home(16, "p1", situation=None), plays=[_page(_scoring("p1", 1))])
     assert _snap(state) == (HomeAway.HOME, None, None, None, SetPiece.TRY)
@@ -1479,16 +1476,23 @@ def test_a_touchdown_s_pending_try_gives_the_scorer_the_ball_and_no_down() -> No
         (_line("CIN", 15, distance=15), (HomeAway.HOME, None, None, 15, SetPiece.EXTRA_POINT)),  # its down unshown
         (_line("CIN", 2, distance=2), (HomeAway.HOME, None, None, 2, SetPiece.TWO_POINT)),
         (_line("CIN", 8, distance=8), (HomeAway.HOME, None, None, 8, SetPiece.TRY)),  # moved by a flag: kind unknown
-        (_line("PIT", 75), (HomeAway.HOME, None, None, None, SetPiece.TRY)),  # not the scorer's ball: no spot
     ],
 )
 def test_only_a_fresh_line_s_spot_tells_a_try_s_kind(line: dict[str, Any], expected: tuple[Any, ...]) -> None:
     state = _polled(_home(16, "p1", situation=line), plays=[_page(_scoring("p1", 1))])
     assert _snap(state) == expected
-    placed = expected[3] is not None
     assert _covered(state, FootballField.DOWN_DISTANCE, FootballField.SPOT) == (
         FieldCoverage.NOT_APPLICABLE,
-        FieldCoverage.REPORTED if placed else FieldCoverage.UNAVAILABLE,
+        FieldCoverage.REPORTED,
+    )
+
+
+def test_a_fresh_line_giving_the_other_side_the_ball_stands_over_a_try_the_plays_still_owe() -> None:
+    state = _polled(_home(16, "p1", situation=_line("PIT", 75)), plays=[_page(_scoring("p1", 1))])
+    assert _snap(state) == (HomeAway.AWAY, 1, 10, 75, None)  # the plays trail: the try is already done
+    assert _covered(state, FootballField.DOWN_DISTANCE, FootballField.SPOT) == (
+        FieldCoverage.REPORTED,
+        FieldCoverage.REPORTED,
     )
 
 
@@ -1607,7 +1611,7 @@ def test_where_the_first_overtime_touchdown_wins_it_has_no_try() -> None:
     assert _snap(state) == (None, None, None, None, None)
 
 
-def test_once_the_try_is_in_the_kickoff_follows_and_the_try_is_noted_once() -> None:
+def test_once_the_try_is_in_the_kickoff_follows_and_the_basis_names_each() -> None:
     feed = FakeFeed()
     feed.scores = [
         _scores(_home(16, "p1", situation=None)),
@@ -1617,14 +1621,14 @@ def test_once_the_try_is_in_the_kickoff_follows_and_the_try_is_noted_once() -> N
     feed.plays = [_page(_scoring("p1", 1)), _page(_scoring("p1", 1, revision=2, extra_point_result="good"))]
     provider = _provider(feed)
     trying = provider.poll(GAME, _at(T0))
-    assert _snap(trying.state)[4] is SetPiece.TRY and _try_notes(trying) == []
+    assert _snap(trying.state)[4] is SetPiece.TRY
+    assert trying.basis is not None and trying.basis.words == "absent | try (unknown)"
     kicking = provider.poll(GAME, _at(T0 + S10))
     assert _snap(kicking.state) == (HomeAway.HOME, None, None, 65, SetPiece.KICKOFF)
-    assert _try_notes(kicking) == [("try kind unknown", None)]
-    assert _try_notes(provider.poll(GAME, _at(T0 + S20))) == []
+    assert kicking.basis is not None and kicking.basis.words == "absent | kickoff (score)"
 
 
-def test_a_try_a_fresh_line_placed_is_noted_by_the_kind_it_told_once_the_game_moves_past_it() -> None:
+def test_a_try_a_fresh_line_placed_is_named_by_the_kind_it_told() -> None:
     feed = FakeFeed()
     feed.scores = [
         _scores(_home(16, "p1", situation=_line("CIN", 15, distance=15))),
@@ -1635,12 +1639,15 @@ def test_a_try_a_fresh_line_placed_is_noted_by_the_kind_it_told_once_the_game_mo
     for row in feed.scores[:2]:
         row["data"][0].update(period=4, clock="0:00", status_detail="0:00 - 4th")
     provider = _provider(feed)
-    assert _snap(provider.poll(GAME, _at(T0)).state)[4] is SetPiece.EXTRA_POINT
+    placed = provider.poll(GAME, _at(T0))
+    assert _snap(placed.state)[4] is SetPiece.EXTRA_POINT
+    assert placed.basis is not None and placed.basis.words == "taken | try (kick)"
     moved = provider.poll(GAME, _at(T0 + S10))
-    assert _snap(moved.state)[3:] == (10, SetPiece.TRY) and _try_notes(moved) == []
+    assert _snap(moved.state)[3:] == (10, SetPiece.TRY)
+    assert moved.basis is not None and moved.basis.words == "taken | try (unknown)"
     final = provider.poll(GAME, _at(T0 + S20))
     assert _snap(final.state) == (None, None, None, None, None)
-    assert _try_notes(final) == [("try kind from spot", "extra_point")]
+    assert final.basis is not None and final.basis.words == "break"
 
 
 @pytest.mark.parametrize(

@@ -789,7 +789,8 @@ def _describe(snapshot: NflLiveSnapshot) -> str:
     elif state.set_piece is not None:
         where = f" | {state.set_piece.value}" + (f", {state.yards_to_goal} to go" if state.yards_to_goal else "")
     elif state.possession is not None and state.down is not None:
-        where = f" | {state.possession.value} ball, {state.down}&{state.distance}, {state.yards_to_goal} to go"
+        spot = f", {state.yards_to_goal} to go" if state.yards_to_goal is not None else ""  # a down stands without it
+        where = f" | {state.possession.value} ball, {state.down}&{state.distance}{spot}"
     timeouts, challenges = state.timeouts, state.challenges
     pips = (
         f" | TO {timeouts.away}-{timeouts.home} CH {challenges.away}-{challenges.home}"
