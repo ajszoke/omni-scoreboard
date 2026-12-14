@@ -576,7 +576,7 @@ def test_a_ruling_that_reverses_a_held_turnover_or_score_rules_it_out_and_takes_
     assert reversal.skipped == (_RULED_OUT,)  # never shown: the log says so, in our own words
     assert board.caption(GAME) == "REVIEW: REVERSED" and board.payload(GAME).state == drive(down=2, to_go=60)
     board.show(GAME)
-    assert board.at(85, GAME).skipped == () and board.caption(GAME) == "RUN +4"  # a ruling like this one is routine
+    assert board.at(85, GAME).skipped == () and board.caption(GAME) == "RUN +4"  # the call never aired: it's routine
 
 
 def test_a_held_line_a_frame_carried_gives_way_to_a_reversal_at_once_without_a_word() -> None:
@@ -710,3 +710,103 @@ def test_a_late_confirmation_of_the_ruled_out_line_never_credits_the_ruling_that
     board.pipeline.presented(carried, board.now)  # its confirmation arrives late
     assert board.at(76, GAME).skipped == () and board.caption(GAME) == "REVIEW: REVERSED"
     assert board.at(85, GAME).skipped == (f"{GAME.id}: major review #5 r1 unseen (a newer play took its place)",)
+
+
+# --- a ruling that overturns a call the panel showed -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "before"),
+    [
+        pytest.param(_INT, _reversed(_INT, FootballPlayType.PASS_INCOMPLETION, _INCOMPLETE), 0, id="interception"),
+        pytest.param(_TD, _reversed(_TD, FootballPlayType.RUSH, _RAN_SHORT, yards_gained=3), 6, id="touchdown"),
+    ],
+)
+def test_a_reversal_of_a_call_the_panel_showed_holds_the_line_until_it_airs_too(
+    first: _Row, second: _Row, before: int
+) -> None:
+    original, ruling = _reviewed(first, second)
+    assert not ruling.must_show  # it leaves neither a score nor a turnover
+    board = Board()
+    _ruled_on(board, original, ruling, before, 0)
+    board.at(60, GAME)
+    board.show(GAME)  # the panel showed the call
+    assert board.at(75, GAME).skipped == () and board.caption(GAME) == "REVIEW: REVERSED"
+    assert board.at(85, GAME).skipped == () and board.caption(GAME) == "REVIEW: REVERSED"  # the snap waits behind it
+    board.at(90, GAME)
+    board.show(GAME)
+    assert board.at(119.9, GAME).skipped == () and board.caption(GAME) == "REVIEW: REVERSED"
+    assert board.at(120, GAME).skipped == () and board.caption(GAME) == "RUN +4"
+
+
+def test_a_reversal_holds_though_the_call_it_overturns_has_already_left_the_line() -> None:
+    original, ruling = _reviewed(_INT, _reversed(_INT, FootballPlayType.PASS_INCOMPLETION, _INCOMPLETE))
+    board = Board()
+    _read(board, 0, drive())
+    _read(board, 10, drive(down=1, to_go=70), original)
+    _read(board, 20, drive(down=1, to_go=66), _row("run", 20))
+    _read(board, 50, drive(down=2, to_go=60), replace(ruling, written_at=T + 50 * S))
+    _read(board, 60, drive(down=3, to_go=56), _row("pass", 60, headline="PASS +5"))
+    board.at(60, GAME)
+    board.show(GAME)  # the interception aired, and holds to 90
+    assert board.at(90, GAME).skipped == () and board.caption(GAME) == "RUN +4"  # its turn is over
+    reversal = board.at(95, GAME)
+    assert reversal.skipped == (f"{GAME.id}: routine play unseen (a newer play took its place)",)
+    assert board.caption(GAME) == "REVIEW: REVERSED"
+    assert board.at(105, GAME).skipped == () and board.caption(GAME) == "REVIEW: REVERSED"  # the pass waits behind it
+
+
+def test_a_try_the_panel_showed_never_hides_that_its_touchdown_aired() -> None:
+    ledger = PlayLedger(GAME.away, GAME.home)
+    row = FootballPlay(
+        number=5,
+        revision=1,
+        play_type=FootballPlayType.RUSHING_TOUCHDOWN,
+        quarter=1,
+        description=_RAN_IN,
+        touchdown=True,
+    )
+    (touchdown,) = ledger.absorb([row])
+    kicked = f"{_RAN_IN}. B.McManus extra point is GOOD."
+    (try_,) = ledger.absorb([replace(row, revision=2, description=kicked, extra_point=ConversionResult.GOOD)])
+    ruled = _reversed((row.play_type, kicked, {}), FootballPlayType.RUSH, _RAN_SHORT)
+    (ruling,) = ledger.absorb([replace(row, revision=3, play_type=ruled[0], description=ruled[1], touchdown=False)])
+    assert ruling.kind is FootballEventKind.REVIEW and not ruling.must_show
+    board = Board()
+    _read(board, 0, drive())
+    _read(board, 10, drive(6, down=1, to_go=75), replace(touchdown, written_at=T + 10 * S))
+    _read(board, 20, drive(7, down=1, to_go=75), replace(try_, written_at=T + 20 * S))
+    _read(board, 50, drive(0, down=2, to_go=1), replace(ruling, written_at=T + 50 * S))
+    board.at(55, GAME)
+    board.show(GAME)  # the touchdown aired, and holds to 85
+    _read(board, 60, drive(0, down=3, to_go=1), _row("run", 60))
+    assert board.at(85, GAME).skipped == () and board.caption(GAME) == try_.summary.headline
+    board.show(GAME)  # and then its try
+    assert board.at(95, GAME).skipped == () and board.caption(GAME) == "REVIEW: REVERSED"
+    assert board.at(105, GAME).skipped == () and board.caption(GAME) == "REVIEW: REVERSED"  # the run waits behind it
+
+
+@pytest.mark.parametrize(
+    ("newer", "points", "why"),
+    [
+        pytest.param(
+            _fed(6, 40, FootballPlayType.RUSHING_TOUCHDOWN, touchdown=True), 6, "superseded: a newer score", id="score"
+        ),
+        pytest.param(_fed(6, 40, FootballPlayType.PUNT), 0, "superseded: the ball changed hands again", id="punt"),
+    ],
+)
+def test_a_reversal_still_waiting_for_its_first_frame_gives_way_once_the_game_moves_past_it(
+    newer: FootballEvent, points: int, why: str
+) -> None:
+    original, ruling = _reviewed(_INT, _reversed(_INT, FootballPlayType.PASS_INCOMPLETION, _INCOMPLETE))
+    board = Board()
+    _read(board, 0, drive())
+    _read(board, 10, drive(down=1, to_go=70), original)
+    _read(board, 30, drive(down=2, to_go=60), ruling)
+    _read(board, 40, drive(points, down=1, to_go=75), newer)
+    board.at(60, GAME)
+    board.show(GAME)  # the interception aired
+    assert board.at(75, GAME).skipped == () and board.caption(GAME) == "REVIEW: REVERSED"
+    gone = board.at(85, GAME)  # no frame has carried the reversal yet
+    assert gone.skipped == (f"{GAME.id}: major review #5 r1 unseen ({why})",)
+    assert board.caption(GAME) == newer.summary.headline

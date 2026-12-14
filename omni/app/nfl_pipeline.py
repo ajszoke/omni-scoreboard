@@ -55,6 +55,10 @@ the game for its phase:
     - **Ruled out.** A ruling on a held play (a review of that same play, at a newer revision) that changes whether it
       scored or gave the ball over ends its place at once: a reversed interception or touchdown no longer happened,
       and the ruling takes the line. One that upholds the call leaves it holding, and waits behind it.
+    - **Overturned on air.** A ruling that changes a call a confirmed frame already showed holds the line as a
+      must-show does, whatever it leaves, so the panel shows the correction too. It gives way to a newer score or to
+      the ball changing hands again, and past its 5 minutes. A call no frame showed is ruled out quietly, and a
+      ruling that leaves neither a score nor a turnover is then routine.
   - The plays in a game's first answer are from before the board tuned in, and what an outage's catch-up brings is
     history: none of them captions the card, nor is offered.
 - **final** — a result comes only from an answer that itself says the game is over. The first is held for the TV
@@ -200,6 +204,8 @@ from omni.tower.interruption import Interruption
 
 __all__ = ["CaptionMiss", "LiveFootballPipeline", "NflCardPolicy", "PREGAME_LAYOUT"]
 
+_CALLS = frozenset({FootballEventKind.PLAY, FootballEventKind.REVIEW})  # what a ruling on a play can overturn
+
 # The live football renderer draws all three profiles; the stack and the single make do without the strip.
 _LAYOUT = LayoutSupport(profiles=frozenset(PanelProfile), compromise_notes=(NO_STRIP_NOTE,))
 PREGAME_LAYOUT = LayoutSupport(
@@ -325,6 +331,7 @@ class _Caption:
     staged: StagedCaption
     started: bool = False
     shown: MonotonicTime | None = None  # a live card's line: when a confirmed frame first carried it
+    must_show: bool = False  # a live card's line: it holds its place until shown (`_must_show`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,6 +365,7 @@ class _Live:
     card: str | None = None  # its live card's dedupe key, while that card is staged
     awaiting: AwaitingSuccessor[_ReleasedPlay] = field(default_factory=AwaitingSuccessor)  # the state after?
     released: dict[str, int] = field(default_factory=dict)  # each play's newest revision released, by its moment
+    aired: dict[str, _Play] = field(default_factory=dict)  # each play's call as a confirmed frame last showed it
     cards: dict[str, _PlayCard] = field(default_factory=dict)  # each offered play's own card, by its moment
     ended: datetime | None = None  # when its final was first answered, for one a host's gap left unshown
     generation: int = 0  # its released states so far: a new one counts, a repeat of the newest doesn't
@@ -527,9 +535,11 @@ class LiveFootballPipeline:
             presented, self._presented = self._presented, {}
         for (game_id, play), shown in presented.items():
             live = self._live.get(game_id)
-            for line in live.lines if live is not None else ():
-                if line.staged.play == play and line.shown is None:
-                    line.shown = shown
+            if live is not None:
+                for line in live.lines:
+                    if line.staged.play == play and line.shown is None:
+                        line.shown = shown
+                        _air(live, line.play)
             final = self._finals.get(game_id)
             caption = final.caption if final is not None else None
             if caption is not None and caption.staged.play == play and shown < caption.staged.latest_start:
@@ -705,7 +715,7 @@ class LiveFootballPipeline:
                 caught_up += 1
                 continue
             if newest:
-                live.lines.append(self._line_of(play, held.release))
+                live.lines.append(self._line_of(play, held.release, must_show=_must_show(live, play)))
             else:  # an undated play waits the full delay from its receipt, so a newer one can clear first
                 self._missed(game, play, CaptionMiss.OUT_OF_ORDER, out)
             live.awaiting.add(play.context.settled, _ReleasedPlay(game, play, held.release))
@@ -863,7 +873,7 @@ class LiveFootballPipeline:
 
     def _holding(self, line: _Caption, now: MonotonicTime) -> bool:
         """Whether a line is a must-show still holding its place as of ``now`` (`_holds_until`)."""
-        return line.play.event.must_show and now < self._holds_until(line)
+        return line.must_show and now < self._holds_until(line)
 
     def _holds_until(self, line: _Caption) -> MonotonicTime:
         """Until when a must-show line holds its place: while it may still first go up, and once a confirmed frame
@@ -884,7 +894,7 @@ class LiveFootballPipeline:
         instants = [newest.staged.hard_end]
         if len(lines) > 1:
             instants.append(self._holds_until(lines[0]))
-        elif newest.play.event.must_show and live.shown is not None and _moved(live.shown, newest):
+        elif newest.must_show and live.shown is not None and _moved(live.shown, newest):
             instants.append(self._holds_until(newest))
         return instants
 
@@ -1191,9 +1201,12 @@ class LiveFootballPipeline:
         """``play`` staged as a caption from its ``release``, with its bounds."""
         return self._staged(play, release, self._policy.caption_bounds(play.event.major))
 
-    def _line_of(self, play: _Play, release: MonotonicTime) -> _Caption:
-        """``play`` staged as the live card's line from its ``release``, with its bounds."""
-        return self._staged(play, release, self._policy.line_bounds())
+    def _line_of(self, play: _Play, release: MonotonicTime, *, must_show: bool) -> _Caption:
+        """``play`` staged as the live card's line from its ``release``, with its bounds; ``must_show`` holds its
+        place until shown."""
+        line = self._staged(play, release, self._policy.line_bounds())
+        line.must_show = must_show
+        return line
 
     @staticmethod
     def _staged(play: _Play, release: MonotonicTime, bounds: tuple[timedelta, timedelta]) -> _Caption:
@@ -1381,17 +1394,36 @@ def _bounds(caption: _Caption | None) -> list[MonotonicTime]:
 
 
 def _superseded(held: _Play, newer: _Play) -> CaptionMiss | None:
-    """Why a newer play ends a held must-show's place, or None while the field still reflects it: a score's once a newer
+    """Why a newer play ends a held line's place, or None while the field still reflects it: a score's once a newer
     score is out (its own try is no score of its own), and a turnover's once the ball has changed hands again (a punt,
     a kickoff after a score, another turnover). A must-show that put points up is a score, a defense's touchdown too;
-    every other is a turnover. A ruling on the held play itself ends it only if it changed the call (`_rules_on`)."""
+    every other is a turnover. A ruling held only for overturning a call already shown (`_must_show`) leaves neither,
+    and gives way to either. A ruling on the held play itself ends it only if it changed the call (`_rules_on`)."""
     if newer.order < held.order:
         return None
     if _rules_on(newer, held):
         return CaptionMiss.RULED_OUT if _standing(newer.event) != _standing(held.event) else None
+    event = newer.event
+    if event.scored and (held.event.scored or not held.event.must_show):
+        return CaptionMiss.NEWER_SCORE
     if held.event.scored:
-        return CaptionMiss.NEWER_SCORE if newer.event.scored else None
-    return CaptionMiss.HANDS_CHANGED if newer.event.changes_hands else None
+        return None
+    return CaptionMiss.HANDS_CHANGED if event.changes_hands else None
+
+
+def _must_show(live: _Live, play: _Play) -> bool:
+    """Whether a play's line holds its place until shown: a must-show (`FootballEvent.must_show`), or a ruling that
+    changes a call a confirmed frame already showed, so the panel shows the correction too."""
+    aired = live.aired.get(play.moment.play)
+    corrects = aired is not None and _rules_on(play, aired) and _standing(play.event) != _standing(aired.event)
+    return play.event.must_show or corrects
+
+
+def _air(live: _Live, play: _Play) -> None:
+    """A confirmed frame showed ``play``'s line: if it's a call (the play, or a ruling on it), it's the call the panel
+    last showed for its play. A try is no call of its own: its touchdown's stands."""
+    if play.event.kind in _CALLS:
+        live.aired[play.moment.play] = play
 
 
 def _rules_on(newer: _Play, held: _Play) -> bool:
