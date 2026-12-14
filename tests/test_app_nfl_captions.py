@@ -21,9 +21,10 @@ from omni.app.display import RecordingDisplaySink
 from omni.app.loop import AppLoop
 from omni.app.nfl_pipeline import LiveFootballPipeline
 from omni.app.pipeline import LiveBaseballPipeline
+from omni.cards.base import ScoreboardCard
 from omni.cards.factory import CardFactory
 from omni.cards.football import LiveFootballCardPayload, PlayRef, StagedCaption
-from omni.core.clock import FakeClock, MonotonicTime
+from omni.core.clock import ClockReading, FakeClock, MonotonicTime
 from omni.core.enum import PanelProfile
 from omni.core.time import DurationSeconds
 from omni.domain.football import FootballGameState, PlaySummary, PlayTone
@@ -105,17 +106,30 @@ def test_the_board_s_confirmed_frames_start_the_final_s_caption_they_carried() -
 # --- on the shared board -----------------------------------------------------------------------------------------------
 
 
-def _rotation(release: int) -> dict[int, set[str | None]]:
-    """`AppLoop` under `omni-board-policy/3`, with no delay: DAL@PHI and MIN@GB share the board in 12 s turns, and
-    DAL@PHI's play clears at ``release``, and after it only its clock runs. Each of DAL@PHI's turns by its first
-    second, with the lines its frames drew."""
-    other = nfl_game("402", "MIN", "GB")
-    clock = FakeClock(T)
-    feeds = FakeNflFeeds()
+class _Credited(LiveFootballPipeline):
+    """NFL's pipeline, noting when a confirmed frame first carried each line, by its entry."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.credited: dict[str, MonotonicTime] = {}
+
+    def presented(self, card: ScoreboardCard[Any], at: ClockReading) -> None:
+        payload = card.payload
+        if isinstance(payload, LiveFootballCardPayload) and payload.caption is not None:
+            self.credited.setdefault(payload.caption.play.entry, at.monotonic)
+        super().presented(card, at)
+
+
+_OTHER = nfl_game("402", "MIN", "GB")
+
+
+def _shared(feeds: FakeNflFeeds, drawn: _Drawn, *, promotions: bool = True) -> tuple[AppLoop, _Credited]:
+    """`AppLoop` under `omni-board-policy/3`, with no delay: DAL@PHI and MIN@GB share the board in 12 s turns,
+    DAL@PHI's first. Its NFL pipeline notes each line's first confirmed frame."""
     queue = InterleavedCardQueue()
-    drawn = _Drawn()
+    football = _Credited(feeds=feeds, delay_policy=DelayPolicy(broadcast_lag=DurationSeconds(0)), queue=queue)
     loop = AppLoop(
-        schedules=(nfl_slate(GAME, other),),
+        schedules=(nfl_slate(GAME, _OTHER),),
         store=ContestStore(),
         pipeline=LiveBaseballPipeline(
             scorer=PriorityScorer(),
@@ -127,18 +141,26 @@ def _rotation(release: int) -> dict[int, set[str | None]]:
         registry=drawn,
         sink=RecordingDisplaySink(PanelProfile.QUAD_128X64),
         fetch_feed=_mlb_feed,
-        football=LiveFootballPipeline(
-            feeds=feeds, delay_policy=DelayPolicy(broadcast_lag=DurationSeconds(0)), queue=queue
-        ),
-        settings=PolicySettings(),
+        football=football,
+        settings=PolicySettings(promotions=promotions),
     )
+    return loop, football
+
+
+def _rotation(release: int) -> dict[int, set[str | None]]:
+    """The shared board (`_shared`), DAL@PHI's play clearing at ``release``, and after it only its clock running.
+    Each of DAL@PHI's turns by its first second, with the lines its frames drew."""
+    clock = FakeClock(T)
+    feeds = FakeNflFeeds()
+    drawn = _Drawn()
+    loop, _ = _shared(feeds, drawn)
     turns: dict[int, set[str | None]] = {}
     turn: int | None = None
     for second in range(400):
         at = clock.read()
         if second == 0:
             feeds.answer(GAME, drive(), at)
-            feeds.answer(other, drive(), at)
+            feeds.answer(_OTHER, drive(), at)
         elif second == release:
             feeds.answer(GAME, drive(clock=590), at, events=(play("p", at.utc),))
         elif second > release and second % 5 == 0:  # only the clock runs: the card is drawn anew, its field the same
@@ -168,6 +190,43 @@ def test_the_shared_board_shows_a_game_s_line_on_each_of_its_turns_until_it_s_5_
     # on every frame; one before the release (or with too little of it left when the play cleared), or after, none.
     expected = {start: {"RUN +4"} if release < start < release + 300 else {None} for start in range(0, 400, 24)}
     assert _rotation(release) == expected
+
+
+def test_a_must_show_clearing_with_a_second_of_its_game_s_turn_left_waits_unspent_for_the_game_s_next_turn() -> None:
+    """A run clears at 1 and goes up in DAL@PHI's turn; a touchdown clears at 11, with 1 s of the turn left. The run
+    stays up beside the touchdown's field to the turn's end, so no frame carries the touchdown until the game's next
+    turn opens with it: a must-show isn't spent on a moment's flash. No cut-ins, so it airs only as the line."""
+    clock = FakeClock(T)
+    feeds = FakeNflFeeds()
+    drawn = _Drawn()
+    loop, football = _shared(feeds, drawn, promotions=False)
+    turns: list[int] = []  # DAL@PHI's, by their first second
+    frames: dict[int, tuple[str | None, int]] = {}  # its frames, by second: the line, and the away score beside it
+    for second in range(48):
+        at = clock.read()
+        if second == 0:
+            feeds.answer(GAME, drive(), at)
+            feeds.answer(_OTHER, drive(), at)
+        elif second == 1:
+            feeds.answer(GAME, drive(clock=590), at, events=(play("run", at.utc),))
+        elif second == 11:
+            touchdown = play("td", at.utc, major=True, headline="TOUCHDOWN")
+            feeds.answer(GAME, drive(7, clock=580), at, events=(touchdown,))
+        elif second > 11 and second % 5 == 0:  # only the clock runs
+            feeds.answer(GAME, drive(7, clock=580 - second // 5), at)
+        loop.refresh(at)
+        painted = loop.paint(at)
+        turns += [second for note in painted.decisions if isinstance(note, BaseTurnNote) and note.contest == GAME.id]
+        card = drawn.card
+        if card is not None and card.contest.id == GAME.id and isinstance(card.payload, LiveFootballCardPayload):
+            line = card.payload.last_play
+            frames[second] = (line.headline if line is not None else None, card.payload.state.away_score)
+        clock.advance(S)
+    first, following = turns
+    assert first == 0 and following > 12  # 12 s turns: the touchdown cleared in the first's last second
+    assert (frames[0], frames[10], frames[11]) == ((None, 0), ("RUN +4", 0), ("RUN +4", 7))  # the field moves at once
+    assert {frames[second] for second in range(following, following + 12)} == {("TOUCHDOWN", 7)}
+    assert football.credited == {"run": MonotonicTime(1), "td": MonotonicTime(following)}
 
 
 # --- history is never a current caption ------------------------------------------------------------------------------
