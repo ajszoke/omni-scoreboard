@@ -72,9 +72,12 @@ keeps its protected minimum, then gives the board back. On an outage the lease b
 **NFL's line in rotation:** in a base turn, a live football card shows its game's line (``last_play``: the newest
 released play, while the pipeline still pairs it with the field) on every turn that may start it: before the line's
 latest start (`StagedCaption.latest_start`, while it's recent) and with `DirectorPolicy.line_runway` of the turn left.
-Once up, it holds to the turn's end, a newer play the card brings taking its place; the turn's end, the card leaving,
-or the card no longer carrying a line ends it. A line that may not start leaves the card drawn as the field alone (its
-payload without ``last_play``). Any other card, a play's own among them, is drawn as it is.
+Once up, it holds to the turn's end; the turn's end, the card leaving, or the card no longer carrying a line ends it.
+A newer play the card brings takes its place on a start's terms. Without the runway, the line that's up stays beside
+the newer field and the newer play waits for the card's next turn, so no frame credits it with a moment's showing (the
+pipeline's `presented`); a ruling on the play that's up, which may have reversed it, leaves the field alone instead. A
+line that may not start leaves the card drawn as the field alone (its payload without ``last_play``). Any other card, a
+play's own among them, is drawn as it is.
 
 **The red-zone factor** (`omni-board-policy/5` only, `DirectorPolicy.name`): each pool game's factor comes from its
 released measurement (`GameFacts.red_zone`) through the board's `RedZoneGate`: held at 1 while the game is stale, can't
@@ -95,12 +98,13 @@ from typing import TYPE_CHECKING, Any
 
 from omni.cards.base import CardKind, DedupeKey, ScoreboardCard
 from omni.cards.baseball import StatusCardPayload
-from omni.cards.football import LiveFootballCardPayload
+from omni.cards.football import LiveFootballCardPayload, PlayRef
 from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.enum import League, PanelProfile
 from omni.core.ids import LeagueScopedId
 from omni.domain.breaks import BreakId
 from omni.domain.contest import Contest, TeamGame
+from omni.domain.football import PlaySummary
 from omni.policy.allocation import AllocationPolicy, AllocationSettings, SetAsideReason, Targets, targets
 from omni.policy.interrupts import BarContext
 from omni.policy.ladder import (
@@ -553,7 +557,7 @@ class PolicyDirector:
         start = turn.started + turn.length
         self._begin(renewed, air, at, start, again=again)
         self._showing(air, start)  # its new turn counts as a showing: a repeat, a status's mark, its last airing
-        air.line_up = False  # the line the last turn held ends with it: this one may start it afresh
+        air.line_up = False  # the line the last turn held ends with it: this one starts it afresh, or a newer one
         air.shown = self._present(air, air.card, now)
         return None
 
@@ -992,9 +996,10 @@ class PolicyDirector:
         return air
 
     def _present(self, air: Air, card: ScoreboardCard[Any], now: MonotonicTime) -> ScoreboardCard[Any]:
-        """How a card is drawn in its turn. A live football card in a base turn keeps a line that's up to the turn's
-        end, a newer play in its place, and starts one only before its latest start with the runway for it; otherwise
-        it's the field alone."""
+        """How a card is drawn in its turn. A live football card in a base turn starts a line only before its latest
+        start with the runway for it, and keeps a line that's up to the turn's end. A newer play takes the place of
+        the line that's up on the same terms; without them, the line that's up stays beside the newer field, and the
+        newer play waits for the card's next turn. Otherwise it's the field alone."""
         if air.summary is not None:  # a final led by its unseen deciding play: drawn as that story, its score current
             return air.summary.drawn(card) or card
         line = _line(card)
@@ -1002,15 +1007,21 @@ class PolicyDirector:
         if line is None or not turn.base:
             air.line_up = False
             return card  # no line, or it isn't the game's base turn: drawn as it is
-        if air.line_up:
-            return card  # up: it holds, whichever play the card now brings
+        up = _line(air.shown) if air.line_up else None
+        if up is not None and _entry(up) == _entry(line):
+            return card  # up: it holds to the turn's end
         started = turn.started if turn.started is not None else now
         runway = (started + turn.length).since(now)
         recent = line.caption is None or now < line.caption.latest_start
-        if not recent or runway < self._policy.line_runway:
-            return replace(card, payload=replace(line, last_play=None))  # the field alone
-        air.line_up = air.since is not None  # up already: the line starts now
-        return card
+        if recent and runway >= self._policy.line_runway:
+            air.line_up = air.since is not None  # up already: the line starts now, or the newer play takes its place
+            return card
+        if up is not None and not _rules_on(line, up):
+            # A newer play this turn can't start: a frame or two of it would read as a flash, and would count as its
+            # showing. The line that's up stays beside the newer field, and the play waits for the card's next turn.
+            return replace(card, payload=replace(line, last_play=up.last_play, caption=up.caption))
+        air.line_up = False  # none was up, or a ruling on its play may have reversed it: no line stays
+        return replace(card, payload=replace(line, last_play=None))  # the field alone
 
     def _begin(self, turn: Turn, air: Air, at: ClockReading, start: MonotonicTime, *, again: bool = False) -> None:
         """A turn's first frame (or its card's frame staying up for it): the run, its guests, the trace. A card
@@ -1612,3 +1623,17 @@ def _line(card: ScoreboardCard[Any]) -> LiveFootballCardPayload | None:
     if card.kind is not CardKind.LIVE_GAME or not isinstance(payload, LiveFootballCardPayload):
         return None
     return payload if payload.last_play is not None else None
+
+
+def _entry(line: LiveFootballCardPayload) -> PlayRef | PlaySummary | None:
+    """Which line a card carries: its play-feed entry, or its words when it isn't staged."""
+    return line.caption.play if line.caption is not None else line.last_play
+
+
+def _rules_on(newer: LiveFootballCardPayload, up: LiveFootballCardPayload) -> bool:
+    """Whether a newer line is a ruling on the play of the line that's up: the same play, at a newer revision (a try
+    shares its touchdown's play and revision, and is none)."""
+    if newer.caption is None or up.caption is None:
+        return False
+    ruling, told = newer.caption.play, up.caption.play
+    return ruling.moment == told.moment and ruling.revision > told.revision

@@ -74,6 +74,7 @@ def _football(
     caption: PlaySummary | None,
     available: float = 0,
     staged: StagedCaption | None = None,
+    state: FootballGameState = _STATE,
 ) -> ScoreboardCard[Any]:
     contest = nfl_game(away, home, raw)
     key = f"{contest.id}:live"
@@ -89,7 +90,7 @@ def _football(
         priority=CardPriority(band=DisplayPriority.NORMAL, score=0.0),
         layout_support=LayoutSupport(profiles=frozenset(PROFILES)),
         dedupe_key=DedupeKey(key),
-        payload=LiveFootballCardPayload(state=_STATE, last_play=caption, caption=staged),
+        payload=LiveFootballCardPayload(state=state, last_play=caption, caption=staged),
     )
 
 
@@ -99,15 +100,22 @@ def _caption(run: Run, seconds: float) -> PlaySummary | None:
     return payload.payload.last_play
 
 
-def _lines(run: Run, card: ScoreboardCard[Any], since: float, until: float) -> list[tuple[float, PlaySummary | None]]:
-    """Each frame ``card`` was cued with from ``since`` until (not at) ``until``, with the line it drew."""
+def _frames(
+    run: Run, card: ScoreboardCard[Any], since: float, until: float
+) -> list[tuple[float, LiveFootballCardPayload]]:
+    """Each frame ``card`` was cued with from ``since`` until (not at) ``until``, with what it drew."""
     drawn = []
     for when, cue in run.cues:
         payload = cue.payload
         if since <= when < until and isinstance(payload, ScoreboardCard) and _key(payload) == _key(card):
             assert isinstance(payload.payload, LiveFootballCardPayload)
-            drawn.append((when, payload.payload.last_play))
+            drawn.append((when, payload.payload))
     return drawn
+
+
+def _lines(run: Run, card: ScoreboardCard[Any], since: float, until: float) -> list[tuple[float, PlaySummary | None]]:
+    """Each frame ``card`` was cued with from ``since`` until (not at) ``until``, with the line it drew."""
+    return [(when, drawn.last_play) for when, drawn in _frames(run, card, since, until)]
 
 
 def _alone(card: ScoreboardCard[Any], *, when: float) -> Run:
@@ -148,16 +156,90 @@ def test_a_lone_nfl_card_shows_its_line_on_consecutive_turns_in_one_frame() -> N
     assert _lines(run, card, 0, 30) == [(0, _FIRST), (8, _FIRST), (12, _FIRST), (24, _FIRST)]  # turns at 0, 12, 24
 
 
-def test_a_newer_play_mid_turn_takes_the_line_s_place_with_no_blank_frame_between() -> None:
-    card = _football("1", "PIT", "CIN", caption=_FIRST)
+_STAGED = StagedCaption(play=PlayRef("run", "run", 0), latest_start=MonotonicTime(300), hard_end=MonotonicTime(330))
+_MOVED = FootballGameState(period=2, clock_seconds=560, away_score=10, home_score=3)  # the field the newer play left
+
+
+def _newer(
+    when: float, newer: ScoreboardCard[Any], *, until: float = 13, staged: StagedCaption | None = _STAGED
+) -> tuple[ScoreboardCard[Any], Run]:
+    """A lone game's card up from 0 with the first play's line, in 12 s turns, and ``newer`` (its next version) staged
+    at ``when``; the board run to ``until``."""
+    card = _football("1", "PIT", "CIN", caption=_FIRST, staged=staged)
     run = Run(favorites=NO_FAVORITES)
     run.stage(card)
     run.describe(facts(card.contest, 0.4))  # type: ignore[arg-type]
-    newer = _football("1", "PIT", "CIN", caption=_SECOND, available=10)
-    run.publish_at(10, lambda: run.stage(newer, when=10))  # 2 s of the turn left: too little to start one, not to swap
+    run.publish_at(when, lambda: run.stage(newer, when=when))
     run.publish()
-    run.run(0, 11)
-    assert _lines(run, card, 0, 12) == [(0, _FIRST), (8, _FIRST), (10, _SECOND)]
+    run.run(0, until)
+    return card, run
+
+
+def _next(
+    when: float,
+    caption: PlaySummary = _SECOND,
+    *,
+    play: PlayRef | None = PlayRef("kick", "kick", 0),
+    latest: float = 300,
+) -> ScoreboardCard[Any]:
+    """The card's next version at ``when``: a newer play's line (unstaged, with no ``play``) beside the field it
+    left."""
+    staged = None
+    if play is not None:
+        staged = StagedCaption(play=play, latest_start=MonotonicTime(latest), hard_end=MonotonicTime(latest + 30))
+    return _football("1", "PIT", "CIN", caption=caption, available=when, staged=staged, state=_MOVED)
+
+
+@pytest.mark.parametrize("when", [7, 8])  # 5 s of the turn left, and the 4 s runway exactly
+def test_a_newer_play_with_the_runway_left_takes_the_line_s_place_with_no_blank_frame_between(when: float) -> None:
+    card, run = _newer(when, _next(when), until=11)
+    assert [line for at_, line in _lines(run, card, 0, 12) if at_ < when] == [_FIRST]
+    assert {(frame.last_play, frame.state) for at_, frame in _frames(run, card, when, 12)} == {(_SECOND, _MOVED)}
+
+
+@pytest.mark.parametrize(
+    ("when", "staged"),
+    [
+        pytest.param(8.5, True, id="just-short-of-the-runway"),
+        pytest.param(11, True, id="1-s-left"),
+        pytest.param(11, False, id="unstaged"),
+    ],
+)
+def test_a_newer_play_without_the_runway_opens_the_next_turn_while_the_line_up_stays_beside_its_field(
+    when: float, staged: bool
+) -> None:
+    newer = _next(when, play=PlayRef("kick", "kick", 0) if staged else None)
+    card, run = _newer(when, newer, staged=_STAGED if staged else None)
+    drawn = [(at_, frame.last_play, frame.state) for at_, frame in _frames(run, card, 0, 13)]
+    assert drawn[0] == (0, _FIRST, _STATE)
+    # The field moves at once, the line up holds to the turn's end, and the newer play's line opens the next.
+    assert [frame for frame in drawn if frame[0] >= when] == [(when, _FIRST, _MOVED), (12, _SECOND, _MOVED)]
+
+
+def test_a_newer_play_past_its_latest_start_never_takes_the_place_of_the_line_up() -> None:
+    card, run = _newer(2, _next(2, latest=1), until=25)  # 10 s of the turn left, but it may no longer first go up
+    assert _lines(run, card, 0, 25) == [(0, _FIRST), (2, _FIRST), (8, _FIRST), (12, None), (24, None)]
+
+
+@pytest.mark.parametrize(
+    ("entry", "kept"),
+    [
+        pytest.param(PlayRef("review", "run", 1), None, id="ruling"),  # it may have reversed the call that's up
+        pytest.param(PlayRef("try", "run", 0), _FIRST, id="try"),  # a try shares its play's moment and revision
+    ],
+)
+def test_without_the_runway_a_ruling_on_the_play_up_leaves_the_field_alone_and_its_try_the_line_up(
+    entry: PlayRef, kept: PlaySummary | None
+) -> None:
+    ruling = PlaySummary(tone=PlayTone.ALERT, headline="CALL REVERSED")
+    card, run = _newer(10, _next(10, ruling, play=entry))
+    assert _lines(run, card, 0, 13) == [(0, _FIRST), (8, _FIRST), (10, kept), (12, ruling)]
+
+
+def test_a_newer_version_of_the_same_play_redraws_the_line_up_whatever_the_runway() -> None:
+    reworded = PlaySummary(tone=PlayTone.STANDARD, headline="Run for 6")
+    card, run = _newer(11, _next(11, reworded, play=_STAGED.play))  # the feed's words for the same entry changed
+    assert _lines(run, card, 0, 12) == [(0, _FIRST), (8, _FIRST), (11, reworded)]
 
 
 @pytest.mark.parametrize(("when", "line"), [(8, _FIRST), (8.5, None)])
