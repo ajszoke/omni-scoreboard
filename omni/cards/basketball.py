@@ -244,6 +244,8 @@ GAME_LAYOUT = LayoutSupport(
         "stack_64x64: a ruling's words split across the turn's halves",
         "stack_64x64: a play's second half shows one player's stats under the headline, without the name; two "
         "players take both lines, each one's name and the one stat that tells its part, the headline left out",
+        "stack_64x64: a play's pair leads with its clubs' codes only where both lines have room for them, before a "
+        "plus-minus; otherwise the names take the clubs' colors in their place",
         "stack_64x64: a run takes the bottom panel from the line score and the stat panels, though never a caption",
         "stack_64x64: the counts stack the timeouts left over the fouls, without the ×, the fouls in 4x6 under the score"
         " with two blank columns before their label; from 100 the timeouts left in 4x6 sit against theirs",

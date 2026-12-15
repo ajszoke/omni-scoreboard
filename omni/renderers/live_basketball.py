@@ -42,8 +42,10 @@ reaches its second half; one in a run is gone at its first half's end.
   teams' box-score lines; or one player a team, away over home, from each team's plus-minus order, the stats scrolling
   when they overflow. A play's caption held a whole turn shows its players in its second half, each by name,
   plus-minus and the stats that tell its part, sized to fit: the headline over the one player (``D.Clingan -6 4 PF 6
-  PTS``), or the main player beside the play's code in its tone over the second beside its part (``AST N.Reid +5 11
-  PTS 6 AST``, ``TO D.Clingan -6 3 TO 6 PTS``).
+  PTS``), or the main player over the second, each beside its club's code in the color the play gives the club, green
+  for the side that won the play and red for the side that lost it: a steal's stealer green over the player who lost
+  the ball red (``MIN N.Reid +5 2 STL 11 PTS`` over ``POR D.Clingan -6 3 TO 6 PTS``), a basket's scorer and assister
+  both green.
 - stack_64x64 : 20-row team rows; the clock pinned left on row 40 and the period pinned right, in the clock's 6x10 with
   its suffix in 4x6 (or the pips, or the overtime); a divider at row 50 and two 4x6 lines under it. The code is 6x10
   with two-digit scores and 5x7 from 100; the record is 4x6 at any score, under the code with two blank rows below the
@@ -53,14 +55,16 @@ reaches its second half; one in a run is gone at its first half's end.
   player, then the loser's; in either, a name too long for its line with its plus-minus scrolls left of it, the
   plus-minus held at the right edge. A play's caption held a whole turn shows its players in its second half: the
   headline over the one player's plus-minus and stats for its part, or the main player over the second, each by name,
-  plus-minus and the one stat that tells its part. COMPROMISE: with a 1xx score, the record passes under the score's
-  first two columns; the box score keeps FG% and rebounds, and a player's line its points and field goals. COMPROMISE:
-  the counts stack the other way up, the timeouts left on the code's rows (5x7, 4x6 from 100) over the fouls in 4x6
-  where the record sits, since only the line under the score has the width for ``9+FLS`` boxed; and neither has the ×,
-  the fouls parted from their label by two blank columns instead (``4 FLS``), as the 5x7 ``4 TOL`` is by its own glyphs.
-  From 100 the timeouts left drop to 4x6 against their label (``4TOL``): two blank columns there would leave one before
-  a 1xx score's ink. COMPROMISE: a play's one player goes unnamed in its second half, and a pair leaves out the headline
-  and all but one stat each.
+  plus-minus and the one stat that tells its part, led by its club's code in the quad's colors where both lines have
+  room for one. COMPROMISE: with a 1xx score, the record passes under the score's first two columns; the box score keeps
+  FG% and rebounds, and a player's line its points and field goals. COMPROMISE: the counts stack the other way up, the
+  timeouts left on the code's rows (5x7, 4x6 from 100) over the fouls in 4x6 where the record sits, since only the line
+  under the score has the width for ``9+FLS`` boxed; and neither has the ×, the fouls parted from their label by two
+  blank columns instead (``4 FLS``), as the 5x7 ``4 TOL`` is by its own glyphs. From 100 the timeouts left drop to 4x6
+  against their label (``4TOL``): two blank columns there would leave one before a 1xx score's ink. COMPROMISE: a play's
+  one player goes unnamed in its second half, and a pair leaves out the headline and all but one stat each. COMPROMISE:
+  a pair's codes take the room of a plus-minus, and where either line hasn't room for its code, neither line shows one:
+  the names take their clubs' colors instead (``N.Reid`` green over ``D.Clingan`` red).
 - single_64x32: 16-row team rows with color bars. The code is 6x10 with two-digit scores and 5x7 from 100, over
   a 5x7 record that may run beneath a three-digit score. The 6x10 scores end at x42; right of them, the clock
   (4x6) over the period, ``T/O`` over the team's code while a timeout lasts, a break's words, or a big ``F`` at a
@@ -557,32 +561,46 @@ def _draw_pieces(canvas: Canvas, x: int, y: int, pieces: _Pieces, font: str) -> 
         x += text_width(f"{text} ", font)
 
 
-def _with_plus_minus(line: PlayerLine, *after: tuple[str, RGBColor]) -> tuple[_Pieces, _Pieces]:
-    """A player's line with the plus-minus, ``A.Edwards +12 ...``, and without it: the name, then ``after``."""
-    name = (line.name, _WHITE)
-    return (name, (_plus_minus_text(line), _plus_minus_color(line)), *after), (name, *after)
+def _with_plus_minus(
+    line: PlayerLine, *after: tuple[str, RGBColor], before: _Pieces = (), name_color: RGBColor = _WHITE
+) -> tuple[_Pieces, _Pieces]:
+    """A player's line with the plus-minus, ``A.Edwards +12 ...``, and without it: ``before``, the name, then
+    ``after``."""
+    name = (line.name, name_color)
+    return (*before, name, (_plus_minus_text(line), _plus_minus_color(line)), *after), (*before, name, *after)
 
 
-_SECOND_LABEL = {PlayerRole.ASSISTER: "AST", PlayerRole.BALL_LOSER: "TO"}  # a pair's second row, by its part
+@dataclass(frozen=True, slots=True)
+class _Featured:
+    """One of a play's pair: the player's line and part, their club's side, and the color the play gives the club:
+    green for the side that won the play, red for the side that lost it."""
+
+    line: PlayerLine
+    role: PlayerRole
+    side: HomeAway
+    color: RGBColor
 
 
 @dataclass(frozen=True, slots=True)
 class _Pair:
-    """A play's two featured players: the side whose play it is, then each one's line and part, the main one first."""
+    """A play's two featured players, the main one first."""
 
-    side: HomeAway
-    main: tuple[PlayerLine, PlayerRole]
-    second: tuple[PlayerLine, PlayerRole]
+    main: _Featured
+    second: _Featured
 
 
 def _pair(panel: CaptionPanel) -> _Pair | None:
-    """A caption's two featured players (a basket and its assister, a steal and the player who lost the ball); None
-    for one with fewer."""
+    """A caption's two featured players: a basket's scorer and assister, both green, for one club scored; or a
+    steal's stealer, green, and the player who lost the ball, red, on the other club. None for a play with fewer."""
     event = panel.caption
     if not isinstance(event, (FieldGoalMade, Turnover)) or len(panel.players) != 2:
         return None
-    main, second = panel.roles
-    return _Pair(event.side, main, second)
+    (main, main_role), (second, second_role) = panel.roles
+    stolen = isinstance(event, Turnover)
+    second_side, second_color = (other_side(event.side), _RED) if stolen else (event.side, _GREEN)
+    return _Pair(
+        _Featured(main, main_role, event.side, _GREEN), _Featured(second, second_role, second_side, second_color)
+    )
 
 
 # --- quad 128x64 ------------------------------------------------------------------------------------------
@@ -722,22 +740,17 @@ def _quad_caption(canvas: Canvas, context: RenderContext, card: _Card, panel: Ca
     """The event as it happens, NFL's way: a headline in its tone, a detail line a size down in white.
 
     In a play's second half its players' lines take over, each its name and the stats that tell its part: one
-    player's in place of the detail, under the headline; a pair in the player panel's two rows, the main player
-    beside the play's code in its tone, the second beside its part (``AST``, ``TO``).
+    player's in place of the detail, under the headline; a pair in the player panel's two rows, each beside its
+    club's code in the color the play gives the club (`_pair`).
     """
     words = _words(panel, card)
     tone = _TONE_COLOR[words.tone]
     second = caption_half(context, panel) is TurnHalf.SECOND and bool(panel.players)
     pair = _pair(panel)
     if second and pair is not None:
-        (main, main_role), (other, other_role) = pair.main, pair.second
-        rows = (
-            (card.codes[pair.side], tone, 44, main, main_role),
-            (_SECOND_LABEL[other_role], _SECONDARY, 55, other, other_role),
-        )
-        for label, color, y, line, role in rows:
-            canvas.text(3, y + 1, label, color, font="4x6")
-            _quad_caption_row(canvas, context, _Q_NAME_X, y, line, role)
+        for featured, y in ((pair.main, 44), (pair.second, 55)):
+            canvas.text(3, y + 1, card.codes[featured.side], featured.color, font="4x6")
+            _quad_caption_row(canvas, context, _Q_NAME_X, y, featured.line, featured.role)
         return
     marquee = context.marquee
     headline = TextLane(x=0, y=42, width=128, font="6x10", style=marquee.style)
@@ -955,17 +968,15 @@ def _stack_caption(canvas: Canvas, context: RenderContext, card: _Card, panel: C
     fit, a ruling's a pair of lines a half.
 
     In a play's second half its players take over: one player's plus-minus and the stats that tell its part in place
-    of the detail, under the headline (``-6 4 PF 6 PTS``); a pair, the main player over the second, each by name,
-    plus-minus and the one stat that tells its part (``N.Reid +5 6 AST``). A line without room for the plus-minus
-    goes without it.
+    of the detail, under the headline (``-6 4 PF 6 PTS``); a pair, the main player over the second (`_stack_pair`).
+    A line without room for the plus-minus goes without it.
     """
     words = _words(panel, card)
     half = caption_half(context, panel)
     second = half is TurnHalf.SECOND and bool(panel.players)
     pair = _pair(panel)
     if second and pair is not None:
-        for (line, role), y in zip((pair.main, pair.second), _S_LINES_Y):
-            _stack_named_stat(canvas, context, y, line, _role_lead(line, role))
+        _stack_pair(canvas, context, card, pair)
         return
     if words.narrow is None:
         headline, detail = words.headline, words.detail
@@ -986,18 +997,46 @@ def _stack_caption(canvas: Canvas, context: RenderContext, card: _Card, panel: C
     draw_text_lane(canvas, lane, detail, _WHITE, now=context.now, clock=marquee.clock)
 
 
-def _stack_named_stat(canvas: Canvas, context: RenderContext, y: int, line: PlayerLine, stat: str) -> None:
-    """A player by name (white), plus-minus (its sign's color) where the line has room for it, and one stat (teal),
-    ``N.Reid +5 6 AST``, centered; a name too long for the line even without the plus-minus scrolls in the room left
-    of the stat, held at the right edge."""
-    for pieces in _with_plus_minus(line, (stat, _STATS_TEAL)):
+def _stack_pair(canvas: Canvas, context: RenderContext, card: _Card, pair: _Pair) -> None:
+    """A play's pair, the main player over the second, each by name, plus-minus and the one stat that tells its part,
+    centered. Where both lines have room for it, each leads with its club's code in the color the play gives the club
+    (``MIN N.Reid 2 STL`` over ``POR J.Grant 2 TO``), the plus-minus going first where a line is short of room; where
+    either hasn't, neither shows its code, and the names take their clubs' colors instead (`_stack_named_stat`), so
+    the two lines read alike."""
+    featured = (pair.main, pair.second)
+    coded = [_stack_coded(card, each) for each in featured]
+    for each, pieces, y in zip(featured, coded, _S_LINES_Y):
+        if all(coded):
+            _draw_pieces(canvas, (64 - _pieces_width(pieces, "4x6")) // 2, y, pieces, "4x6")
+        else:
+            _stack_named_stat(canvas, context, y, each.line, _role_lead(each.line, each.role), each.color)
+
+
+def _stack_coded(card: _Card, featured: _Featured) -> _Pieces:
+    """One of a pair's lines led by its club's code, with the plus-minus where it fits and without it where it doesn't;
+    nothing for a line too narrow for either."""
+    code = ((card.codes[featured.side], featured.color),)
+    stat = (_role_lead(featured.line, featured.role), _STATS_TEAL)
+    fits = [
+        pieces for pieces in _with_plus_minus(featured.line, stat, before=code) if _pieces_width(pieces, "4x6") <= 64
+    ]
+    return fits[0] if fits else ()
+
+
+def _stack_named_stat(
+    canvas: Canvas, context: RenderContext, y: int, line: PlayerLine, stat: str, name_color: RGBColor = _WHITE
+) -> None:
+    """A player by name (``name_color``), plus-minus (its sign's color) where the line has room for it, and one stat
+    (teal), ``N.Reid +5 6 AST``, centered; a name too long for the line even without the plus-minus scrolls in the
+    room left of the stat, held at the right edge."""
+    for pieces in _with_plus_minus(line, (stat, _STATS_TEAL), name_color=name_color):
         if _pieces_width(pieces, "4x6") <= 64:
             _draw_pieces(canvas, (64 - _pieces_width(pieces, "4x6")) // 2, y, pieces, "4x6")
             return
     room = 64 - text_width(stat, "4x6") - text_width(" ", "4x6")
     marquee = context.marquee
     lane = TextLane(x=0, y=y, width=room, font="4x6", style=marquee.style)
-    draw_text_lane(canvas, lane, line.name, _WHITE, now=context.now, clock=marquee.clock)
+    draw_text_lane(canvas, lane, line.name, name_color, now=context.now, clock=marquee.clock)
     draw_right_aligned(canvas, 64, y, stat, _STATS_TEAL, "4x6")
 
 

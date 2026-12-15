@@ -657,21 +657,21 @@ def test_on_the_quad_a_plays_second_half_puts_its_players_where_its_words_were_e
         ("-6", 50, RED),  # the plus-minus after the name, in its sign's color
         (_thin("4·PF 6·PTS"), 65, TEAL),
     ]
-    assert _rows(_ASSISTED, QUAD) == [  # the scorer's line takes the headline's row
-        ("MIN", 3, TONE[PlayTone.SCORE]),
+    assert _rows(_ASSISTED, QUAD) == [  # the scorer's line takes the headline's row; both clubs scored: green
+        ("MIN", 3, GREEN),
         ("A.Edwards", 18, WHITE),
         (_thin("28·PTS 9/16"), 68, TEAL),  # no room for +12: 122 columns from 18, the row's 110
-        ("AST", 3, SECONDARY),
+        ("MIN", 3, GREEN),
         ("N.Reid", 18, WHITE),
         ("+5", 53, GREEN),
         (_thin("9·PTS 3·AST"), 68, TEAL),
     ]
-    assert _rows(_STEAL, QUAD) == [
-        ("MIN", 3, TONE[PlayTone.TURNOVER]),
+    assert _rows(_STEAL, QUAD) == [  # the stealer's club won the ball, green; the club that lost it, red
+        ("MIN", 3, GREEN),
         ("N.Reid", 18, WHITE),
         ("+5", 53, GREEN),
         (_thin("2·STL 9·PTS"), 68, TEAL),
-        ("TO", 3, SECONDARY),
+        ("POR", 3, RED),
         ("D.Clingan", 18, WHITE),
         ("-6", 68, RED),
         (_thin("3·TO 6·PTS"), 83, TEAL),
@@ -723,20 +723,40 @@ def test_on_the_stack_a_plays_second_half_shows_its_player_under_the_headline_or
         ("-6", RED),
         (_thin("4·PF 6·PTS"), TEAL),
     ]
+    # A pair whose lines haven't both room for their clubs' codes: the names take the clubs' colors instead.
     assert [(text, color) for text, _, color in _rows(_ASSISTED, STACK)] == [
-        ("A.Edwards", WHITE),  # no room for +12: 78 columns, the line's 64
+        ("A.Edwards", GREEN),  # no room for +12: 78 columns, the line's 64
         (_thin("28·PTS"), TEAL),
-        ("N.Reid", WHITE),
+        ("N.Reid", GREEN),
         ("+5", GREEN),
         (_thin("3·AST"), TEAL),
     ]
     assert [(text, color) for text, _, color in _rows(_STEAL, STACK)] == [
-        ("N.Reid", WHITE),
+        ("N.Reid", GREEN),
         ("+5", GREEN),
         (_thin("2·STL"), TEAL),
-        ("D.Clingan", WHITE),  # no room for -6: 66 columns
+        ("D.Clingan", RED),  # no room for -6: 66 columns
         (_thin("3·TO"), TEAL),
     ]
+
+
+def test_on_the_stack_a_pair_with_room_for_both_codes_leads_each_line_with_its_clubs_in_the_plays_colors() -> None:
+    short = dataclasses.replace(_LOSER, name="J.Doe")  # 7 letters
+    steal = CaptionPanel(
+        caption=Turnover(side=HomeAway.HOME, player="J.Doe", stealer="N.Reid"), players=(_STEALER, short)
+    )
+    assert [(text, x, color) for text, x, color in _rows(steal, STACK)] == [
+        ("MIN", 1, GREEN),  # no room for +5 beside the code: 74 columns
+        ("N.Reid", 17, WHITE),
+        (_thin("2·STL"), 45, TEAL),
+        ("POR", 5, RED),  # nor for -6: 66
+        ("J.Doe", 21, WHITE),
+        (_thin("3·TO"), 45, TEAL),
+    ]
+    one_long = CaptionPanel(
+        caption=Turnover(side=HomeAway.HOME, player="D.Clingan", stealer="N.Reid"), players=(_STEALER, _LOSER)
+    )
+    assert ("MIN", GREEN) not in [(text, color) for text, _, color in _rows(one_long, STACK)]  # the lines read alike
 
 
 def test_a_name_too_long_for_the_stacks_line_scrolls_left_of_its_points() -> None:
@@ -760,6 +780,11 @@ def _places(line: PlayerLine) -> dict[str, tuple[DrawOp, ...]]:
     steal = CaptionPanel(
         caption=Turnover(side=HomeAway.HOME, player=line.name, stealer=_STEALER.name), players=(_STEALER, lost)
     )
+    # A stealer too long for the stack's codes, so its pair's lines keep the room for a plus-minus they had.
+    long_stealer = dataclasses.replace(_STEALER, name="N.Alexander-Walker")
+    stack_steal = CaptionPanel(
+        caption=Turnover(side=HomeAway.HOME, player=line.name, stealer=long_stealer.name), players=(long_stealer, lost)
+    )
     lines = _live(bottom=PlayerLinesPanel(rank=0, players=BySide(line, None)))
     best = dataclasses.replace(_final(), best=BestPlayers(players=BySide(None, line)))  # the winner's, up first
 
@@ -771,7 +796,7 @@ def _places(line: PlayerLine) -> dict[str, tuple[DrawOp, ...]]:
         "quad-pair": tuple(_turn([(0.0, steal)], QUAD, 7.0)),
         "quad-player-lines": under(lines, QUAD),
         "stack-caption": tuple(_turn([(0.0, foul)], STACK, 7.0)),
-        "stack-pair": tuple(_turn([(0.0, steal)], STACK, 7.0)),
+        "stack-pair": tuple(_turn([(0.0, stack_steal)], STACK, 7.0)),
         "stack-player-lines": under(lines, STACK),
         "stack-final-best": under(best, STACK),
     }
