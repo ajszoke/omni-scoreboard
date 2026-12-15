@@ -31,9 +31,10 @@ less than a point never leads, and a plus-minus within two of even ranks by size
 goals as makes over tries (``18 PTS 7/12``), the rebounds, assists, steals, blocks, turnovers and fouls, each shown
 once the player has one, the points always. A plus-minus panel leads with the minutes played (``31 MIN``; nothing
 when they aren't known) and runs every stat, the threes as makes over tries beside the points once two are made or
-five tried (``18 PTS 7/12 3/6 3PT``). A caption's player leads with the stat that tells its part, then as many of the
-rest as fit, the points without their shooting; it keeps its part's stat and one more (a scorer's or a shooter's
-points and shooting, alone) before the plus-minus, and the plus-minus before any more.
+five tried (``18 PTS 7/12 3/6 3PT``); a player yet to record a stat reads ``4 MIN 0/0 FG``, or ``0/0 FG`` alone. A
+caption's player leads with the stat that tells its part, then as many of the rest as fit, the points without their
+shooting; it keeps its part's stat and one more (a scorer's or a shooter's points and shooting, alone) before the
+plus-minus, and the plus-minus before any more.
 
 A caption has halves of its own: the card's halves, counted from the one it went up in (`caption_half`), so one
 that goes up partway into the card's time keeps its words for its first 6 s. Only a caption held a whole turn
@@ -608,10 +609,26 @@ def _ranked(line: PlayerLine, *, leaving: BoxStat | None = None, shooting: bool 
     return tuple(_stat_text(line, stat, shooting, threes=shooting) for stat in kept)
 
 
+_NOTHING_YET = _stat("0/0", "FG")  # a player yet to record a stat: no shot tried, so far
+
+
+def _recorded(line: PlayerLine) -> bool:
+    """Whether the player has recorded a counting stat: a shot or a free throw tried (any points come from one), a
+    rebound, an assist, a steal, a block, a turnover or a foul."""
+    tried = (line.fg_attempted, line.ft_attempted)
+    return any((*tried, line.rebounds, line.assists, line.steals, line.blocks, line.turnovers, line.fouls))
+
+
+def _line_stats(line: PlayerLine, *, shooting: bool = True) -> tuple[str, ...]:
+    """A plus-minus panel's stats after the minutes (`_ranked`); ``0/0 FG`` for a player yet to record one, whatever
+    their plus-minus, rather than points they haven't scored."""
+    return _ranked(line, shooting=shooting) if _recorded(line) else (_NOTHING_YET,)
+
+
 def _panel_stats(line: PlayerLine) -> str:
     """A plus-minus panel's stats: the minutes where known, then every stat the player has, most impactful to their
-    plus-minus first: ``31 MIN 4 STL 18 PTS 7/12 3/6 3PT 5 REB``."""
-    return " ".join((*_minutes_text(line), *_ranked(line)))
+    plus-minus first: ``31 MIN 4 STL 18 PTS 7/12 3/6 3PT 5 REB``; ``4 MIN 0/0 FG`` before they've recorded one."""
+    return " ".join((*_minutes_text(line), *_line_stats(line)))
 
 
 def _words(panel: CaptionPanel, card: _Card) -> CaptionWords:
@@ -1109,9 +1126,9 @@ def _stack_bottom(canvas: Canvas, context: RenderContext, card: _Card) -> None:
 
 def _stack_player_stats(line: PlayerLine) -> str:
     """A plus-minus panel's stats on the stack, held still: the minutes, then as many of the stats most impactful to
-    the plus-minus as fit, in order, the points without their shooting (``31 MIN 4 STL 18 PTS``). Minutes not known
-    leave the first stat to lead, which fits any line."""
-    items = (*_minutes_text(line), *_ranked(line, shooting=False))
+    the plus-minus as fit, in order, the points without their shooting (``31 MIN 4 STL 18 PTS``), or ``0/0 FG`` before
+    the player has recorded one. Minutes not known leave the first stat to lead, which fits any line."""
+    items = (*_minutes_text(line), *_line_stats(line, shooting=False))
     text = items[0]
     for item in items[1:]:
         trial = f"{text} {item}"

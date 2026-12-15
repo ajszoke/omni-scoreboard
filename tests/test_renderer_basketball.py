@@ -557,6 +557,32 @@ def test_a_players_threes_read_as_makes_over_tries_never_a_bare_count(made: int,
     assert _panel_stats(shooter).count("3PT") == shown  # and in no other form
 
 
+_FRESH = player("J.Doe", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, minutes=4)  # checked in, nothing recorded yet
+
+
+@pytest.mark.parametrize("plus_minus", [5, -3, 0])
+@pytest.mark.parametrize("minutes, stats", [(4, "4·MIN 0/0·FG"), (None, "0/0·FG")])
+def test_a_player_yet_to_record_a_stat_reads_0_for_0_from_the_field_after_his_minutes_whatever_his_plus_minus(
+    plus_minus: int, minutes: int | None, stats: str
+) -> None:
+    fresh = dataclasses.replace(_FRESH, plus_minus=plus_minus, minutes=minutes)
+    panel = PlayerLinesPanel(rank=0, players=BySide(fresh, None))
+    assert _panel_stats(fresh) == _thin(stats)
+    assert [op.text for op in _ops(_live(bottom=panel), QUAD).texts() if op.color == TEAL] == [_thin(stats)]
+    assert _bottom(_live(bottom=panel))[-1] == _thin(stats)
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [{"fta": 2}, {"dreb": 1}, {"ast": 1}, {"stl": 1}, {"blk": 1}, {"tov": 1}, {"pf": 1}, {"fga": 1}],
+    ids=lambda each: next(iter(each)),
+)
+def test_a_player_reads_his_stats_once_he_records_any(recorded: dict[str, int]) -> None:
+    counts = dict(fgm=0, fga=0, tpm=0, tpa=0, ftm=0, fta=0, oreb=0, dreb=0, ast=0, stl=0, blk=0, tov=0, pf=0)
+    line = player("J.Doe", 0, **(counts | recorded), minutes=4)
+    assert "0/0" not in _panel_stats(line) and _thin("0·PTS") in _panel_stats(line)
+
+
 _LONG = player("N.Alexander-Walker", 12, 6, 11, 2, 5, 2, 2, 0, 3, 4, 1, 0, 1, 2)  # 18 letters, a two-digit +/-
 
 

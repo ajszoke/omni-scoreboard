@@ -365,6 +365,9 @@ _EDWARDS_AND_ONE = _P("A.Edwards", 15, 9, 16, 4, 9, 7, 7, 0, 4, 3, 1, 0, 2, 1)  
 # Even players, whose plus-minus reads ±0: in a caption's second half, beside a signed one, and in the player lines.
 _GRANT_EVEN = _P("J.Grant", 0, 2, 7, 1, 3, 2, 2, 0, 2, 1, 0, 0, 2, 3)  # 7 PTS, his third foul and second turnover
 _CONLEY_DOWN = _P("M.Conley", -1, 2, 4, 2, 3, 0, 0, 0, 1, 6, 1, 0, 0, 1)
+# Players just checked in, nothing recorded yet: one with his minutes known and a plus, one without and level.
+_FRESH_IN = _P("J.Sochan", 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, minutes=2)
+_FRESH_UNKNOWN = _P("N.Reid", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 _POR_FINAL_EVEN = (*POR_FINAL[:5], _P("T.Camara", 0, 4, 8, 3, 6, 0, 0, 1, 4, 2, 2, 1, 1, 3))  # POR's best, level
 # A player's stats most impactful to his plus-minus first: a plus whose steals lead his points, and a minus whose
 # turnovers and fouls lead the points he scored.
@@ -725,6 +728,12 @@ SPECIMENS: tuple[Specimen, ...] = (
     Specimen(
         "live-even-player-lines",
         _timeout(PlayerLinesPanel(rank=3, players=BySide(_GRANT_EVEN, _CONLEY_DOWN))),
+        _TO_NOW,
+        profiles=_NO_SINGLE,
+    ),
+    Specimen(
+        "live-fresh-player-lines",
+        _timeout(PlayerLinesPanel(rank=4, players=BySide(_FRESH_IN, _FRESH_UNKNOWN))),
         _TO_NOW,
         profiles=_NO_SINGLE,
     ),
