@@ -23,7 +23,8 @@ changed a call (a won challenge, a call taken back) reads in the turnover's red.
 Every player's stat line parts a number from its label by a thin space, half a space (``26 PTS``, ``6/7 FT``),
 and its stat groups, and its name, by a full one. A caption's players show their plus-minus after the name, in its
 sign's color, wherever it fits their line without the line scrolling; where it doesn't, the line goes without it. An
-even plus-minus reads ``±0``, in gray.
+even plus-minus reads ``±0``, in gray, and a plus-minus's number sits one blank column past its sign's ink, whatever
+the face's glyphs would leave (`_Signed`).
 
 A player's stats run most impactful to their plus-minus first, by Hollinger's Game Score (`by_impact`; a stat worth
 less than a point never leads, and a plus-minus within two of even ranks by size alone): the points with their field
@@ -149,7 +150,7 @@ _STATS_TEAL = RGBColor(50, 180, 180)
 _TONE_COLOR = {PlayTone.SCORE: _GREEN, PlayTone.ALERT: _GOLD, PlayTone.TURNOVER: _RED, PlayTone.STANDARD: _WHITE}
 _TIMES = "×"  # the multiplication sign every face used here carries
 _THIN = "\N{THIN SPACE}"  # two columns in 4x6 and 5x7: half a space, between a number and its stat's label
-_EVEN = "±0"  # an even plus-minus, as wide as a one-digit one
+_EVEN = "±"  # an even plus-minus's sign: ``±0`` reads as the plus-minus, not as a stat that lost its label
 _FOULS = "FLS"
 _TIMEOUTS_LEFT = "TOL"
 _TIMEOUT_ON = "T/O"  # the single's word for a timeout in progress: "TO" is the turnovers' label
@@ -298,8 +299,9 @@ def _names(canvas: Canvas, card: _Card, which: HomeAway, x: int, ys: tuple[int, 
 @dataclass(frozen=True, slots=True)
 class _Run:
     """A stretch of a line in one face, set ``drop`` rows below the line's cell top; or, with a ``sprite``, a glyph
-    of the board's own drawn in its place, with a blank column after it as a face's glyphs have; or, with ``gap``,
-    that many blank columns."""
+    of the board's own drawn in its place, with a blank column after it as a face's glyphs have. A ``gap`` adds that
+    many blank columns after the text (a run without text is the gap alone), or takes them back where it's negative,
+    to set the next run against this one's ink."""
 
     text: str
     font: str
@@ -341,6 +343,14 @@ def _ink_rows(font: str, text: str) -> tuple[int, int]:
     """The first and last rows ``text``'s ink spans in ``font``, from the cell top."""
     rows = [i for i, row in enumerate(rasterize(font, text)) if any(row)]
     return rows[0], rows[-1]
+
+
+@functools.cache
+def _ink_columns(font: str, text: str) -> tuple[int, int]:
+    """The first and last columns ``text``'s ink spans in ``font``, from the cell's left."""
+    grid = rasterize(font, text)
+    columns = [x for x in range(len(grid[0])) if any(row[x] for row in grid)]
+    return columns[0], columns[-1]
 
 
 def _period_line(card: _Card, period: int, font: str, suffix_font: str) -> _Line:
@@ -509,10 +519,29 @@ def _run_lines(card: _Card) -> tuple[str, str] | None:
     return f"{card.codes[run.team]} {run.scored}-{run.allowed}", f"LAST {_span_text(run.span_seconds)}"
 
 
-def _plus_minus_text(line: PlayerLine) -> str:
-    """A player's plus-minus, signed: ``+12``, ``-6``, and an even one ``±0``, so a zero reads as the plus-minus and
-    not as a stat that lost its label. The faces a plus-minus is drawn in (4x6, 5x7) carry their own ``±``."""
-    return f"{line.plus_minus:+d}" if line.plus_minus else _EVEN
+_SIGN_GAP = 1  # blank columns between a signed number's sign and its first digit, in any face
+
+
+@dataclass(frozen=True, slots=True)
+class _Signed:
+    """A signed number as a line sets it, ``+12``, ``-6``, an even one ``±0``: the sign, then the number with
+    `_SIGN_GAP` blank columns between their ink. Set as plain text, the gap would follow each glyph's own blank
+    columns, and 5x7's differ: its plus fills its cell where its minus leaves one blank column, and its 0 and 1 sit one
+    column in, so ``+5`` would touch while ``-6`` had one blank column and ``-1`` two. Both faces a plus-minus is drawn
+    in (4x6, 5x7) carry their own ``±``."""
+
+    value: int
+
+    def runs(self, font: str) -> _Line:
+        """The sign, kerned to set the number `_SIGN_GAP` columns past its ink, then the number."""
+        sign = "+" if self.value > 0 else "-" if self.value < 0 else _EVEN
+        number = str(abs(self.value))
+        number_x = _ink_columns(font, sign)[1] + 1 + _SIGN_GAP - _ink_columns(font, number)[0]
+        return _Run(sign, font, gap=number_x - text_width(sign, font)), _Run(number, font)
+
+
+def _plus_minus(line: PlayerLine) -> _Signed:
+    return _Signed(line.plus_minus)
 
 
 def _plus_minus_color(line: PlayerLine) -> RGBColor:
@@ -621,17 +650,24 @@ def _role_lead(line: PlayerLine, role: PlayerRole) -> str:
     }.get(role, _stat(line.points, "PTS"))
 
 
-_Pieces = tuple[tuple[str, RGBColor], ...]  # a line's words, each in its own color, a full space between
+_Piece = str | _Signed
+_Pieces = tuple[tuple[_Piece, RGBColor], ...]  # a line's words, each in its own color, a full space between
+
+
+def _piece_runs(piece: _Piece, font: str) -> _Line:
+    return (_Run(piece, font),) if isinstance(piece, str) else piece.runs(font)
 
 
 def _pieces_width(pieces: _Pieces, font: str) -> int:
-    return text_width(" ".join(text for text, _ in pieces), font)
+    words = sum(_width(_piece_runs(piece, font)) for piece, _ in pieces)
+    return words + text_width(" ", font) * (len(pieces) - 1)
 
 
 def _draw_pieces(canvas: Canvas, x: int, y: int, pieces: _Pieces, font: str) -> None:
-    for text, color in pieces:
-        canvas.text(x, y, text, color, font=font)
-        x += text_width(f"{text} ", font)
+    for piece, color in pieces:
+        runs = _piece_runs(piece, font)
+        _draw_line(canvas, x, y, runs, color)
+        x += _width(runs) + text_width(" ", font)
 
 
 def _fitted(
@@ -648,7 +684,7 @@ def _fitted(
     ``stats`` as fit, in order (``A.Edwards +12 28 PTS 9/16 5 REB``). The first ``keep`` stats go before the
     plus-minus does, and it goes before any more; the first stat stays, and None where even it doesn't fit."""
     name: _Pieces = ((line.name, name_color),) if named else ()
-    sign: _Pieces = ((_plus_minus_text(line), _plus_minus_color(line)),)
+    sign: _Pieces = ((_plus_minus(line), _plus_minus_color(line)),)
     for least in (keep, 1):
         for signed in (sign, ()):
             for count in range(len(stats), least - 1, -1):
@@ -917,19 +953,20 @@ def _quad_player_lines(canvas: Canvas, context: RenderContext, card: _Card, pane
         line = panel.players[which]
         if line is None:
             continue
-        plus_minus = _plus_minus_text(line)
+        plus_minus = _plus_minus(line).runs("5x7")
+        space = text_width(" ", "5x7")
         # The name holds still unless it would leave the stats less than their least: then it scrolls in what's left.
-        room = 128 - _Q_NAME_X - text_width(f"{plus_minus} ", "5x7") - _Q_STATS_LEAST
+        room = 128 - _Q_NAME_X - _width(plus_minus) - space - _Q_STATS_LEAST
         name_width = text_width(f"{line.name} ", "5x7")
         if name_width <= room:
             canvas.text(_Q_NAME_X, y, line.name, _WHITE, font="5x7")
         else:
-            name = TextLane(x=_Q_NAME_X, y=y, width=room - text_width(" ", "5x7"), font="5x7", style=marquee.style)
+            name = TextLane(x=_Q_NAME_X, y=y, width=room - space, font="5x7", style=marquee.style)
             draw_text_lane(canvas, name, line.name, _WHITE, now=context.now, clock=marquee.clock)
             name_width = room
         pm_x = _Q_NAME_X + name_width
-        canvas.text(pm_x, y, plus_minus, _plus_minus_color(line), font="5x7")
-        stats_x = pm_x + text_width(f"{plus_minus} ", "5x7")
+        _draw_line(canvas, pm_x, y, plus_minus, _plus_minus_color(line))
+        stats_x = pm_x + _width(plus_minus) + space
         lane = TextLane(x=stats_x, y=y, width=128 - stats_x, font="5x7", style=marquee.style)
         draw_text_lane(canvas, lane, _panel_stats(line), _STATS_TEAL, now=context.now, clock=marquee.clock)
 
@@ -1160,18 +1197,18 @@ def _stack_name_line(canvas: Canvas, context: RenderContext, y: int, line: Playe
     """A player's name (white) and plus-minus (in its sign's color), centered; a name too long for the line with its
     plus-minus scrolls in the room left of it, the plus-minus held at the right edge, as the quad's player rows keep
     theirs."""
-    name, plus_minus, color = f"{line.name} ", _plus_minus_text(line), _plus_minus_color(line)
-    width = text_width(name + plus_minus, "4x6")
+    name, plus_minus, color = f"{line.name} ", _plus_minus(line).runs("4x6"), _plus_minus_color(line)
+    width = text_width(name, "4x6") + _width(plus_minus)
     if width <= 64:
         x = (64 - width) // 2
         canvas.text(x, y, name, _WHITE, font="4x6")
-        canvas.text(x + text_width(name, "4x6"), y, plus_minus, color, font="4x6")
+        _draw_line(canvas, x + text_width(name, "4x6"), y, plus_minus, color)
         return
-    room = 64 - text_width(plus_minus, "4x6") - text_width(" ", "4x6")
+    room = 64 - _width(plus_minus) - text_width(" ", "4x6")
     marquee = context.marquee
     lane = TextLane(x=0, y=y, width=room, font="4x6", style=marquee.style)
     draw_text_lane(canvas, lane, line.name, _WHITE, now=context.now, clock=marquee.clock)
-    draw_right_aligned(canvas, 64, y, plus_minus, color, "4x6")
+    _draw_line(canvas, 64 - _width(plus_minus), y, plus_minus, color)
 
 
 def _stack_best(canvas: Canvas, context: RenderContext, card: _Card) -> None:
