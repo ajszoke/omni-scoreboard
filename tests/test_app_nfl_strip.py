@@ -137,11 +137,27 @@ def test_a_strip_shows_what_s_next_at_a_break_then_whatever_the_numbers_vouch_fo
     assert strip_panels(tied, None) == (NEXT,)  # overtime's coin toss
 
 
-def test_a_final_s_strip_shows_its_line_score_alone() -> None:
-    final = _state(FootballInterval.FINAL, period=4)
-    assert strip_panels(final, FULL) == (LINE,)
-    assert strip_panels(final, FootballBox(recent=(_LINE,))) == ()
-    assert strip_panels(final, None) == ()
+def _break(interval: FootballInterval, period: int, away: int = 7, home: int = 3) -> FootballGameState:
+    return FootballGameState(period=period, clock_seconds=0, away_score=away, home_score=home, interval=interval)
+
+
+@pytest.mark.parametrize(
+    ("state", "panels"),
+    [
+        pytest.param(_state(period=3, clock_seconds=300), ALL, id="between plays"),
+        pytest.param(_break(FootballInterval.END_OF_QUARTER, 1), ALL, id="end of Q1"),
+        pytest.param(_state(FootballInterval.HALFTIME, receiving=HomeAway.HOME), (NEXT, *ALL), id="halftime"),
+        pytest.param(_break(FootballInterval.END_OF_QUARTER, 3), ALL, id="end of Q3"),
+        pytest.param(_break(FootballInterval.END_OF_QUARTER, 4, 10, 10), (NEXT, *ALL), id="end of regulation"),
+        pytest.param(_break(FootballInterval.END_OF_QUARTER, 5, 13, 13), ALL, id="overtime intermission"),
+        pytest.param(_break(FootballInterval.FINAL, 4), ALL, id="final"),
+        pytest.param(_break(FootballInterval.FINAL, 5, 16, 13), ALL, id="final in overtime"),
+    ],
+)
+def test_every_state_s_strip_turns_through_the_same_panels_what_s_next_first_at_a_break_a_kickoff_ends(
+    state: FootballGameState, panels: tuple[StripPanel, ...]
+) -> None:
+    assert strip_panels(state, FULL) == panels
 
 
 def test_a_card_can_t_carry_a_panel_its_numbers_don_t_vouch_for() -> None:

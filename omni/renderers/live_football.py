@@ -16,9 +16,10 @@ or the scoring side's.
   with the last play under it: a headline colored by what kind of play it was, and a detail line. Either
   line marquees when too long. A play with a winner and a loser (an interception, a lost fumble, a sack, a
   touchdown pass) turns to its two players every other 6 s, each beside his team's code in green or red
-  (`omni.renderers.football_strip`). While no caption is up, the strip shows the panel the payload names
-  (`StripPanel`): what's next at a break, the line score, the team stats, the passers, or the players in
-  the latest plays.
+  (`omni.renderers.football_strip`). While no caption is up, between plays, at any break or at the final,
+  the strip shows the panel the payload names (`StripPanel`): what's next at a break, the line score, the
+  team stats, the passers, or the players in the latest plays. A final's field keeps its score and its
+  dimmed loser above it.
 - stack_64x64 : the two team rows over a status band: the quarter and clock, then the down and
   distance beside the spot. COMPROMISE: no play strip, so no captions, matchups or panels: the band
   fills the rows under the team rows, and no line has room for a panel; big plays get their own card.

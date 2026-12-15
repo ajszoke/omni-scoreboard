@@ -71,11 +71,10 @@ class StripPanel(StrEnumMixin, str, Enum):
 
 
 def strip_panels(state: FootballGameState, box: FootballBox | None) -> tuple[StripPanel, ...]:
-    """The panels a strip may show beside ``state``, in turn order: those whose numbers ``box`` vouches for, after
-    what's next at a break a kickoff ends (over halftime once its receiver is known, or at a tied regulation's end).
-    A final shows its line score alone."""
-    if state.interval is FootballInterval.FINAL:
-        return (StripPanel.LINE_SCORE,) if box is not None and box.line_score is not None else ()
+    """The panels a strip with no caption up may show beside ``state``, in turn order: one rule for every state, between
+    plays, at a break (a quarter's end, the half, regulation's end, an overtime period's end) or at the final. They
+    are the panels whose numbers ``box`` vouches for, after what's next at a break a kickoff ends (over halftime once
+    its receiver is known, or at a tied regulation's end)."""
     panels: list[StripPanel] = []
     halftime = state.interval is FootballInterval.HALFTIME
     if (halftime and state.receiving is not None) or state.overtime_next:

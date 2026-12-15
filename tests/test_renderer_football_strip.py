@@ -131,11 +131,43 @@ def test_golden_overtime_adds_a_column_to_the_line_score() -> None:
     _assert_matches_golden(_render(card), "live_football_overtime_line_score_quad_128x64.png")
 
 
-def test_golden_a_final_shows_its_line_score_the_loser_dimmed() -> None:
-    state = STATES["final"][0]  # 27-24
-    final_box = FootballBox(line_score=BySide((7, 3, 7, 10), (0, 14, 0, 10)))
-    card = live_football_card(state, box=final_box, panel=StripPanel.LINE_SCORE)
-    _assert_matches_golden(_render(card), "live_football_final_line_score_quad_128x64.png")
+_PANELS = (StripPanel.LINE_SCORE, StripPanel.TEAM_STATS, StripPanel.PASSERS, StripPanel.RECENT)
+_REGULATION_END = FootballGameState(
+    period=4, clock_seconds=0, away_score=20, home_score=20, interval=FootballInterval.END_OF_QUARTER
+)
+_EVEN = WinProbability(home=50.0, away=50.0)
+# Each break the strip turns through the panels at, beside its field: a final 27-24, and regulation's end 20-20.
+_BREAKS = {
+    "final": (STATES["final"][0], box(BySide((7, 3, 7, 10), (0, 14, 0, 10))), None),
+    "regulation_end": (_REGULATION_END, box(BySide((7, 3, 7, 3), (0, 14, 0, 6))), _EVEN),
+}
+
+
+@pytest.mark.parametrize("panel", _PANELS)
+@pytest.mark.parametrize("moment", list(_BREAKS))
+def test_golden_the_final_and_regulation_s_end_turn_through_the_same_panels(moment: str, panel: StripPanel) -> None:
+    """The final keeps its score and its loser dimmed above; its line score dims the loser's row too."""
+    state, numbers, meter = _BREAKS[moment]
+    card = live_football_card(state, win_probability=meter, box=numbers, panel=panel)
+    _assert_matches_golden(_render(card), f"live_football_{moment}_{panel.value}_quad_128x64.png")
+
+
+@pytest.mark.parametrize(
+    ("name", "state", "line_score"),
+    [
+        ("end_q1", dataclasses.replace(_REGULATION_END, period=1, away_score=7, home_score=0), BySide((7,), (0,))),
+        (
+            "overtime_break",
+            dataclasses.replace(_REGULATION_END, period=5, away_score=23, home_score=23),
+            BySide((7, 3, 7, 3, 3), (0, 14, 0, 6, 3)),
+        ),
+    ],
+)
+def test_golden_a_quarter_s_end_lights_the_quarter_just_ended(
+    name: str, state: FootballGameState, line_score: BySide[tuple[int, ...]]
+) -> None:
+    card = live_football_card(state, win_probability=_EVEN, box=box(line_score), panel=StripPanel.LINE_SCORE)
+    _assert_matches_golden(_render(card), f"live_football_{name}_line_score_quad_128x64.png")
 
 
 def _texts(

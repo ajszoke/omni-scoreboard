@@ -36,9 +36,11 @@ the game for its phase:
     field alone, as it does in a break or while the feed has gone quiet.
   - **The strip's panels.** While no caption is up, the strip shows one of the game's panels (`StripPanel`): what's
     next at a break, the line score, the team stats, the passers, the players in the latest plays, those the answer's
-    numbers vouch for (`NflLiveSnapshot.box`, released with its field). Each holds a whole turn of 12 s
-    (`NflCardPolicy.strip_turn`) from the first confirmed frame whose strip carried it, then the next takes its place,
-    picking up where it left off (`omni.app.nfl_strip`). A caption always takes the strip at once.
+    numbers vouch for (`NflLiveSnapshot.box`, released with its field). Which panels a strip may show is one rule
+    for every state, between plays, at any break or at the final (`strip_panels`), and one rotation times them
+    (`omni.app.nfl_strip`): each holds its card's whole turn (`NflCardPolicy.strip_turn`, 12 s) from the first
+    confirmed frame whose strip carried it, then the next takes its place, picking up where it left off. A caption
+    always takes the strip at once.
   - **The line never goes back in the game.** A play older than one already released never captions the card,
     must-show or not: an undated play waits the full delay from its receipt, so a newer one can clear first.
   - **A line goes unseen** when it goes with no confirmed frame ever having carried it (`presented`); it needs none to
@@ -68,8 +70,10 @@ the game for its phase:
     history: none of them captions the card, nor is offered.
 - **final** — a result comes only from an answer that itself says the game is over. The first is held for the TV
   delay from its receipt; then a `FINAL` card, drawn by the same renderer in its final state, lives out the
-  post-game window (30 minutes, as baseball's). Its strip shows the line score, as NBA's final does, once the final
-  answer's plays add up to its score. It names the game's live card as the one it replaces, so a board
+  post-game window (30 minutes, as baseball's). Its strip turns through the same panels, the line score first, as
+  NBA's final starts with its line score: one a turn of its own (`NflCardPolicy.final_strip_turn`, 8 s), so each time
+  the final comes back it shows the next. The field keeps the final score and the winner's treatment, and a deciding
+  play's caption, when the drain brings one, takes the strip as any caption does. It names the game's live card as the one it replaces, so a board
   showing that card hands off rather than cutting it, and finals air in the order their games ended (by when the
   feed first said so). It names the play that decided it, when that play was offered (`decided_by`, and its own card
   to air first). Until it reveals, the live card carries on from the states already in the delay. A later final
@@ -275,7 +279,8 @@ class NflCardPolicy:
     confirm_within: timedelta = CONFIRM_WITHIN  # how long the schedule may call a game final before its feed must
     meter_lag: timedelta = METER_LAG  # the meter's reading arrived at least this long before the answer on the card
     meter_max_age: timedelta = METER_MAX_AGE  # a reading this much older than its lag is no reading at all
-    strip_turn: timedelta = timedelta(seconds=12)  # each strip panel's turn while no caption is up: NBA's whole turn
+    strip_turn: timedelta = timedelta(seconds=12)  # each strip panel's turn on the live card: its whole turn, as NBA's
+    final_strip_turn: timedelta = timedelta(seconds=8)  # and on the final: its whole 8 s turn
 
     def caption_bounds(self, major: bool) -> tuple[timedelta, timedelta]:
         """How long after its release a play's own caption, or a final's, may first go up, and when it's gone."""
@@ -413,6 +418,7 @@ class _Final:
     live: _Live | None = None  # the game's plays, kept for the drain once revealed
     caption: _Caption | None = None  # a deciding play the drain brought, captioning the card
     decided: bool = False  # it names the play that decided it
+    strip: StripRotation = field(default_factory=StripRotation)  # its strip's panels while no caption is up
 
 
 @dataclass(frozen=True, slots=True)
@@ -482,7 +488,7 @@ class LiveFootballPipeline:
         self._presented: dict[tuple[LeagueScopedId, PlayRef], MonotonicTime] = (
             {}
         )  # first confirmed, since the last pass
-        self._strips_shown: list[tuple[LeagueScopedId, int, MonotonicTime, StripPanel | None]] = []  # since then
+        self._strips_shown: list[tuple[LeagueScopedId, CardKind, int, MonotonicTime, StripPanel | None]] = []
 
     def refresh(self, games: Iterable[TeamGame], *, at: ClockReading) -> PipelineResult:
         """Take each live or final game's new answers as of ``at``, surface its phase's card into the queue, and drop
@@ -522,15 +528,15 @@ class LiveFootballPipeline:
 
     def presented(self, card: ScoreboardCard[Any], at: ClockReading, *, occurrence: int) -> None:
         """The display confirmed a frame of ``card`` shown at ``at``, in that card's turn ``occurrence``: a caption it
-        carried first went up then, if that was before its latest start; and a live card's strip panel starts its turn,
-        if its strip carried one. Safe from the frame thread; the next refresh takes it in."""
+        carried first went up then, if that was before its latest start; and a live or final card's strip panel starts
+        its turn, if its strip carried one. Safe from the frame thread; the next refresh takes it in."""
         payload = card.payload
         if not isinstance(payload, LiveFootballCardPayload):
             return
         with self._lock:
-            if card.kind is CardKind.LIVE_GAME:
+            if card.kind in _STRIP_KINDS:
                 vacant = payload.panel if payload.last_play is None else None
-                self._strips_shown.append((card.contest.id, occurrence, at.monotonic, vacant))
+                self._strips_shown.append((card.contest.id, card.kind, occurrence, at.monotonic, vacant))
             if payload.last_play is not None and payload.caption is not None:
                 self._presented.setdefault((card.contest.id, payload.caption.play), at.monotonic)
 
@@ -543,7 +549,11 @@ class LiveFootballPipeline:
             instants += [live.states.next_eligible(at), live.plays.next_eligible(), *self._line_changes(live)]
             instants.append(live.strip.next_change(at.monotonic))
         for final in self._finals.values():
-            instants += [final.answers.next_eligible(at), *_bounds(final.caption)]
+            instants += [
+                final.answers.next_eligible(at),
+                *_bounds(final.caption),
+                final.strip.next_change(at.monotonic),
+            ]
             if final.live is not None:
                 instants.append(final.live.plays.next_eligible())
         instants += [since + self._policy.stale_for for since in self._stale.values()]
@@ -557,13 +567,14 @@ class LiveFootballPipeline:
 
     def _take_presented(self) -> None:
         """Note when a confirmed frame first carried each live card's line, start each final's staged caption a
-        confirmed frame carried by its latest start, and time each live card's strip panel."""
+        confirmed frame carried by its latest start, and time each live or final card's strip panel."""
         with self._lock:
             presented, self._presented = self._presented, {}
             strips, self._strips_shown = self._strips_shown, []
-        for game_id, occurrence, at, panel in strips:
-            if (live := self._live.get(game_id)) is not None:
-                live.strip.shown(occurrence, at, panel)
+        for game_id, kind, occurrence, at, panel in strips:
+            owner = self._live.get(game_id) if kind is CardKind.LIVE_GAME else self._finals.get(game_id)
+            if owner is not None:
+                owner.strip.shown(occurrence, at, panel)
         for (game_id, play), shown in presented.items():
             live = self._live.get(game_id)
             if live is not None:
@@ -832,7 +843,7 @@ class LiveFootballPipeline:
         as_of = self._lagged(shown.arrival.received)  # the market, lag before the shown answer
         live.meter.admit(self._feeds.win_probability(game, as_of), as_of)
         meter = live.meter.current(at)
-        panel = live.strip.panel(at.monotonic, strip_panels(shown.value.state, shown.value.box))
+        panel = _strip_panel(live.strip, shown.value, at)
         card = self._live_card(game, shown.value, caption, None if stale else meter, panel, at)
         current = self._queue.card(card.dedupe_key.raw)
         recovered = current is not None and current.stale_since is not None and since is None and safe is not None
@@ -946,7 +957,8 @@ class LiveFootballPipeline:
         answers: DelayedFeed[_Field] = DelayedFeed(self._guard)
         answers.push(result, arrival, at)
         seen = live.ended if live.ended is not None else arrival.received.utc
-        self._finals[game.id] = _Final(answers, seen=seen, reveal=self._guard.pin(arrival, at))
+        strip = StripRotation(self._policy.final_strip_turn)
+        self._finals[game.id] = _Final(answers, seen=seen, reveal=self._guard.pin(arrival, at), strip=strip)
         # The feed agrees with the schedule now, and the live card is held for the reveal.
         self._unconfirmed.pop(game.id, None)
         self._stale.pop(game.id, None)
@@ -983,7 +995,7 @@ class LiveFootballPipeline:
                 state=shown.value.state,
                 decided_by=decided.play if decided else None,
                 box=shown.value.box,
-                panel=_final_panel(shown.value),
+                panel=_strip_panel(final.strip, shown.value, at),
             ),
             replaces=DedupeKey(live.card) if live.card is not None else None,
             ended=ended,
@@ -1015,6 +1027,7 @@ class LiveFootballPipeline:
             self._decided(game, final, released, at, out)
         self._correct_final(final, at, out)
         self._final_caption(game, final, at, out)
+        self._final_strip(final, at, out)
 
     def _decided(self, game: TeamGame, final: _Final, released: _ReleasedPlay, at: ClockReading, out: _Pass) -> None:
         """A play the drain brought, once the answer after it has cleared too: if it decided the game, it updates the
@@ -1052,7 +1065,9 @@ class LiveFootballPipeline:
         shown: FootballGameState = card.payload.state
         result = newest.value
         if _result(result.state) != _result(shown):
-            payload = replace(card.payload, state=result.state, box=result.box, panel=_final_panel(result))
+            payload = replace(
+                card.payload, state=result.state, box=result.box, panel=_strip_panel(final.strip, result, at)
+            )
             self._queue.ingest(replace(card, payload=payload), at)
             out.corrections.append(card.id)
 
@@ -1075,6 +1090,18 @@ class LiveFootballPipeline:
         if late:
             self._missed(game, caption.play, CaptionMiss.TOO_LATE, out)
         self._queue.ingest(replace(card, payload=replace(card.payload, last_play=None, caption=None)), at)
+
+    def _final_strip(self, final: _Final, at: ClockReading, out: _Pass) -> None:
+        """A revealed final's strip: the next panel once the one up has had its turn, as a live card's."""
+        assert final.key is not None
+        card = self._queue.card(final.key)
+        if card is None:
+            return
+        payload: LiveFootballCardPayload = card.payload
+        panel = final.strip.panel(at.monotonic, strip_panels(payload.state, payload.box))
+        if panel is not payload.panel:
+            self._queue.ingest(replace(card, payload=replace(payload, panel=panel)), at)
+            out.ingested.append(card.id)
 
     # --- staleness ------------------------------------------------------------------------------------------
 
@@ -1384,6 +1411,7 @@ class LiveFootballPipeline:
             assert drained is not None  # a revealed final keeps its game's plays
             drained.plays, drained.awaiting = DelayedEventStream(self._guard), AwaitingSuccessor()
             drained.primed = False  # its next answer's plays are history, as a live game's are
+            final.strip.reset()
         for game_id, live in self._live.items():
             self._forget_plays(live)  # a play's own card from before the gap is history, as its offer is
             live.states, live.plays = DelayedFeed(self._guard), DelayedEventStream(self._guard)
@@ -1491,10 +1519,13 @@ def _moved(shown: Held[_Field], line: _Caption) -> bool:
     return shown.arrival.received.monotonic > line.play.answer and _field_of(shown.value.state) != line.play.field
 
 
-def _final_panel(result: _Field) -> StripPanel | None:
-    """A final's strip: its line score, as NBA's final shows, once its plays add up to its score."""
-    panels = strip_panels(result.state, result.box)
-    return panels[0] if panels else None
+_STRIP_KINDS = frozenset({CardKind.LIVE_GAME, CardKind.FINAL})  # the cards whose strip turns through the panels
+
+
+def _strip_panel(strip: StripRotation, shown: _Field, at: ClockReading) -> StripPanel | None:
+    """The panel a card's strip shows beside ``shown`` as of ``at``: live, at a break or at the final, one rule picks
+    the panels (`strip_panels`) and one rotation times them."""
+    return strip.panel(at.monotonic, strip_panels(shown.state, shown.box))
 
 
 def _field_of(state: FootballGameState) -> tuple[object, ...]:

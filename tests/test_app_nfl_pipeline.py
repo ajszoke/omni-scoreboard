@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection
+import dataclasses
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -482,7 +483,7 @@ def test_only_a_live_card_of_a_game_the_pipeline_follows_times_its_strip() -> No
     assert _seconds(board.pipeline.next_deadline(board.now)) == 600
 
 
-def test_a_final_s_strip_shows_its_line_score_from_its_own_answer() -> None:
+def test_a_final_s_strip_starts_with_its_line_score_and_a_correction_keeps_its_place() -> None:
     board = Board()
     _live_at_45(board)
     final_box = FootballBox(line_score=BySide((7, 3, 0, 7), (0, 7, 3, 0)))
@@ -494,10 +495,92 @@ def test_a_final_s_strip_shows_its_line_score_from_its_own_answer() -> None:
     board.at(90, GAME)
     final = board.payload(GAME, "final")
     assert (final.box, final.panel) == (final_box, StripPanel.LINE_SCORE)
-    board.show(GAME, "final")  # a final's frame times no strip
+    board.show(GAME, "final")
     board.at(91, GAME)
     final = board.payload(GAME, "final")
     assert (final.state, final.box, final.panel) == (newer, corrected, StripPanel.LINE_SCORE)
+
+
+FINAL_BOX = dataclasses.replace(BOX, line_score=BySide((7, 0, 3, 7), (3, 0, 7, 0)))
+
+
+def _final_at_105(board: Board) -> None:
+    _live_at_45(board)
+    board.to(60)
+    board.answer(GAME, FINAL_STATE, phase=NflPhase.POST, box=FINAL_BOX)
+    assert board.at(105, GAME).finals == (CardId(FINAL_KEY),)
+
+
+def test_a_final_s_strip_turns_through_the_same_panels_a_whole_turn_of_its_own_each() -> None:
+    board = Board()
+    _final_at_105(board)
+    assert board.payload(GAME, "final").panel is StripPanel.LINE_SCORE  # the final score above it stays as it was
+    assert board.pipeline.next_deadline(board.now) is None  # nothing up yet: no turn to end
+    board.show(GAME, "final")
+    assert _seconds(board.pipeline.next_deadline(board.now)) is None  # taken in by the next pass
+    board.at(106, GAME)
+    assert _seconds(board.pipeline.next_deadline(board.now)) == 113  # its own turn: 8 s
+    assert board.at(112.9, GAME).ingested == ()
+    assert board.at(113, GAME).ingested == (CardId(FINAL_KEY),)
+    assert board.payload(GAME, "final").panel is StripPanel.TEAM_STATS
+    board.to(400)
+    board.show(GAME, "final", occurrence=2)  # a repeat: the next panel has its turn
+    assert board.at(408, GAME).ingested == (CardId(FINAL_KEY),)
+    assert board.payload(GAME, "final").panel is StripPanel.PASSERS
+    assert board.at(409, GAME).ingested == ()  # not up yet: it waits for the final's next turn
+
+
+def test_a_final_s_caption_takes_its_strip_and_starts_no_panel() -> None:
+    board = Board()
+    _final_at_105(board)
+    card = board.card(GAME, "final")
+    assert card is not None
+    decisive = PlaySummary(tone=PlayTone.SCORE, headline="TOUCHDOWN DAL")
+    board.pipeline.presented(replace(card, payload=replace(card.payload, last_play=decisive)), board.now, occurrence=1)
+    board.at(106, GAME)
+    assert board.pipeline.next_deadline(board.now) is None
+
+
+def test_after_a_host_s_gap_a_final_s_panel_starts_its_turn_again() -> None:
+    board = Board()
+    _final_at_105(board)
+    board.show(GAME, "final")
+    board.at(106, GAME)
+    before = board.now
+    board.to(107)
+    board.pipeline.interrupted(
+        Interruption(serial=1, reason=InterruptionReason.PROCESS_STALL, before=before, after=board.now)
+    )
+    board.at(120, GAME)
+    assert board.payload(GAME, "final").panel is StripPanel.LINE_SCORE
+    assert board.pipeline.next_deadline(board.now) is None
+
+
+_TIED_REGULATION = drive(10, 10, period=4, interval=FootballInterval.END_OF_QUARTER)
+
+
+@pytest.mark.parametrize(
+    ("state", "first", "second"),
+    [
+        pytest.param(drive(7, 3, period=1, interval=FootballInterval.END_OF_QUARTER), "line_score", "team_stats",
+                     id="end of Q1"),
+        pytest.param(drive(7, 3, period=3, interval=FootballInterval.END_OF_QUARTER), "line_score", "team_stats",
+                     id="end of Q3"),
+        pytest.param(_TIED_REGULATION, "next", "line_score", id="end of regulation"),
+        pytest.param(drive(13, 13, period=5, interval=FootballInterval.END_OF_QUARTER), "line_score", "team_stats",
+                     id="overtime intermission"),
+    ],
+)  # fmt: skip
+def test_a_live_card_at_a_break_turns_through_its_panels_as_between_plays(
+    state: FootballGameState, first: str, second: str
+) -> None:
+    board = Board()
+    board.answer(GAME, state, box=BOX)
+    board.at(45, GAME)
+    assert board.payload(GAME).panel is StripPanel(first)
+    board.show(GAME)
+    board.at(57, GAME)
+    assert board.payload(GAME).panel is StripPanel(second)
 
 
 def test_a_second_final_answer_before_the_reveal_waits_its_own_delay_then_corrects_the_card() -> None:

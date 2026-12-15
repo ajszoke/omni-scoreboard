@@ -1,8 +1,9 @@
-"""The NFL live card's play strip while no caption is up: which panel it shows, turn by turn.
+"""An NFL card's play strip while no caption is up: which panel it shows, turn by turn.
 
-The rotation is NBA's (`omni.app.nba_panel`), for the stat panels alone: each panel (`StripPanel`) holds a whole 12 s
-turn, counted from the first confirmed frame whose strip carried it, then gives way to the next the game's numbers
-vouch for (`strip_panels`), in their order, picking up where it left off whenever the strip is free again or the
+One rotation serves the live card, between plays and at every break, and the final. It is NBA's
+(`omni.app.nba_panel`), for the stat panels alone: each panel (`StripPanel`) holds its card's whole turn (12 s live,
+8 s on the final), counted from the first confirmed frame whose strip carried it, then gives way to the next the
+game's numbers vouch for (`strip_panels`, one rule for every state), in their order, picking up where it left off whenever the strip is free again or the
 card comes back. A caption always takes the strip at once: the payload carries both, and the renderer draws the
 caption. The panel's turn runs on while the caption is up, so the strip comes back to the panel it was on, or the next
 once that one's turn is over.
