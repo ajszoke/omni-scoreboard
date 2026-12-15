@@ -98,8 +98,11 @@ def player(
     blk: int,
     tov: int,
     pf: int,
+    *,
+    minutes: int | None = None,
 ) -> PlayerLine:
-    """A player's line in the stat rows' order, its points added up from the makes."""
+    """A player's line in the stat rows' order, its points added up from the makes, and the minutes played (None
+    for not known)."""
     return PlayerLine(
         name=name,
         points=2 * fgm + tpm + ftm,
@@ -117,6 +120,7 @@ def player(
         turnovers=tov,
         fouls=pf,
         plus_minus=plus_minus,
+        minutes=minutes,
     )
 
 
@@ -231,22 +235,22 @@ _POR_MIN = (_POR, _MIN)
 
 _P = player  # name, +/-, FGM, FGA, 3PM, 3PA, FTM, FTA, OREB, DREB, AST, STL, BLK, TOV, PF
 
-# POR at MIN through Q3 7:18 (58-68).
+# POR at MIN through Q3 7:18 (58-68), with each player's minutes so far.
 POR_Q3 = (
-    _P("T.Camara", 3, 3, 5, 2, 3, 0, 0, 1, 3, 1, 2, 1, 0, 2),
-    _P("D.Avdija", -4, 6, 12, 2, 5, 2, 2, 1, 5, 4, 1, 0, 2, 2),
-    _P("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 1, 3),
-    _P("J.Grant", -8, 2, 7, 1, 3, 2, 2, 0, 2, 1, 0, 0, 1, 1),
-    _P("S.Sharpe", -9, 5, 13, 2, 6, 2, 3, 0, 2, 1, 1, 0, 3, 2),
-    _P("J.Holiday", -11, 3, 8, 1, 3, 0, 0, 1, 1, 5, 1, 0, 1, 2),
+    _P("T.Camara", 3, 3, 5, 2, 3, 0, 0, 1, 3, 1, 2, 1, 0, 2, minutes=22),
+    _P("D.Avdija", -4, 6, 12, 2, 5, 2, 2, 1, 5, 4, 1, 0, 2, 2, minutes=24),
+    _P("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 1, 3, minutes=19),
+    _P("J.Grant", -8, 2, 7, 1, 3, 2, 2, 0, 2, 1, 0, 0, 1, 1, minutes=21),
+    _P("S.Sharpe", -9, 5, 13, 2, 6, 2, 3, 0, 2, 1, 1, 0, 3, 2, minutes=23),
+    _P("J.Holiday", -11, 3, 8, 1, 3, 0, 0, 1, 1, 5, 1, 0, 1, 2, minutes=17),
 )
 MIN_Q3 = (
-    _P("A.Edwards", 15, 8, 15, 4, 9, 2, 2, 0, 4, 3, 1, 0, 2, 1),
-    _P("R.Gobert", 12, 4, 5, 0, 0, 0, 1, 3, 7, 1, 0, 2, 1, 2),
-    _P("J.Randle", 9, 4, 9, 1, 3, 3, 4, 1, 4, 4, 0, 0, 2, 3),
-    _P("J.McDaniels", 7, 4, 7, 1, 2, 0, 0, 1, 2, 1, 2, 1, 0, 2),
-    _P("N.Reid", 4, 4, 8, 2, 4, 1, 2, 1, 3, 2, 0, 1, 1, 1),
-    _P("M.Conley", 3, 2, 4, 2, 3, 0, 0, 0, 1, 6, 1, 0, 0, 1),
+    _P("A.Edwards", 15, 8, 15, 4, 9, 2, 2, 0, 4, 3, 1, 0, 2, 1, minutes=25),
+    _P("R.Gobert", 12, 4, 5, 0, 0, 0, 1, 3, 7, 1, 0, 2, 1, 2, minutes=23),
+    _P("J.Randle", 9, 4, 9, 1, 3, 3, 4, 1, 4, 4, 0, 0, 2, 3, minutes=22),
+    _P("J.McDaniels", 7, 4, 7, 1, 2, 0, 0, 1, 2, 1, 2, 1, 0, 2, minutes=21),
+    _P("N.Reid", 4, 4, 8, 2, 4, 1, 2, 1, 3, 2, 0, 1, 1, 1, minutes=14),
+    _P("M.Conley", 3, 2, 4, 2, 3, 0, 0, 0, 1, 6, 1, 0, 0, 1, minutes=18),
 )
 # The final, 98-106. Plus-minus picks T.Camara (+1) for POR, not the top scorer, S.Sharpe (26).
 POR_FINAL = (
@@ -330,6 +334,10 @@ _EDWARDS_AND_ONE = _P("A.Edwards", 15, 9, 16, 4, 9, 7, 7, 0, 4, 3, 1, 0, 2, 1)  
 _GRANT_EVEN = _P("J.Grant", 0, 2, 7, 1, 3, 2, 2, 0, 2, 1, 0, 0, 2, 3)  # 7 PTS, his third foul and second turnover
 _CONLEY_DOWN = _P("M.Conley", -1, 2, 4, 2, 3, 0, 0, 0, 1, 6, 1, 0, 0, 1)
 _POR_FINAL_EVEN = (*POR_FINAL[:5], _P("T.Camara", 0, 4, 8, 3, 6, 0, 0, 1, 4, 2, 2, 1, 1, 3))  # POR's best, level
+# A player's stats most impactful to his plus-minus first: a plus whose steals lead his points, and a minus whose
+# turnovers and fouls lead the points he scored.
+_GRANT_STEALS = _P("J.Grant", 8, 4, 10, 1, 4, 0, 0, 0, 3, 2, 4, 0, 1, 2, minutes=31)  # 4 STL, then 9 PTS 4/10
+_RANDLE_TURNOVERS = _P("J.Randle", -7, 6, 11, 1, 3, 3, 4, 1, 4, 4, 0, 0, 5, 3, minutes=29)  # 5 TO, 3 PF, 16 PTS
 _STATS_HOME = side(70, 5, True, (26, 33, 11))
 
 
@@ -524,8 +532,8 @@ def _three(key: str, payload: BasketballGameCardPayload, **changes: Any) -> Spec
 # edge: MIL at HOU's player lines in Q3, and MIL at OKC's final. Each is drawn as a board draws it, every half second,
 # so a half's player scrolls from when he went up.
 _LONG_TICK = 0.5
-_ANTETOKOUNMPO = _P("G.Antetokounmpo", 4, 11, 19, 1, 3, 8, 11, 3, 9, 6, 1, 1, 3, 3)  # 31 PTS 11/19 FG
-_FINNEY_SMITH = _P("D.Finney-Smith", 0, 3, 7, 3, 6, 0, 0, 0, 4, 1, 1, 0, 0, 2)  # 9 PTS 3/7 FG
+_ANTETOKOUNMPO = _P("G.Antetokounmpo", 4, 11, 19, 1, 3, 8, 11, 3, 9, 6, 1, 1, 3, 3, minutes=29)  # 31 PTS 11/19 FG
+_FINNEY_SMITH = _P("D.Finney-Smith", 0, 3, 7, 3, 6, 0, 0, 0, 4, 1, 1, 0, 0, 2, minutes=24)  # 9 PTS 3/7 FG
 _LONG_LINES = live(
     side(71, 4, False, (24, 28, 19)),
     side(76, 3, True, (27, 26, 23)),
@@ -653,6 +661,13 @@ SPECIMENS: tuple[Specimen, ...] = (
     Specimen(
         "live-player-lines-next",
         _timeout(PlayerLinesPanel.ranked(1, POR_Q3, MIN_Q3)),
+        _TO_NOW,
+        profiles=_NO_SINGLE,
+        moments=(1.0, 11.5),
+    ),
+    Specimen(
+        "live-player-lines-impact",
+        _timeout(PlayerLinesPanel(rank=2, players=BySide(_GRANT_STEALS, _RANDLE_TURNOVERS))),
         _TO_NOW,
         profiles=_NO_SINGLE,
         moments=(1.0, 11.5),

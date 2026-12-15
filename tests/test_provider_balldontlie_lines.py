@@ -88,8 +88,34 @@ def test_each_row_becomes_a_line_on_its_side_in_the_feeds_order() -> None:
         turnovers=0,
         fouls=2,
         plus_minus=0,
+        minutes=12,  # the row's "12:34"
     )
     assert _names(read) == ["K.George", "A.Reaves", "L.Markkanen"]
+
+
+@pytest.mark.parametrize(
+    "raw, minutes",
+    [
+        ("30", 30),  # whole minutes, as the docs show them
+        ("21:35", 21),  # minutes and seconds, as the recorded feed sends them: the seconds dropped
+        ("0:35", 0),
+        ("0", 0),  # a player yet to play
+        ("41:59", 41),
+        (None, None),  # none, or a form we don't read: not known, never 0
+        ("", None),
+        ("DNP", None),
+        ("21:60", None),
+        ("-3", None),
+        (30, None),  # the docs give a player's minutes only as text
+    ],
+)
+def test_a_rows_minutes_are_whole_minutes_and_any_other_form_leaves_them_not_known(
+    raw: Any, minutes: int | None
+) -> None:
+    row = {**REAVES, "min": raw}
+    provider = _provider(ok(row))
+    (roster,) = _lines(provider.poll_lines([GAME_ID])).lines
+    assert roster.line.minutes == minutes and roster.line.points == 9  # the rest of the line read all the same
 
 
 def test_pages_are_joined_before_the_read() -> None:

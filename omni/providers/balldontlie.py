@@ -35,7 +35,9 @@ counts at least as many periods as it has overtime points, since some old overti
 - a row whose numbers break a line's rules (points that don't add up, more makes than attempts), or that can't be
   read, is `Unreadable`, and its player keeps their last line.
 
-A line names its player in the board's short form (`short_name`): ``A.Edwards``.
+A line names its player in the board's short form (`short_name`): ``A.Edwards``. Its minutes are the row's ``min``,
+a string of whole minutes (``"30"``) or minutes and seconds (``"21:35"``), as whole minutes (the seconds dropped); a
+``min`` in neither form, or none, leaves them not known, never 0, and costs the line nothing else.
 
 **The season.** `read_season` reads a season's regular-season games (``/v1/games?seasons[]=``, with
 ``postseason=false``, cursor-paged) for the finals that count toward the clubs' records (`SlateGame.result`), which
@@ -807,10 +809,19 @@ def _kept(row: Mapping[str, Any], key: PlayerKey, tracked: _Tracked) -> _Kept:
         raise _Unreadable(RowProblem.MALFORMED, "the player has no name")
     numbers = {ours: _int(row, theirs) for ours, theirs in _LINE_FIELDS}
     try:
-        line = PlayerLine(name=name, **numbers)
+        line = PlayerLine(name=name, minutes=_minutes(row.get("min")), **numbers)
     except ValueError as exc:
         raise _Unreadable(RowProblem.INVALID_LINE, str(exc)) from None
     return _Kept(row_id, RosterLine(key=key, side=side, line=line))
+
+
+_MINUTES = re.compile(r"(\d+)(?::[0-5]\d)?")
+
+
+def _minutes(raw: object) -> int | None:
+    """A stat row's ``min`` as whole minutes played: ``"30"`` and ``"30:59"`` are 30. None for anything else."""
+    found = _MINUTES.fullmatch(raw) if isinstance(raw, str) else None
+    return int(found.group(1)) if found is not None else None
 
 
 def _in_feed_order(sent: list[_Kept], kept: list[_Kept]) -> tuple[RosterLine, ...]:

@@ -240,7 +240,8 @@ GAME_LAYOUT = LayoutSupport(
     compromise_notes=(
         _QUAD_RECORD,
         _STACK_RECORD,
-        "stack_64x64: the box score keeps FG% and rebounds, and a player's line its points and field goals",
+        "stack_64x64: the box score keeps FG% and rebounds, and a player's line, held still, its minutes and as many "
+        "of its stats as fit, the points without their shooting",
         "stack_64x64: a ruling's words split across the turn's halves",
         "stack_64x64: a play's second half shows one player's stats under the headline, without the name; two "
         "players take both lines, each one's name and the one stat that tells its part, the headline left out",

@@ -11,6 +11,7 @@ from omni.domain.basketball import (
     BasketballGameState,
     BasketballPhase,
     BasketballSide,
+    BoxStat,
     BySide,
     FavoriteLine,
     GameClock,
@@ -22,8 +23,10 @@ from omni.domain.basketball import (
     TeamBox,
     TimeoutLength,
     best_player,
+    by_impact,
     by_plus_minus,
     full_clock,
+    game_score_terms,
     period_label,
     period_ordinal,
     timeout_length,
@@ -239,6 +242,7 @@ _GOOD: dict[str, Any] = {
         {"threes_made": 3, "threes_attempted": 3, "points": 7},  # more threes than field goals
         {"threes_attempted": 5},  # more threes tried than field goals
         {"points": 6},  # not what the makes add up to
+        {"minutes": -1},
     ],
     ids=str,
 )
@@ -246,6 +250,60 @@ def test_a_player_line_refuses_what_doesnt_add_up(changes: dict[str, Any]) -> No
     PlayerLine(**_GOOD)
     with pytest.raises(ValueError):
         PlayerLine(**{**_GOOD, **changes})
+
+
+def test_a_player_lines_minutes_are_not_known_until_given() -> None:
+    assert PlayerLine(**_GOOD).minutes is None
+    assert PlayerLine(**_GOOD, minutes=0).minutes == 0  # a player yet to play: known, and none
+
+
+# --- Game Score: a player's stats by their impact -------------------------------------------------------------
+
+PTS, REB, AST, STL, BLK, TO, PF = (
+    BoxStat.POINTS,
+    BoxStat.REBOUNDS,
+    BoxStat.ASSISTS,
+    BoxStat.STEALS,
+    BoxStat.BLOCKS,
+    BoxStat.TURNOVERS,
+    BoxStat.FOULS,
+)
+
+
+def test_each_stats_share_of_the_game_score_is_in_tenths_and_the_shares_sum_to_hollingers_score() -> None:
+    line = player("A.Edwards", 15, 8, 15, 4, 9, 2, 3, 1, 4, 3, 1, 1, 2, 1)  # 22 PTS, a free throw missed
+    terms = game_score_terms(line)
+    # 22 + 0.4*8 - 0.7*15 - 0.4*1, the rebounds 0.7*1 + 0.3*4, 0.7 an assist or a block, a steal 1, a turnover -1
+    assert terms == {PTS: 143, REB: 19, AST: 21, STL: 10, BLK: 7, TO: -20, PF: -4}
+    game_score = 22 + 0.4 * 8 - 0.7 * 15 - 0.4 * 1 + 0.7 * 1 + 0.3 * 4 + 1 + 0.7 * 3 + 0.7 * 1 - 0.4 * 1 - 2
+    assert sum(terms.values()) == round(10 * game_score) == 176
+
+
+def test_a_plus_players_stats_that_helped_lead_the_largest_first_then_the_rest_by_size() -> None:
+    grant = player("J.Grant", 8, 4, 10, 1, 4, 0, 0, 0, 3, 2, 4, 0, 1, 2)  # 4 STL (40) over 9 PTS on 4/10 (36)
+    assert by_impact(grant) == (STL, PTS, AST, REB, TO, PF, BLK)  # the turnover (-10) before the fouls (-8)
+
+
+def test_a_minus_players_stats_that_hurt_lead_the_largest_first_then_the_rest_by_size() -> None:
+    randle = player("J.Randle", -7, 6, 11, 1, 3, 3, 4, 1, 4, 4, 0, 0, 5, 3)  # 5 TO (-50), 3 PF (-12), 16 PTS (103)
+    assert by_impact(randle) == (TO, PF, PTS, AST, REB, STL, BLK)
+
+
+def test_a_scorers_points_lead_whatever_else_helped() -> None:
+    edwards = player("A.Edwards", 15, 11, 18, 4, 8, 6, 6, 0, 3, 2, 1, 0, 1, 2)  # 32 PTS on 11/18 (238)
+    assert by_impact(edwards) == (PTS, AST, STL, REB, TO, PF, BLK)
+
+
+def test_an_even_players_stats_go_by_size_whichever_way_they_point() -> None:
+    grant = player("J.Grant", 0, 2, 7, 1, 3, 2, 2, 0, 2, 1, 0, 0, 2, 3)  # 7 PTS (29), 2 TO (-20), 3 PF (-12)
+    assert by_impact(grant) == (PTS, TO, PF, AST, REB, STL, BLK)
+
+
+def test_a_tie_keeps_the_box_scores_order() -> None:
+    boards = player("J.Doe", 3, 1, 3, 0, 0, 0, 0, 2, 2, 0, 2, 0, 0, 0)  # 4 REB and 2 STL, both 20
+    assert by_impact(boards) == (REB, STL, PTS, AST, BLK, TO, PF)  # and the stats with no share, in order last
+    level = player("J.Doe", 0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0)  # 2 PTS on 1/2, a steal, a turnover: all 10
+    assert by_impact(level) == (PTS, STL, TO, REB, AST, BLK, PF)
 
 
 def test_players_order_by_plus_minus_with_points_breaking_a_tie() -> None:
