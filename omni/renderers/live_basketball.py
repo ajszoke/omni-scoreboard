@@ -30,9 +30,9 @@ A caption has halves of its own: the card's halves, counted from the one it went
 that goes up partway into the card's time keeps its words for its first 6 s. Only a caption held a whole turn
 reaches its second half; one in a run is gone at its first half's end.
 
-- quad_128x64 : 20-row team rows over a divider at row 40. The code is 6x10 at any score; the record is 6x10 while
-  both scores have two digits and 5x7 once either reaches 100. The counts are 6x10 at any score, the fouls on the
-  code's row and the timeouts on the two-digit record's, the × between a count and its label a size down in 5x7. The
+- quad_128x64 : 20-row team rows over a divider at row 40. The code is 6x10 and the record 5x7 at any score: the
+  logo names the team, so the lane stays small and keeps its blank space. The counts are 6x10 at any score, the
+  fouls on the code's row and the timeouts a row above the record's, the × between a count and its label in 5x7. The
   9x18B scores end at x82; right of them, the clock (8x13B) over the period, centered in x84-127, four blank rows
   between them: the period a size down in 6x10 with its suffix in 5x7, or the pips; a run raises them, two blank rows
   between them, and sits under the period, ``MIN 7-0`` over how long it has run, ``LAST 1:28``, with two blank rows
@@ -204,7 +204,7 @@ class _Card:
 
     @property
     def three_digits(self) -> bool:
-        """Whether either score has reached 100, which shrinks the lanes' words on every board."""
+        """Whether either score has reached 100, which shrinks the lanes' words on the stack and the single."""
         return max(self.state.away.score, self.state.home.score) >= 100
 
     def has_in_bonus(self, which: HomeAway) -> bool:
@@ -592,9 +592,11 @@ _Q_LANE_X = 23
 _Q_SCORE_RIGHT = 82
 _Q_MODULE = (84, 128)  # the clock, the period and the break words center in what's right of the scores
 _Q_CODE = ("6x10", 1)  # (face, cell row below the team row's top), at any score
-_Q_RECORD = {False: ("6x10", 10), True: ("5x7", 11)}  # by whether a score has three digits
+# A size down from the code at any score: the logo names the team, so the lane can stay small and keep the blank
+# space beside the score, in one face whatever the score.
+_Q_RECORD = ("5x7", 11)
 _Q_COUNTS_FONT = "6x10"
-_Q_COUNTS_ROWS = (1, 10)  # the fouls on the code's row, the timeouts left on the two-digit record's
+_Q_COUNTS_ROWS = (1, 10)  # the fouls on the code's row, the timeouts left a row above the record's
 # The times sign a size down, so a boxed five-character count keeps two blank columns before a 1xx score's ink,
 # centered on the capitals.
 _Q_SIGNS = _Signs(times=_Run(_TIMES, "5x7", drop=1))
@@ -624,7 +626,7 @@ _Q_STATS_LEAST = 30  # the width a player row keeps for its stats, however long 
 
 def _quad(canvas: Canvas, context: RenderContext, card: _Card) -> None:
     treatment = card.treatment(context, PanelProfile.QUAD_128X64, _Q_ROW)
-    record_font, record_row = _Q_RECORD[card.three_digits]
+    record_font, record_row = _Q_RECORD
     code_font, code_row = _Q_CODE
     rows = ((HomeAway.AWAY, treatment.away, 0), (HomeAway.HOME, treatment.home, _Q_ROW))
     for which, mark, top in rows:

@@ -17,7 +17,7 @@ from omni.cards.basketball import BasketballGameCardPayload, CaptionPanel
 from omni.core.clock import MonotonicTime
 from omni.core.enum import HomeAway, PanelProfile
 from omni.domain.baseball import WinLossRecord
-from omni.domain.basketball import BySide
+from omni.domain.basketball import BasketballPhase, BySide
 from omni.domain.basketball import CallChange, PlayerCallChange
 from omni.events.basketball import (
     BasketballCaption,
@@ -38,6 +38,8 @@ from omni.providers.nba_teams import NBA_TEAMS
 from omni.renderers.canvas import DrawOp, RecordingCanvas
 from omni.renderers.context import RenderContext
 from omni.renderers.font import rasterize
+from omni.renderers.live_basketball import _DIM_GOLD as DIM_GOLD
+from omni.renderers.live_basketball import _GOLD as GOLD
 from omni.renderers.live_basketball import _RED as RED
 from omni.renderers.live_basketball import LiveBasketballRenderer
 from omni.renderers.text import text_width
@@ -161,8 +163,8 @@ def _lane(profile: PanelProfile, three: bool, fouls: int = 7) -> tuple[dict[str,
 # Blank columns before the score's ink for each element on the score's rows; None for one wholly below it. The fouls
 # are boxed, at a single digit with the × (7) and past nine (10).
 _CLEAR: dict[tuple[PanelProfile, bool, int], dict[str, int | None]] = {
-    (QUAD, False, 7): {"code": 24, "record": 12, "timeouts": 13, "fouls": 11},
-    (QUAD, False, 10): {"code": 24, "record": 12, "timeouts": 13, "fouls": 12},
+    (QUAD, False, 7): {"code": 24, "record": 17, "timeouts": 13, "fouls": 11},
+    (QUAD, False, 10): {"code": 24, "record": 17, "timeouts": 13, "fouls": 12},
     (QUAD, True, 7): {"code": 15, "record": 8, "timeouts": 4, "fouls": 2},
     (QUAD, True, 10): {"code": 15, "record": 8, "timeouts": 4, "fouls": 3},
     (STACK, False, 7): {"code": 7, "record": None, "timeouts": 5, "fouls": None},
@@ -212,10 +214,44 @@ def test_the_boxed_fouls_sit_a_blank_row_under_the_stacks_score_and_against_the_
     assert four["fouls"].right < single_score.left  # a single digit clears it
 
 
-def test_the_quads_record_alone_drops_to_5x7_from_100() -> None:
-    for three, faces in ((False, ["6x10", "6x10"]), (True, ["6x10", "5x7"])):
+def test_the_quads_code_is_6x10_over_a_5x7_record_at_any_score() -> None:
+    for three in (False, True):
         names = _draw(QUAD, three, up=1.0)
-        assert [op.font for op in names if op.op == "text" and not op.text.isdigit()] == faces
+        assert [op.font for op in names if op.op == "text" and not op.text.isdigit()] == ["6x10", "5x7"]
+
+
+@pytest.mark.parametrize("score", [(68, 58), (118, 104)], ids=["two-digit", "1xx"])
+@pytest.mark.parametrize(
+    "phase", [BasketballPhase.LIVE, BasketballPhase.END_OF_PERIOD, BasketballPhase.FINAL], ids=lambda p: p.value
+)
+def test_the_quads_records_are_5x7_on_both_rows_live_at_a_periods_end_and_at_a_final(
+    phase: BasketballPhase, score: tuple[int, int]
+) -> None:
+    """Five-character records ending in the widest digit: each row's record is 5x7 on its row at any score, the final's
+    loser dimmed."""
+    _, digit = _widest("5x7")
+    widest = 40 + int(digit)
+    records = (WinLossRecord(wins=41, losses=widest), WinLossRecord(wins=widest, losses=widest))
+    clock = 2520 if phase is BasketballPhase.LIVE else None
+    away, home = score
+    payload = live(
+        side(away, 2, False, (away,)),
+        side(home, 1, False, (home,)),
+        4,
+        clock,
+        home_win=None,
+        records=records,
+        phase=phase,
+    )
+    canvas = RecordingCanvas(*geometry_for(QUAD).size)
+    lanes = LaneClock()
+    lanes.frame("card", MonotonicTime(0.0)).commit()
+    context = RenderContext(profile=QUAD, now=T, marquee=Marquee(clock=lanes.frame("card", MonotonicTime(1.0))))
+    LiveBasketballRenderer().render(game_card(payload), context, canvas)
+    home_gold = DIM_GOLD if phase is BasketballPhase.FINAL else GOLD  # the home side loses the final
+    for top, record, color in zip((0, _ROW_HEIGHT[QUAD]), records, (GOLD, home_gold)):
+        drawn = next(op for op in canvas.ops if op.op == "text" and op.text == str(record))
+        assert (drawn.font, drawn.y, drawn.color) == ("5x7", top + 11, color)
 
 
 def test_the_stacks_record_passes_under_a_1xx_score_two_columns_with_two_blank_rows_between() -> None:
