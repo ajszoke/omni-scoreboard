@@ -327,3 +327,28 @@ def test_charlottes_teal_alt_reads_apart_from_every_purple_near_its_base() -> No
     for purple in purples:
         assert clash_metric(LOGO_BASE_COLOR["CHA"], purple) is not None, purple
         assert clash_metric(LOGO_ALT_COLOR["CHA"], purple) is None, purple
+
+
+def test_minnesota_meters_white_beside_its_green_alt() -> None:
+    # The Timberwolves share their navy with the Pistons, so the visitors show the green alt; the navy would lift
+    # to a blue that's hard to read beside the green, so the meter takes the wolf's white.
+    min_, det = _quad("MIN", "DET")
+    assert min_.variant is LogoVariant.ALT and min_.meter_color == _WHITE
+    assert det.variant is LogoVariant.BASE
+    # At home the Timberwolves keep their navy base and spend their green on the meter, as before.
+    det, min_ = _quad("DET", "MIN")
+    assert min_.variant is LogoVariant.BASE
+    assert min_.meter_color == DEFAULT_CONTRAST_POLICY.lift(LOGO_ALT_COLOR["MIN"])
+    # As bars, the visitors paint their green beside the same white meter.
+    single = resolve_matchup_treatment(
+        _REGISTRY.resolve("MIN"),
+        _REGISTRY.resolve("DET"),
+        profile=PanelProfile.SINGLE_64X32,
+        logos=_LOGOS,
+        policy=DEFAULT_CONTRAST_POLICY,
+        away_top=0,
+        home_top=16,
+    )
+    assert not single.away.is_tile
+    assert single.away.bar_color == DEFAULT_CONTRAST_POLICY.lift(LOGO_ALT_COLOR["MIN"])
+    assert single.away.meter_color == _WHITE

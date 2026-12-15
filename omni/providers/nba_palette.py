@@ -94,10 +94,12 @@ LOGO_ALT_COLOR: dict[str, RGBColor] = {
 # abbreviation -> the meter color when the club shows its alt, where its base won't do. These navy
 # bases lift to a royal blue none of these clubs wear, so the meter goes white beside the alt instead,
 # or for the Pacers, whose alt is white, the gold of their ball. Denver's navy is left out: it lifts to
-# the skyline blue the Nuggets do wear.
+# the skyline blue the Nuggets do wear. Minnesota's blue is one the club wears, but beside its green
+# tile the lifted blue is hard to read, so its meter takes the white of the wolf instead.
 FREED_BASE_METER_COLOR: dict[str, RGBColor] = {
     "IND": RGBColor(255, 213, 32),
     "LAC": _WHITE,
+    "MIN": _WHITE,
     "NOP": _WHITE,
     "WAS": _WHITE,
 }
