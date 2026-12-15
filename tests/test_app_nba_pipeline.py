@@ -453,6 +453,27 @@ def test_a_timeout_s_caption_holds_its_turn_and_the_stat_panels_rotate_while_it_
     assert board.card().payload.state.timeout is None  # type: ignore[union-attr]
 
 
+@pytest.mark.parametrize(("phase", "period"), [(BasketballPhase.HALFTIME, 2), (BasketballPhase.END_OF_PERIOD, 1)])
+def test_at_a_break_no_caption_shows_and_the_stat_panels_rotate_as_in_play(phase: BasketballPhase, period: int) -> None:
+    board = _Board()
+    _under_way(board)  # up at 31 s
+    board.players((1, A, _line("A.Shooter", 1)))  # a basket, told at 36 s as in play, its caption cleared at 66 s
+    board.run(5)
+    board.players()
+    board.slate(_state(phase, period=period, clock=None, scores=(12, 8)))  # the break, read at 36 s too
+    assert board.run(80) == [
+        (32, "LineScorePanel"),
+        (43, "TeamBoxPanel"),
+        (55, "PlayerLinesPanel"),
+        (67, "LineScorePanel"),  # the break is on: the caption waits for play, and the rotation runs on
+        (79, "TeamBoxPanel"),
+        (91, "PlayerLinesPanel"),
+        (103, "LineScorePanel"),
+        (115, "TeamBoxPanel"),
+    ]
+    assert board.card().payload.state.phase is phase  # type: ignore[union-attr]
+
+
 def _other_card() -> ScoreboardCard[Any]:
     """Another league's card, as a frame of it would be confirmed."""
     from tests.basketball_fixtures import game_card, live, side

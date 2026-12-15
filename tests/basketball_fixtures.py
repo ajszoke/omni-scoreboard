@@ -252,6 +252,23 @@ MIN_Q3 = (
     _P("N.Reid", 4, 4, 8, 2, 4, 1, 2, 1, 3, 2, 0, 1, 1, 1, minutes=14),
     _P("M.Conley", 3, 2, 4, 2, 3, 0, 0, 0, 1, 6, 1, 0, 0, 1, minutes=18),
 )
+# The same game at the half (51-59).
+POR_HALF = (
+    _P("D.Avdija", 2, 5, 9, 1, 3, 2, 2, 1, 4, 3, 1, 0, 1, 1, minutes=18),
+    _P("T.Camara", -1, 3, 6, 2, 4, 0, 0, 1, 2, 1, 2, 1, 0, 2, minutes=17),
+    _P("S.Sharpe", -6, 4, 10, 2, 5, 2, 2, 0, 2, 1, 0, 0, 2, 1, minutes=16),
+    _P("D.Clingan", -7, 2, 3, 0, 0, 1, 2, 2, 5, 0, 0, 2, 1, 2, minutes=13),
+    _P("J.Holiday", -9, 2, 6, 1, 3, 0, 0, 0, 1, 4, 1, 0, 1, 1, minutes=15),
+    _P("J.Grant", -10, 3, 7, 1, 3, 1, 2, 0, 2, 1, 0, 0, 2, 1, minutes=17),
+)
+MIN_HALF = (
+    _P("A.Edwards", 12, 7, 12, 4, 7, 3, 3, 0, 3, 2, 1, 0, 1, 1, minutes=18),
+    _P("R.Gobert", 10, 3, 4, 0, 0, 0, 1, 2, 6, 1, 0, 2, 0, 1, minutes=17),
+    _P("J.Randle", 7, 3, 7, 1, 2, 2, 2, 1, 3, 3, 0, 0, 2, 2, minutes=16),
+    _P("N.Reid", 6, 3, 5, 1, 2, 1, 2, 1, 2, 1, 0, 1, 1, 1, minutes=10),
+    _P("J.McDaniels", 4, 3, 5, 1, 2, 0, 0, 1, 2, 1, 2, 1, 0, 1, minutes=15),
+    _P("M.Conley", 1, 2, 4, 2, 3, 2, 2, 0, 1, 5, 1, 0, 0, 0, minutes=14),
+)
 # The final, 98-106. Plus-minus picks T.Camara (+1) for POR, not the top scorer, S.Sharpe (26).
 POR_FINAL = (
     _P("D.Avdija", -6, 8, 13, 2, 5, 4, 5, 2, 7, 7, 1, 0, 3, 3),
@@ -361,6 +378,24 @@ def _with_players(key: str, event: BasketballCaption, *players: PlayerLine, **ch
 _TO_AWAY = side(58, 4, False, (26, 25, 7))
 _TO_HOME = side(68, 4, False, (26, 33, 9))
 _TO_NOW = _utc("2026-11-17T02:35:30Z")
+
+
+_HALF_NOW = _utc("2026-11-17T02:14:21Z")
+
+
+def _halftime(bottom: BottomPanel = LineScorePanel()) -> ScoreboardCard[BasketballGameCardPayload]:
+    payload = live(
+        side(51, 5, False, (26, 25)),
+        side(59, 4, True, (26, 33)),
+        2,
+        None,
+        home_win=74.0,
+        records=_POR_MIN,
+        phase=BasketballPhase.HALFTIME,
+        break_ends_at=_utc("2026-11-17T02:11:56Z") + timedelta(minutes=15),
+        bottom=bottom,
+    )
+    return game_card(payload)
 
 
 def _timeout(bottom: BottomPanel) -> ScoreboardCard[BasketballGameCardPayload]:
@@ -923,22 +958,15 @@ SPECIMENS: tuple[Specimen, ...] = (
         ),
         _utc("2026-11-17T04:30:00Z"),
     ),
+    Specimen("halftime", _halftime(), _HALF_NOW, moments=_ONE),
+    # The rotation runs on through the break: the box scores, then the players, each a whole turn.
+    Specimen("halftime-box-score", _halftime(TeamBoxPanel.of(POR_HALF, MIN_HALF)), _HALF_NOW, profiles=_NO_SINGLE),
     Specimen(
-        "halftime",
-        game_card(
-            live(
-                side(51, 5, False, (26, 25)),
-                side(59, 4, True, (26, 33)),
-                2,
-                None,
-                home_win=74.0,
-                records=_POR_MIN,
-                phase=BasketballPhase.HALFTIME,
-                break_ends_at=_utc("2026-11-17T02:11:56Z") + timedelta(minutes=15),
-            )
-        ),
-        _utc("2026-11-17T02:14:21Z"),
-        moments=_ONE,
+        "halftime-player-lines",
+        _halftime(PlayerLinesPanel.ranked(0, POR_HALF, MIN_HALF)),
+        _HALF_NOW,
+        profiles=_NO_SINGLE,
+        moments=(1.0, 11.5),
     ),
     # The stack's final shows the winner's best player, then the loser's; the others name the teams all turn.
     Specimen(

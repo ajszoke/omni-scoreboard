@@ -15,7 +15,8 @@ halves and the team rows keep alternating underneath. What it shows, in order:
   team's plus-minus order (the next rank each time, from the best down to `PanelPolicy.player_ranks`), a whole turn
   each, in that order, picking up where it left off whenever the card comes back. While a timeout lasts the line score
   sits out, so the stat panels rotate; without the players' lines (Free) the line score is the whole rotation. A
-  stat panel gives way to a waiting play at its next half boundary, once it has had a half.
+  stat panel gives way to a waiting play at its next half boundary, once it has had a half. A break (a period's end,
+  the half) shows no caption, so the rotation runs on through it as in play, the line score included.
 
 **Staging**, as the NFL caption's: a caption starts only when a frame carrying it is confirmed shown (`shown`), and
 only before its latest start (60 s after its release for a routine play, 120 s for a timeout or a ruling); one no
