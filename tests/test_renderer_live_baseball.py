@@ -56,6 +56,7 @@ from omni.renderers.live_baseball import (
     _STRIP_RIGHT,
 )
 from omni.renderers.pillow_canvas import PillowCanvas
+from omni.renderers.player_lines import STATS_TEAL
 from omni.renderers.text import text_width
 from omni.renderers.visual_treatment import DEFAULT_CONTRAST_POLICY
 
@@ -191,7 +192,9 @@ def test_draw_op_quad_128x64() -> None:
     assert {(0, 43, "P:"), (18, 43, "Kershaw")} <= texts
     stat_op = next(t for t in canvas.texts() if t.y == 46)
     assert stat_op.text == f"6.1IP{THIN}7K"  # IP + K only, drawn whole beside the name
+    assert stat_op.color == STATS_TEAL  # the teal of every card's player stats
     assert {(0, 54, "3."), (18, 54, "Betts"), (51, 57, f"2-4{THIN}RBI")} <= texts  # batter: name + a fitting statline
+    assert next(t for t in canvas.texts() if t.y == 57).color == YELLOW  # the batter's stats stay yellow
     # Pitch stacked in two right-anchored rows below the state module: the game pitch count on top,
     # the current pitch below, both ending on the board's right edge.
     assert (_PITCH_RIGHT - text_width("P:95", "4x6"), _PITCH_COUNT_Y, "P:95") in texts

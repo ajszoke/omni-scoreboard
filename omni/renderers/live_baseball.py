@@ -45,7 +45,7 @@ from omni.renderers.line_score import (
     draw_line_score_row,
     line_score_face,
 )
-from omni.renderers.player_lines import PANEL_X, PanelEntry, draw_name_with_stats, draw_panel_entry
+from omni.renderers.player_lines import PANEL_X, STATS_TEAL, PanelEntry, draw_name_with_stats, draw_panel_entry
 from omni.renderers.team_row import draw_treated_mark
 from omni.renderers.visual_treatment import resolve_matchup_treatment
 from omni.renderers.win_meter import draw_win_meter
@@ -296,14 +296,25 @@ class LiveBaseballRenderer:
         """The bottom strip: the pitcher's line, then the batter's, each flush to the left edge.
 
         ``P:`` leads the pitcher and the lineup spot (``4.``) the batter; the name is white and the
-        stat line beside it a size smaller and yellow. The pitcher sits just under the pitch lane, the
-        batter flush to the board bottom. The live pitch has its own lane above the strip, so neither
-        row reserves room for it. Drawn only on a live at-bat (skipped on a break).
+        stat line beside it a size smaller, the pitcher's in the stats teal and the batter's yellow. The
+        pitcher sits just under the pitch lane, the batter flush to the board bottom. The live pitch has
+        its own lane above the strip, so neither row reserves room for it. Drawn only on a live at-bat
+        (skipped on a break).
         """
         pitcher = payload.pitcher
         if pitcher is not None:
             stats = f"{pitcher.innings_pitched}IP{_THIN}{pitcher.strikeouts}K"
-            self._roster_line(canvas, "P:", pitcher.name, stats, y=43, right=_STRIP_RIGHT, now=now, marquee=marquee)
+            self._roster_line(
+                canvas,
+                "P:",
+                pitcher.name,
+                stats,
+                y=43,
+                right=_STRIP_RIGHT,
+                stats_color=STATS_TEAL,
+                now=now,
+                marquee=marquee,
+            )
         batter = payload.batter
         if batter is not None:
             self._roster_line(
@@ -313,6 +324,7 @@ class LiveBaseballRenderer:
                 self._batter_line(batter),
                 y=54,
                 right=_STRIP_RIGHT,
+                stats_color=_YELLOW,
                 now=now,
                 marquee=marquee,
             )
@@ -346,10 +358,11 @@ class LiveBaseballRenderer:
         *,
         y: int,
         right: int,
+        stats_color: RGBColor,
         now: datetime,
         marquee: Marquee,
     ) -> None:
-        """A strip line: ``leader`` and ``name`` in white, then ``stats`` in yellow a size smaller beside it."""
+        """A strip line: ``leader`` and ``name`` in white, then ``stats`` in ``stats_color``, a size smaller."""
         draw_name_with_stats(
             canvas,
             name,
@@ -359,7 +372,7 @@ class LiveBaseballRenderer:
             y=y,
             right=right,
             name_color=_WHITE,
-            stats_color=_YELLOW,
+            stats_color=stats_color,
             now=now,
             marquee=marquee,
         )
