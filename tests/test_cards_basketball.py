@@ -51,7 +51,7 @@ _BEST = BestPlayers.of(POR_FINAL, MIN_FINAL)
     [
         (BasketballPhase.HALFTIME, {"bottom": _CAPTION}),
         (BasketballPhase.END_OF_PERIOD, {"bottom": _CAPTION}),
-        (BasketballPhase.FINAL, {"bottom": TeamBoxPanel.of(POR_Q3, MIN_Q3)}),
+        (BasketballPhase.FINAL, {"bottom": _CAPTION}),
         (BasketballPhase.END_OF_PERIOD, {"run": _RUN}),
         (BasketballPhase.LIVE, {"break_ends_at": T}),
         (BasketballPhase.HALFTIME, {"break_ends_at": datetime(2026, 11, 17, 2, 30)}),
@@ -73,6 +73,7 @@ def test_a_game_payload_refuses_what_doesnt_go_with_its_moment(phase: Basketball
         (BasketballPhase.HALFTIME, {"break_ends_at": T + timedelta(minutes=12)}),
         (BasketballPhase.HALFTIME, {"bottom": PlayerLinesPanel.ranked(0, POR_Q3, MIN_Q3)}),
         (BasketballPhase.FINAL, {"best": _BEST}),
+        (BasketballPhase.FINAL, {"best": _BEST, "bottom": TeamBoxPanel.of(POR_Q3, MIN_Q3)}),  # it rotates, as any break
         (BasketballPhase.LIVE, {"fouls": BySide(0, None)}),
         (BasketballPhase.END_OF_PERIOD, {"fouls": BySide(5, 12)}),
     ],

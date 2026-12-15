@@ -53,28 +53,29 @@ reaches its second half; one in a run is gone at its first half's end.
   (``D.Clingan -6 4 PF 1 TO``), or the main player over the second, each beside its club's code in the color the play
   gives the club, green for the side that won the play and red for the side that lost it: a steal's stealer green over
   the player who lost the ball red (``MIN N.Reid +5 2 STL 11 PTS`` over ``POR D.Clingan -6 3 TO 3 PF``), a basket's
-  scorer and assister both green. A break (a period's end, the half) has no caption: the line score, the box scores and
-  the players rotate on under the break's words.
+  scorer and assister both green. A break (a period's end, the half, the final) has no caption: the line score, the box
+  scores and the players rotate on under the break's words.
 - stack_64x64 : 20-row team rows; the clock pinned left on row 40 and the period pinned right, in the clock's 6x10 with
   its suffix in 4x6 (or the pips, or the overtime); a divider at row 50 and two 4x6 lines under it. The code is 6x10
   with two-digit scores and 5x7 from 100; the record is 4x6 at any score, under the code with two blank rows below the
   score's ink. Under the divider: the line score as two rows (``Q1`` over ``Q2``, the first half's total ``H1`` over
   ``Q3``, ``Q3`` over ``Q4``, the last two periods in overtime); a caption, its rulings split across the halves; a run
   (``MIN 7-0`` over ``LAST 1:28``); FG% and rebounds; one player a half, away first, rotating on at a break as on the
-  quad; and at a final, the winner's best player, then the loser's; in either, a name too long for its line with its
-  plus-minus scrolls left of it, the plus-minus held at the right edge. A play's caption held a whole turn shows its
-  players in its second half: the headline over the one player's plus-minus and stats for its part, or the main player
-  over the second, each by name, plus-minus and the one stat that tells its part, led by its club's code in the quad's
-  colors where both lines have room for one. COMPROMISE: with a 1xx score, the record passes under the score's first two
-  columns; the box score keeps FG% and rebounds, and a player's line, held still, its minutes and as many of its stats
-  as fit, the points without their shooting (``31 MIN 4 STL``). COMPROMISE: the counts stack the other way up, the
-  timeouts left on the code's rows (5x7, 4x6 from 100) over the fouls in 4x6 where the record sits, since only the line
-  under the score has the width for ``9+FLS`` boxed; and neither has the ×, the fouls parted from their label by two
-  blank columns instead (``4 FLS``), as the 5x7 ``4 TOL`` is by its own glyphs. From 100 the timeouts left drop to 4x6
-  against their label (``4TOL``): two blank columns there would leave one before a 1xx score's ink. COMPROMISE: a play's
-  one player goes unnamed in its second half, and a pair leaves out the headline and all but one stat each. COMPROMISE:
-  a pair's codes take the room of a plus-minus, and where either line hasn't room for its code, neither line shows one:
-  the names take their clubs' colors instead (``N.Reid`` green over ``D.Clingan`` red).
+  quad; and at a final, in the line score's place, the winner's best player, then the loser's; in either, a name too
+  long for its line with its plus-minus scrolls left of it, the plus-minus held at the right edge. A play's caption held
+  a whole turn shows its players in its second half: the headline over the one player's plus-minus and stats for its
+  part, or the main player over the second, each by name, plus-minus and the one stat that tells its part, led by its
+  club's code in the quad's colors where both lines have room for one. COMPROMISE: with a 1xx score, the record passes
+  under the score's first two columns; the box score keeps FG% and rebounds, and a player's line, held still, its
+  minutes and as many of its stats as fit, the points without their shooting (``31 MIN 4 STL``). COMPROMISE: the counts
+  stack the other way up, the timeouts left on the code's rows (5x7, 4x6 from 100) over the fouls in 4x6 where the
+  record sits, since only the line under the score has the width for ``9+FLS`` boxed; and neither has the ×, the fouls
+  parted from their label by two blank columns instead (``4 FLS``), as the 5x7 ``4 TOL`` is by its own glyphs. From 100
+  the timeouts left drop to 4x6 against their label (``4TOL``): two blank columns there would leave one before a 1xx
+  score's ink. COMPROMISE: a play's one player goes unnamed in its second half, and a pair leaves out the headline and
+  all but one stat each. COMPROMISE: a pair's codes take the room of a plus-minus, and where either line hasn't room for
+  its code, neither line shows one: the names take their clubs' colors instead (``N.Reid`` green over ``D.Clingan``
+  red).
 - single_64x32: 16-row team rows with color bars. The code is 6x10 with two-digit scores and 5x7 from 100, over
   a 5x7 record that may run beneath a three-digit score. The 6x10 scores end at x42; right of them, the clock
   (4x6) over the period, ``T/O`` over the team's code while a timeout lasts, a break's words, or a big ``F`` at a
@@ -1039,14 +1040,15 @@ def _stack_clock_line(canvas: Canvas, context: RenderContext, card: _Card) -> No
 
 
 def _stack_bottom(canvas: Canvas, context: RenderContext, card: _Card) -> None:
-    """Two small lines under the divider: the caption, a run, the rotation's panel, or a final's best players.
+    """Two small lines under the divider: the caption, a run, or the rotation's panel, a final's line score drawn as
+    its best players.
 
     A caption keeps the panel; otherwise a run on takes it from the stat panels and the line score.
     """
     first, second = _S_LINES_Y
     bottom = card.payload.bottom
     run = _run_lines(card)
-    if card.state.phase is BasketballPhase.FINAL:
+    if card.state.phase is BasketballPhase.FINAL and isinstance(bottom, LineScorePanel):
         _stack_best(canvas, context, card)
     elif isinstance(bottom, CaptionPanel):
         _stack_caption(canvas, context, card, bottom)

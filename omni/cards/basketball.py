@@ -4,9 +4,9 @@ Two payloads cover a game's life:
 
 - `BasketballGameCardPayload` draws a game under way, at a break, and final. A final is the same frame as the live
   card (the marks, the scores, the line score) with the meter settled and the loser dimmed, so the game's card
-  can turn into its final in place, as football's does; only its bottom panel changes, to each team's best
-  player on the boards that show one. One payload keeps that one frame in one renderer, and its state's phase
-  says which moment it is.
+  can turn into its final in place, as football's does. Its bottom panel rotates as at any break, no caption among
+  it, from the line score, which the stack draws as each team's best player. One payload keeps that one frame in
+  one renderer, and its state's phase says which moment it is.
 - `BasketballPregameCardPayload` draws a game not yet under way, scheduled or postponed. It has no score, no
   clock and no state, but its own numbers: the tip, the standings and the betting line.
 
@@ -186,8 +186,6 @@ class BasketballGameCardPayload:
         live = phase is BasketballPhase.LIVE
         if isinstance(self.bottom, CaptionPanel) and not live:
             raise ValueError("a caption shows only while play is on")
-        if phase is BasketballPhase.FINAL and not isinstance(self.bottom, LineScorePanel):
-            raise ValueError("a final's bottom panel is its line score")
         if self.run is not None and not live:
             raise ValueError("a run is on only while play is on")
         if self.break_ends_at is not None:
@@ -254,7 +252,7 @@ GAME_LAYOUT = LayoutSupport(
         "single_64x32: a timeout shows T/O over the team's code in place of the clock and the period",
         "single_64x32: the period is a size down, its number in 5x7 and its suffix in 4x6",
         "single_64x32: the counts stack the timeouts left over the fouls, without the ×, the fouls in 4x6 under the score;"
-        " boxed past nine, they run against a 1xx score's first column",
+        " boxed from nine (9+), they run against a 1xx score's first column",
     ),
 )
 """A live or break card's boards and compromises."""
@@ -264,7 +262,8 @@ FINAL_LAYOUT = LayoutSupport(
     compromise_notes=(
         _QUAD_RECORD,
         _STACK_RECORD,
-        "single_64x32: a big F stands for FINAL, with no line score or best players",
+        "stack_64x64: the final's line score gives its place to each team's best player, winner first",
+        "single_64x32: a big F stands for FINAL, with no line score, best players or stat panels",
     ),
 )
 """A final's boards and compromises."""

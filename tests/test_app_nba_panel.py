@@ -9,12 +9,16 @@ from __future__ import annotations
 import re
 from datetime import timedelta
 
+import pytest
+
 from omni.app.nba_panel import (
+    BREAKS,
     BottomPanelQueue,
     PanelPolicy,
     PanelView,
     QueuedCaption,
     StatPanel,
+    at_break,
     filler,
     whole_turn,
 )
@@ -27,7 +31,7 @@ from omni.cards.basketball import (
 )
 from omni.core.clock import MonotonicTime
 from omni.core.enum import HomeAway, PanelProfile
-from omni.domain.basketball import BySide, PlayerLine
+from omni.domain.basketball import BasketballPhase, BySide, PlayerLine
 from omni.events.basketball import (
     BasketballCaption,
     ChallengeWon,
@@ -316,6 +320,14 @@ def test_a_stat_panel_gives_way_to_a_play_at_the_first_half_boundary_after_it_ha
     late.panel.offer(_queued(_basket(1), T0 + 7 * S))
     late.run(7, 8)
     assert late.panel.next_change(T0 + 8 * S, PLAY) == T0 + 12 * S  # seen in its second half: at its end
+
+
+@pytest.mark.parametrize("phase", list(BasketballPhase), ids=lambda phase: phase.value)
+def test_every_break_goes_through_one_rule_play_on_only_while_live(phase: BasketballPhase) -> None:
+    breaks = {BasketballPhase.END_OF_PERIOD, BasketballPhase.HALFTIME, BasketballPhase.FINAL}
+    assert at_break(phase) is (phase in breaks) and BREAKS == breaks  # a period's end covers Q1, Q3, regulation, OT
+    view = PanelView.of(phase, timeout=False, lines=LINES, shown=None)
+    assert view == PanelView(live=not at_break(phase), timeout=False, lines=LINES, shown=None)
 
 
 def test_a_play_cut_by_a_break_or_past_its_hard_end_goes_and_the_rotation_takes_over() -> None:

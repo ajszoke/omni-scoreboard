@@ -15,8 +15,11 @@ halves and the team rows keep alternating underneath. What it shows, in order:
   team's plus-minus order (the next rank each time, from the best down to `PanelPolicy.player_ranks`), a whole turn
   each, in that order, picking up where it left off whenever the card comes back. While a timeout lasts the line score
   sits out, so the stat panels rotate; without the players' lines (Free) the line score is the whole rotation. A
-  stat panel gives way to a waiting play at its next half boundary, once it has had a half. A break (a period's end,
-  the half) shows no caption, so the rotation runs on through it as in play, the line score included.
+  stat panel gives way to a waiting play at its next half boundary, once it has had a half.
+- **A break** (`at_break`): the end of a quarter, the half, the end of regulation, an overtime's intermission, and the
+  final. Every one goes through the same rule: no caption shows, and the rotation runs on as in play, the line score
+  included. A final's card has a panel of its own, its rotation starting at the line score (the stack's best
+  players) and picking up where it left off on each of its turns, so its short repeats show the next panel.
 
 **Staging**, as the NFL caption's: a caption starts only when a frame carrying it is confirmed shown (`shown`), and
 only before its latest start (60 s after its release for a routine play, 120 s for a timeout or a ruling); one no
@@ -43,7 +46,7 @@ from omni.cards.basketball import (
     TeamBoxPanel,
 )
 from omni.core.clock import MonotonicTime
-from omni.domain.basketball import BySide, PlayerLine
+from omni.domain.basketball import BasketballPhase, BySide, PlayerLine
 from omni.events.basketball import (
     BasketballCaption,
     CallReversed,
@@ -53,9 +56,28 @@ from omni.events.basketball import (
     Turnover,
 )
 
-__all__ = ["BottomPanelQueue", "PanelPolicy", "PanelView", "QueuedCaption", "StatPanel", "filler", "whole_turn"]
+__all__ = [
+    "BREAKS",
+    "BottomPanelQueue",
+    "PanelPolicy",
+    "PanelView",
+    "QueuedCaption",
+    "StatPanel",
+    "at_break",
+    "filler",
+    "whole_turn",
+]
 
 _WHOLE_TURN = (TimeoutTaken, ChallengeWon, CallReversed, TechnicalFoul)
+
+# The phases a carded game rests in between plays: a period's end (the quarters', regulation's, an overtime's), the
+# half, and the final. A timeout isn't one: play is on around it, and its captions still show.
+BREAKS = frozenset({BasketballPhase.END_OF_PERIOD, BasketballPhase.HALFTIME, BasketballPhase.FINAL})
+
+
+def at_break(phase: BasketballPhase) -> bool:
+    """Whether a game in ``phase`` is at a break: its panel shows no caption, and the stat panels rotate as in play."""
+    return phase in BREAKS
 
 
 def whole_turn(caption: BasketballCaption) -> bool:
@@ -126,6 +148,19 @@ class PanelView:
     timeout: bool
     lines: BySide[tuple[PlayerLine, ...]] | None
     shown: MonotonicTime | None
+
+    @classmethod
+    def of(
+        cls,
+        phase: BasketballPhase,
+        *,
+        timeout: bool,
+        lines: BySide[tuple[PlayerLine, ...]] | None,
+        shown: MonotonicTime | None,
+    ) -> PanelView:
+        """The view of a card in ``phase``: play is on unless it's at a break (`at_break`), the one rule every break
+        goes through."""
+        return cls(live=not at_break(phase), timeout=timeout, lines=lines, shown=shown)
 
 
 @dataclass(slots=True)

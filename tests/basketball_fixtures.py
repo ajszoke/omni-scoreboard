@@ -12,7 +12,7 @@ words unless it names the pips.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from string import ascii_lowercase
 from typing import Any
@@ -268,6 +268,21 @@ MIN_HALF = (
     _P("N.Reid", 6, 3, 5, 1, 2, 1, 2, 1, 2, 1, 0, 1, 1, 1, minutes=10),
     _P("J.McDaniels", 4, 3, 5, 1, 2, 0, 0, 1, 2, 1, 2, 1, 0, 1, minutes=15),
     _P("M.Conley", 1, 2, 4, 2, 3, 2, 2, 0, 1, 5, 1, 0, 0, 0, minutes=14),
+)
+# ORL at BOS after the first quarter (20-17), each player's minutes so far.
+ORL_Q1 = (
+    _P("P.Banchero", 5, 3, 6, 0, 1, 2, 2, 0, 3, 1, 0, 0, 1, 0, minutes=10),
+    _P("J.Suggs", 4, 1, 3, 1, 2, 0, 0, 0, 1, 1, 2, 0, 0, 1, minutes=10),
+    _P("F.Wagner", 3, 2, 4, 1, 2, 0, 0, 0, 1, 2, 1, 0, 0, 1, minutes=9),
+    _P("W.Carter", 2, 1, 2, 0, 0, 0, 0, 2, 2, 0, 0, 1, 0, 1, minutes=8),
+    _P("K.Caldwell-Pope", 1, 1, 3, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0, minutes=9),
+)
+BOS_Q1 = (
+    _P("K.Porzingis", -1, 1, 2, 0, 1, 0, 0, 1, 2, 0, 0, 1, 0, 2, minutes=8),
+    _P("D.White", -2, 1, 3, 1, 3, 0, 0, 0, 1, 2, 0, 1, 0, 0, minutes=9),
+    _P("J.Tatum", -3, 3, 7, 1, 4, 2, 2, 0, 3, 2, 0, 0, 1, 1, minutes=10),
+    _P("J.Brown", -4, 1, 4, 0, 1, 1, 2, 0, 2, 0, 1, 0, 2, 1, minutes=10),
+    _P("P.Pritchard", -5, 0, 2, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, minutes=9),
 )
 # The final, 98-106. Plus-minus picks T.Camara (+1) for POR, not the top scorer, S.Sharpe (26).
 POR_FINAL = (
@@ -926,6 +941,21 @@ SPECIMENS: tuple[Specimen, ...] = (
         _utc("2026-03-20T04:12:00Z"),
     ),
     Specimen("end-q1", game_card(_END_Q1, away="ORL", home="BOS"), _utc("2026-11-17T00:36:46Z")),
+    # Every break rotates as the half does: a quarter's end, its box score and its players.
+    Specimen(
+        "end-q1-box-score",
+        game_card(replace(_END_Q1, bottom=TeamBoxPanel.of(ORL_Q1, BOS_Q1)), away="ORL", home="BOS"),
+        _utc("2026-11-17T00:36:46Z"),
+        profiles=_NO_SINGLE,
+        moments=_ONE,
+    ),
+    Specimen(
+        "end-q1-player-lines",
+        game_card(replace(_END_Q1, bottom=PlayerLinesPanel.ranked(0, ORL_Q1, BOS_Q1)), away="ORL", home="BOS"),
+        _utc("2026-11-17T00:36:46Z"),
+        profiles=_NO_SINGLE,
+        moments=(1.0, 11.5),
+    ),
     Specimen(
         "overtime",
         game_card(
@@ -981,6 +1011,23 @@ SPECIMENS: tuple[Specimen, ...] = (
         _utc("2026-11-17T03:56:15Z"),
         profiles=frozenset({QUAD, SINGLE}),
         moments=_ONE,
+    ),
+    # A final rotates as any break does, after its line score (the stack's best players): its box score, its players.
+    Specimen(
+        "final-box-score",
+        game_card(replace(_with_best(_FINAL, POR_FINAL, MIN_FINAL), bottom=TeamBoxPanel.of(POR_FINAL, MIN_FINAL))),
+        _utc("2026-11-17T03:56:15Z"),
+        profiles=_NO_SINGLE,
+        moments=_ONE,
+    ),
+    Specimen(
+        "final-player-lines",
+        game_card(
+            replace(_with_best(_FINAL, POR_FINAL, MIN_FINAL), bottom=PlayerLinesPanel.ranked(0, POR_FINAL, MIN_FINAL))
+        ),
+        _utc("2026-11-17T03:56:15Z"),
+        profiles=_NO_SINGLE,
+        moments=(1.0, 11.5),
     ),
     Specimen(
         "final-overtime",

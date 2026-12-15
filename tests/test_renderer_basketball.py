@@ -889,6 +889,18 @@ def _bottom(payload: BasketballGameCardPayload, *, up: float = 1.0) -> list[str]
     return [op.text for op in _ops(payload, STACK, up=up).texts() if op.y > 50]
 
 
+def test_a_finals_rotation_draws_its_stat_panels_the_stack_its_best_players_in_the_line_scores_place() -> None:
+    best = BestPlayers.of(POR_Q3, MIN_Q3)
+    first = dataclasses.replace(_final(), best=best)
+    assert _bottom(first)[0] == "A.Edwards "  # the line score's place: the winner's best player first, as before
+    box = dataclasses.replace(first, bottom=TeamBoxPanel.of(POR_Q3, MIN_Q3))
+    assert _bottom(box)[:2] == ["FG%", "44-54"] and "FG%" in _texts(box, QUAD)  # the box score, on both boards
+    players = dataclasses.replace(first, bottom=PlayerLinesPanel.ranked(1, POR_Q3, MIN_Q3))
+    assert _bottom(players)[0] == "D.Avdija " and "R.Gobert" in _texts(players, QUAD)  # a rank's players, by name
+    single = _texts(players, SINGLE)
+    assert single == _texts(first, SINGLE)  # the single has no panel: its final reads alike whatever is up
+
+
 def test_the_stacks_player_lines_show_one_team_a_half_and_nothing_for_a_team_with_no_one_there() -> None:
     panel = PlayerLinesPanel(rank=0, players=BySide(_EVEN, None))
     assert _thin("8·PTS 2·REB 1·PF") in _bottom(_live(bottom=panel))
