@@ -549,6 +549,14 @@ def test_a_players_threes_join_his_points_on_the_quads_panel_once_he_has_made_tw
     assert caption == _thin(f"{shooter.points}·PTS 4/9")  # a caption's scorer, his points and field goals alone
 
 
+@pytest.mark.parametrize("made, tried", [(made, tried) for tried in range(8) for made in range(min(tried, 4) + 1)])
+def test_a_players_threes_read_as_makes_over_tries_never_a_bare_count(made: int, tried: int) -> None:
+    shooter = player("J.Doe", 5, 4, 9, made, tried, 0, 0, 0, 2, 1, 0, 0, 0, 0, minutes=20)
+    shown = made >= 2 or tried >= 5
+    assert (_thin(f" {made}/{tried}·3PT") in _panel_stats(shooter)) is shown
+    assert _panel_stats(shooter).count("3PT") == shown  # and in no other form
+
+
 _LONG = player("N.Alexander-Walker", 12, 6, 11, 2, 5, 2, 2, 0, 3, 4, 1, 0, 1, 2)  # 18 letters, a two-digit +/-
 
 

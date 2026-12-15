@@ -30,10 +30,10 @@ A player's stats run most impactful to their plus-minus first, by Hollinger's Ga
 less than a point never leads, and a plus-minus within two of even ranks by size alone): the points with their field
 goals as makes over tries (``18 PTS 7/12``), the rebounds, assists, steals, blocks, turnovers and fouls, each shown
 once the player has one, the points always. A plus-minus panel leads with the minutes played (``31 MIN``; nothing
-when they aren't known) and runs every stat, the threes beside the points once two are made or five tried
-(``18 PTS 7/12 3/6 3PT``). A caption's player leads with the stat that tells its part, then as many of the rest as
-fit, the points without their shooting; it keeps its part's stat and one more (a scorer's or a shooter's points and
-shooting, alone) before the plus-minus, and the plus-minus before any more.
+when they aren't known) and runs every stat, the threes as makes over tries beside the points once two are made or
+five tried (``18 PTS 7/12 3/6 3PT``). A caption's player leads with the stat that tells its part, then as many of the
+rest as fit, the points without their shooting; it keeps its part's stat and one more (a scorer's or a shooter's
+points and shooting, alone) before the plus-minus, and the plus-minus before any more.
 
 A caption has halves of its own: the card's halves, counted from the one it went up in (`caption_half`), so one
 that goes up partway into the card's time keeps its words for its first 6 s. Only a caption held a whole turn
