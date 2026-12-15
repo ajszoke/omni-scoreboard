@@ -422,6 +422,21 @@ def test_a_failed_season_page_is_asked_again_from_where_the_read_stood() -> None
     assert board.nba.season() is not None
 
 
+def test_the_first_season_read_goes_as_a_normal_read_and_a_later_day_s_waits_as_backfill() -> None:
+    # Until the first read is in, no card has records, and a busy night's live reads can keep backfill out for hours.
+    board = _board(_et(WEDNESDAY, 12), days={WEDNESDAY: []}, season=[_final(21, "UTA", "LAL", _tip(TUESDAY, 22))])
+    board.nba.observe(board.clock.read(), ())
+    (first,) = [ask for ask in board.plan.take_due(board.clock.read()) if ask.key.source is PollSource.SEASON_RESULTS]
+    assert first.priority is PollPriority.NORMAL
+    board.plan.drop(first.key)
+    board.step()
+    assert board.nba.season() is not None
+    board.clock.set(_et(THURSDAY, 12))
+    board.nba.observe(board.clock.read(), ())
+    (later,) = [ask for ask in board.plan.take_due(board.clock.read()) if ask.key.source is PollSource.SEASON_RESULTS]
+    assert later.priority is PollPriority.BACKFILL
+
+
 def test_a_season_page_from_another_day_s_read_files_nothing() -> None:
     board = _board(_et(WEDNESDAY, 12), days={WEDNESDAY: []}, season=[_final(21, "UTA", "LAL", _tip(TUESDAY, 22))])
     board.nba.observe(board.clock.read(), ())
