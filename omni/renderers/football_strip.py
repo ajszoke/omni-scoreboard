@@ -1,4 +1,4 @@
-"""The quad's NFL play strip when no caption is up: its panels.
+"""The quad's NFL play strip when no caption is up, and a caption's players: the panels and the matchup rows.
 
 The strip sits under the card's faint divider, NBA's, and holds one panel at a time (`StripPanel`), the one the
 payload names:
@@ -14,6 +14,11 @@ payload names:
   thrown `RATING_MIN_ATTEMPTS` passes; anyone else's leads with what he mostly did. Stats too long for the room left
   scroll, the name holding still, as NBA's player lines do.
 
+A play with a winner and a loser (`PlayMatchup`) shows its two players by turns with its words, each 6 s from when the
+caption went up: the words first, then the two players as NBA's held caption shows its pair, each row the team's code
+(green for the side that won the play, red for the side that lost it), the name in white, and the stats that tell his
+part in teal, held still; a name too long for the row scrolls in the room left before them.
+
 Every stat parts a number from its label by half a space (``241 YDS``), and its groups by a full one.
 """
 
@@ -24,25 +29,34 @@ from omni.core.colors import RGBColor
 from omni.core.enum import HomeAway
 from omni.domain.basketball import BySide
 from omni.domain.contest import TeamGame
-from omni.domain.football import FootballGameState, FootballInterval
-from omni.domain.football_box import FootballBox, PlayerGameLine, TeamGameStats
+from omni.domain.football import FootballGameState, FootballInterval, PlaySummary
+from omni.domain.football_box import FootballBox, MatchupLine, PlayerGameLine, PlayMatchup, PlayRole, TeamGameStats
 from omni.domain.teams import Team
 from omni.renderers.canvas import Canvas
 from omni.renderers.context import RenderContext
 from omni.renderers.player_lines import draw_name_with_stats
-from omni.renderers.text import draw_centered, draw_right_aligned
+from omni.renderers.text import draw_centered, draw_right_aligned, text_width
+from omni.renderers.text_lane import TextLane, draw_text_lane
 
 __all__ = [
+    "MATCHUP_HALF_SECONDS",
+    "draw_matchup",
     "draw_strip_panel",
+    "matchup_up",
     "passer_stats",
     "player_stats",
+    "role_stats",
 ]
 
+MATCHUP_HALF_SECONDS = 6.0  # a caption's words, then its players, by turns: NBA's halves
 
 _WHITE = RGBColor(255, 255, 255)
 _GOLD = RGBColor(255, 215, 0)  # the card's state yellow
 _SECONDARY = RGBColor(180, 180, 180)
 _LOSER = RGBColor(110, 110, 110)
+_GREEN = RGBColor(60, 220, 90)
+_RED = RGBColor(255, 50, 50)
+_TEAL = RGBColor(50, 180, 180)  # NBA's caption stats
 
 _THIN = "\N{THIN SPACE}"  # half a space in 4x6 and 5x7, between a number and its label
 _REGULATION_PERIODS = 4
@@ -57,6 +71,9 @@ _TEAM_COLUMNS = (("YDS", 34), ("PASS", 54), ("RUSH", 74), ("1ST", 90), ("TO", 10
 _PLAYER_Y = BySide(42, 53)
 _PLAYER_CODE = (3, 3)  # the code's x, and its rows below the name's top: on the stats' baseline
 _NAME_X = 18
+# The matchup: NBA's held-caption pair.
+_MATCHUP_Y = (44, 55)
+_MATCHUP_FONT = "5x7"
 
 
 def _stat(value: int | float | str, label: str) -> str:
@@ -205,6 +222,71 @@ def player_stats(line: PlayerGameLine) -> str:
     )
     groups += [_stat(f"{count:g}", label) for count, label in counts if count]
     return " ".join(groups)
+
+
+# --- a caption's players -----------------------------------------------------------------------------------
+
+
+def matchup_up(context: RenderContext, play: PlaySummary) -> bool:
+    """Whether ``play``'s players are up rather than its words: its second 6 s, and every other 6 s after, counted
+    from when the caption went up by the lane clock (by the render clock without one)."""
+    if play.matchup is None:
+        return False
+    clock = context.marquee.clock
+    up = clock.up_for() - clock.went_up(play) if clock is not None else context.now.timestamp()
+    return int(up // MATCHUP_HALF_SECONDS) % 2 == 1
+
+
+def draw_matchup(canvas: Canvas, context: RenderContext, game: TeamGame, matchup: PlayMatchup) -> None:
+    """A play's two players in the strip, the offense's first: each the team's code, green for the side that won the
+    play and red for the side that lost it, then the name and the stats that tell his part."""
+    for entry, y in zip(matchup.lines, _MATCHUP_Y):
+        code = _team(game, entry.line.side).abbreviation
+        canvas.text(3, y + 1, code, _GREEN if entry.won else _RED, font="4x6")
+        _matchup_row(canvas, context, y, entry)
+
+
+def _matchup_row(canvas: Canvas, context: RenderContext, y: int, entry: MatchupLine) -> None:
+    """The name (white) then the stats (teal) from `_NAME_X`, held still; a name too long for the row scrolls in the
+    room left before the stats. The last glyph's blank column may run off the board."""
+    font, line = _MATCHUP_FONT, entry.line
+    stats = role_stats(entry)
+    space = text_width(" ", font)
+    if text_width(f"{line.name} {stats}", font) - 1 <= 128 - _NAME_X:
+        canvas.text(_NAME_X, y, line.name, _WHITE, font=font)
+        canvas.text(_NAME_X + text_width(line.name, font) + space, y, stats, _TEAL, font=font)
+        return
+    room = 128 - _NAME_X - text_width(stats, font) - space
+    marquee = context.marquee
+    lane = TextLane(x=_NAME_X, y=y, width=room, font=font, style=marquee.style)
+    draw_text_lane(canvas, lane, line.name, _WHITE, now=context.now, clock=marquee.clock)
+    canvas.text(_NAME_X + room + space, y, stats, _TEAL, font=font)
+
+
+def role_stats(entry: MatchupLine) -> str:
+    """The stats that tell a player's part in a play, its telling stat first: ``2 INT 14/22`` for a passer picked
+    off, ``2 TD 241 YDS`` for one who threw a touchdown, ``1 TD 88 YDS`` for its receiver, ``1 INT 4 TKL`` for an
+    interceptor, ``3 SKD 14/22`` for a passer sacked, ``1.5 SCK 4 TKL`` for a sacker, ``1 FUM 54 YDS`` for a
+    fumbler, ``1 FR 6 TKL`` for the recoverer. A count of tackles shows only once there's one."""
+    line, role = entry.line, entry.role
+    passing = f"{line.completions}/{line.attempts}"
+    tackles = f" {_stat(line.tackles, 'TKL')}" if line.tackles else ""
+    if role is PlayRole.PASSER:
+        if entry.won:
+            return f"{_stat(line.passing_touchdowns, 'TD')} {_stat(line.passing_yards, 'YDS')}"
+        return f"{_stat(line.interceptions_thrown, 'INT')} {passing}"
+    if role is PlayRole.RECEIVER:
+        return f"{_stat(line.touchdowns, 'TD')} {_stat(line.receiving_yards, 'YDS')}"
+    if role is PlayRole.INTERCEPTOR:
+        return _stat(line.interceptions, "INT") + tackles
+    if role is PlayRole.SACKED:
+        return f"{_stat(line.times_sacked, 'SKD')} {passing}"
+    if role is PlayRole.SACKER:
+        return _stat(f"{line.sacks:g}", "SCK") + tackles
+    if role is PlayRole.FUMBLER:
+        lead = passing if line.attempts else _stat(line.all_purpose_yards, "YDS")
+        return f"{_stat(line.fumbles, 'FUM')} {lead}"
+    return _stat(line.recoveries, "FR") + tackles
 
 
 def _team(game: TeamGame, side: HomeAway) -> Team:

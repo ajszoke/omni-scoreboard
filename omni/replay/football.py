@@ -158,8 +158,8 @@ def load_trace(lines: Iterable[str], *, registry: NflTeamRegistry | None = None)
 
 class EntryLabels:
     """Names each strip entry by its kind and the order it first appeared in ("PLAY 17"), in place of the
-    feed's words: its description becomes "detail 17" and its players' line "players 17". Each answer's box goes
-    too: it names players and their numbers."""
+    feed's words: its description becomes "detail 17" and its players' line "players 17". Its players' matchup goes,
+    and so does each answer's box: they name players and their numbers."""
 
     def __init__(self) -> None:
         self._numbers: dict[str, int] = {}
@@ -174,6 +174,7 @@ class EntryLabels:
             event.summary,
             headline=f"{event.kind.value.upper().replace('_', ' ')} {number}",
             detail=f"detail {number}" if event.summary.detail else None,
+            matchup=None,  # its players' names and lines are the feed's as much as its words are
         )
         return dataclasses.replace(
             event, summary=summary, players_line=f"players {number}" if event.players_line else None

@@ -4,18 +4,25 @@ The play feed is the only source of these: the scoreboard row carries the score 
 everything here is counted from the plays, and a board shows only what the plays can vouch for (`FootballBox`): the
 line score only while its totals agree with the scoreboard's, and the rest only once the feed has been read through,
 since a partial read undercounts every total.
+
+A play with a clear winner and loser names both players in its caption (`PlayMatchup`): an interception, a sack, a
+lost fumble, and a touchdown pass, whose passer and receiver both won it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 
-from omni.core.enum import HomeAway
+from omni.core.enum import HomeAway, StrEnumMixin
 from omni.domain.basketball import BySide
 
 __all__ = [
     "RATING_MIN_ATTEMPTS",
     "FootballBox",
+    "MatchupLine",
+    "PlayMatchup",
+    "PlayRole",
     "PlayerGameLine",
     "TeamGameStats",
     "passer_rating",
@@ -122,3 +129,37 @@ class FootballBox:
             raise ValueError("a box names at most two recent players")
         if self.passers is not None and not (self.passers.away or self.passers.home):
             raise ValueError("a box names passers only once one has thrown")
+
+
+class PlayRole(StrEnumMixin, str, Enum):
+    """A player's part in a play with a winner and a loser."""
+
+    PASSER = "passer"  # threw it: a touchdown pass, or one picked off
+    RECEIVER = "receiver"  # caught a touchdown pass
+    INTERCEPTOR = "interceptor"
+    SACKED = "sacked"  # the passer brought down behind the line
+    SACKER = "sacker"
+    FUMBLER = "fumbler"  # lost the ball
+    RECOVERER = "recoverer"  # took it for the other side
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MatchupLine:
+    """One player in a play's matchup: whether his side won the play, his part in it, and his line as of it."""
+
+    won: bool
+    role: PlayRole
+    line: PlayerGameLine
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PlayMatchup:
+    """A play's two players, the offense's first: the passer and the interceptor, the sacked passer and the sacker,
+    the fumbler and the recoverer, or a touchdown's passer and receiver."""
+
+    first: MatchupLine
+    second: MatchupLine
+
+    @property
+    def lines(self) -> tuple[MatchupLine, MatchupLine]:
+        return self.first, self.second

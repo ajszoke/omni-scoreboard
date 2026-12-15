@@ -1,4 +1,4 @@
-"""A football game in numbers: the passer rating, and the box a ledger counts from its plays.
+"""A football game in numbers: the passer rating, the box a ledger counts from its plays, and a play's matchup.
 
 Every play here is synthetic: invented players in the league's play-text grammar. PIT is away, CIN home.
 """
@@ -15,7 +15,10 @@ from omni.domain.football import FootballGameState, FootballInterval
 from omni.domain.football_box import (
     RATING_MIN_ATTEMPTS,
     FootballBox,
+    MatchupLine,
     PlayerGameLine,
+    PlayMatchup,
+    PlayRole,
     TeamGameStats,
     passer_rating,
 )
@@ -95,6 +98,12 @@ def test_a_box_refuses_what_it_can_t_be() -> None:
         FootballBox(recent=(line, line, line))
     with pytest.raises(ValueError, match="once one has thrown"):
         FootballBox(passers=BySide(None, None))
+
+
+def test_a_matchup_lists_the_offense_first() -> None:
+    passer = MatchupLine(won=False, role=PlayRole.PASSER, line=PlayerGameLine(name="A.Passer", side=A))
+    picker = MatchupLine(won=True, role=PlayRole.INTERCEPTOR, line=PlayerGameLine(name="D.Back", side=H))
+    assert PlayMatchup(first=passer, second=picker).lines == (passer, picker)
 
 
 # --- the box ------------------------------------------------------------------------------------------------------
@@ -285,3 +294,98 @@ def test_a_passer_sacked_before_he_throws_adds_nothing_to_the_players_line() -> 
     ledger = _ledger()
     events = ledger.absorb([play(1, "A.Passer sacked at PIT 30 for -6 yards (E.End).", "sack", yards_gained=-6)])
     assert events[0].players_line == "E.End 1 SCK"
+
+
+# --- a play's matchup -----------------------------------------------------------------------------------------
+
+
+def _matchup(*plays: FootballPlay) -> PlayMatchup | None:
+    ledger = _ledger()
+    events = ledger.absorb(plays)
+    return events[-1].summary.matchup if events else None
+
+
+def _named(matchup: PlayMatchup | None) -> list[tuple[str, HomeAway, bool, PlayRole]]:
+    assert matchup is not None
+    return [(entry.line.name, entry.line.side, entry.won, entry.role) for entry in matchup.lines]
+
+
+def test_an_interception_pairs_the_passer_who_lost_it_with_the_interceptor() -> None:
+    picked = play(
+        6,
+        "A.Passer pass deep left intended for C.Catcher INTERCEPTED by D.Back at CIN 10. D.Back to CIN 25 for 15"
+        " yards (C.Catcher).",
+        "pass_interception_return",
+        interception=True,
+    )
+    matchup = _matchup(*_DRIVE, picked)
+    assert _named(matchup) == [("A.Passer", A, False, PlayRole.PASSER), ("D.Back", H, True, PlayRole.INTERCEPTOR)]
+    assert matchup is not None and matchup.first.line.interceptions_thrown == 1 and matchup.first.line.attempts == 4
+
+
+def test_a_sack_pairs_the_passer_with_the_first_sacker() -> None:
+    sacked = play(6, "A.Passer sacked at PIT 30 for -6 yards (E.End; F.Lineman).", "sack", yards_gained=-6)
+    matchup = _matchup(*_DRIVE, sacked)
+    assert _named(matchup) == [("A.Passer", A, False, PlayRole.SACKED), ("E.End", H, True, PlayRole.SACKER)]
+    assert matchup is not None and matchup.first.line.times_sacked == 2 and matchup.second.line.sacks == 1.5
+
+
+def test_a_lost_fumble_pairs_the_fumbler_with_the_recoverer_by_the_club_that_recovered() -> None:
+    lost = play(
+        6,
+        "B.Back right tackle to CIN 20 for 3 yards (E.End). B.Back FUMBLES (E.End), RECOVERED by CIN-F.Lineman at"
+        " CIN 20.",
+        "fumble_recovery_opponent",
+        yards_gained=3,
+        fumble_lost=True,
+    )
+    assert _named(_matchup(*_DRIVE, lost)) == [
+        ("B.Back", A, False, PlayRole.FUMBLER),
+        ("F.Lineman", H, True, PlayRole.RECOVERER),
+    ]
+
+
+def test_a_touchdown_pass_pairs_its_passer_and_receiver_both_winning() -> None:
+    assert _named(_matchup(*_DRIVE)) == [
+        ("A.Passer", A, True, PlayRole.PASSER),
+        ("C.Catcher", A, True, PlayRole.RECEIVER),
+    ]
+
+
+def test_a_matchup_counts_the_lines_as_of_its_play_not_after() -> None:
+    later = play(6, "A.Passer pass short left to C.Catcher for 5 yards.", "pass_reception", yards_gained=5)
+    ledger = _ledger()
+    events = ledger.absorb([*_DRIVE, later])
+    touchdown = next(event for event in events if event.play == 5)
+    matchup = touchdown.summary.matchup
+    assert matchup is not None and matchup.first.line.attempts == 3  # not the fourth, thrown after it
+    passer = ledger.line("A.Passer")
+    assert passer is not None and passer.attempts == 4
+
+
+@pytest.mark.parametrize(
+    "unmatched",
+    [
+        play(6, "A.Passer pass incomplete short left to C.Catcher.", "pass_incompletion"),
+        play(6, "B.Back up the middle for 4 yards, TOUCHDOWN.", "rushing_touchdown", touchdown=True),
+        play(6, "A.Passer pass short right to C.Catcher for 9 yards.", "pass_reception", yards_gained=9),
+        # A flag wiped it out.
+        play(6, "A.Passer sacked at PIT 30 for -6 yards (E.End). PENALTY on CIN-K.Corner, Holding, 5 yards, enforced"
+             " at PIT 36 - No Play.", "penalty", penalty=True),
+        # A sack whose words name no sacker.
+        play(6, "A.Passer sacked at PIT 30 for -6 yards ().", "sack", yards_gained=-6),
+        # A lost fumble recovered by a club neither side is, or with no fumbler named.
+        play(6, "B.Back up the middle for 2 yards. B.Back FUMBLES, RECOVERED by NYJ-Z.Nobody.",
+             "fumble_recovery_opponent", fumble_lost=True),
+        play(6, "B.Back up the middle for 2 yards. FUMBLES, RECOVERED by CIN-F.Lineman.",
+             "fumble_recovery_opponent", fumble_lost=True),
+        # No side to put the players on.
+        play(6, "A.Passer sacked at PIT 30 for -6 yards (E.End).", "sack", offense=None),
+        # A ruling's words are the play's story.
+        play(6, "A.Passer pass deep left intended for C.Catcher INTERCEPTED by D.Back at CIN 10. D.Back to CIN 10 for"
+             " no gain.The Replay Official reviewed the interception ruling, and the play was Upheld.",
+             "pass_interception_return", interception=True),
+    ],
+)  # fmt: skip
+def test_only_a_play_with_a_clear_winner_and_loser_both_named_has_a_matchup(unmatched: FootballPlay) -> None:
+    assert _matchup(unmatched) is None

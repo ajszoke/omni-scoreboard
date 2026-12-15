@@ -14,16 +14,18 @@ or the scoring side's.
 - quad_128x64 : the 40px team block beside a state module (the quarter and clock, the down and
   distance, and the spot of the ball, red inside the 20), over NBA's faint divider on row 40 and a strip
   with the last play under it: a headline colored by what kind of play it was, and a detail line. Either
-  line marquees when too long. While no caption is up, the strip shows the panel the payload names
-  (`StripPanel`, drawn by `omni.renderers.football_strip`): what's next at a break, the line score, the
-  team stats, the passers, or the players in the latest plays.
+  line marquees when too long. A play with a winner and a loser (an interception, a lost fumble, a sack, a
+  touchdown pass) turns to its two players every other 6 s, each beside his team's code in green or red
+  (`omni.renderers.football_strip`). While no caption is up, the strip shows the panel the payload names
+  (`StripPanel`): what's next at a break, the line score, the team stats, the passers, or the players in
+  the latest plays.
 - stack_64x64 : the two team rows over a status band: the quarter and clock, then the down and
-  distance beside the spot. COMPROMISE: no play strip, so no captions or panels: the band
+  distance beside the spot. COMPROMISE: no play strip, so no captions, matchups or panels: the band
   fills the rows under the team rows, and no line has room for a panel; big plays get their own card.
 - single_64x32: an explicit COMPROMISE. Each 16px row carries the color bar, the meter, one lane of
   2px dots (timeouts, then challenges), a small football, the abbreviation and the score, with a
   column on the right stacking quarter, clock, down and distance, and the spot. No play strip, so no
-  captions or panels.
+  captions, matchups or panels.
 
 At an interval (end of a quarter, halftime) there is no next snap, so the down, distance, spot and
 clock give way to a label (``END`` / ``1st``, or ``END`` / ``REG`` at a tied regulation's end).
@@ -69,11 +71,11 @@ from omni.renderers import alternation
 from omni.renderers.canvas import Canvas
 from omni.renderers.font import rasterize
 from omni.renderers.context import RenderContext
-from omni.renderers.football_strip import draw_strip_panel
+from omni.renderers.football_strip import draw_matchup, draw_strip_panel, matchup_up
 from omni.renderers.line_score import RHE_BIG_FONT
 from omni.renderers.team_row import draw_treated_mark
 from omni.renderers.text import draw_centered, draw_right_aligned, text_width
-from omni.renderers.text_lane import Marquee, TextLane, draw_text_lane
+from omni.renderers.text_lane import TextLane, draw_text_lane
 from omni.renderers.visual_treatment import resolve_matchup_treatment
 from omni.renderers.win_meter import draw_win_meter
 
@@ -386,7 +388,7 @@ def _word_rows(words: tuple[str, ...], rows: tuple[int, int]) -> list[tuple[str,
 
 # The profiles whose card draws the play strip; the others make the documented compromise without one.
 STRIP_PROFILES = frozenset({PanelProfile.QUAD_128X64})
-NO_STRIP_NOTE = "stack and single: no play strip, so no captions or stat panels (plays are logged, not shown)"
+NO_STRIP_NOTE = "stack and single: no play strip, so no captions, matchups or stat panels (plays are logged, not shown)"
 
 
 class LiveFootballRenderer:
@@ -445,7 +447,7 @@ class LiveFootballRenderer:
         self._quad_state_module(canvas, game, state, _interval_words(state, payload, context.now))
         canvas.fill_rect(0, _QUAD_DIVIDER_Y, 128, 1, _DIVIDER)
         if payload.last_play is not None:
-            self._play_strip(canvas, payload.last_play, now=context.now, marquee=context.marquee)
+            self._play_strip(canvas, context, game, payload.last_play)
         elif payload.panel is not None and payload.panel is not StripPanel.NEXT:
             draw_strip_panel(canvas, context, game, state, payload.box, payload.panel)
         else:  # what's next at a break takes the empty strip; a caption, while up, keeps it
@@ -476,11 +478,16 @@ class LiveFootballRenderer:
         if spot is not None:
             _draw_pieces_centered(canvas, left, right, _QUAD_SPOT_Y, spot, _RED if state.in_red_zone else _YELLOW)
 
-    def _play_strip(self, canvas: Canvas, play: PlaySummary, *, now: datetime, marquee: Marquee) -> None:
-        """The last play across the bottom: its headline in the play's color, the detail a size down in white.
+    def _play_strip(self, canvas: Canvas, context: RenderContext, game: TeamGame, play: PlaySummary) -> None:
+        """The last play across the bottom: its headline in the play's color, the detail a size down in white; or,
+        every other 6 s of a play with a winner and a loser, its two players (`draw_matchup`).
 
         A headline one letter too long for the strip ("24 YARD PASS, 1ST DOWN") would scroll, so one that overflows
         says its yardage short ("24 YD PASS, 1ST DOWN") and scrolls only if it still doesn't fit."""
+        if play.matchup is not None and matchup_up(context, play):
+            draw_matchup(canvas, context, game, play.matchup)
+            return
+        now, marquee = context.now, context.marquee
         headline = TextLane(x=0, y=_QUAD_HEADLINE_Y, width=128, font=_SCORE_FONT, style=marquee.style)
         words = play.headline
         if text_width(words, _SCORE_FONT) > headline.width:

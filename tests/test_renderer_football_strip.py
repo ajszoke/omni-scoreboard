@@ -1,4 +1,4 @@
-"""The quad's NFL play strip with no caption up: goldens and behavior.
+"""The quad's NFL play strip with no caption up, and a caption's players: goldens and behavior.
 
 Every number here is synthetic, a typed fixture: no provider's data. PIT is away, CIN home.
 """
@@ -16,16 +16,23 @@ from omni.core.clock import MonotonicTime
 from omni.core.enum import HomeAway, PanelProfile
 from omni.domain.baseball import WinProbability
 from omni.domain.basketball import BySide
-from omni.domain.football import FootballGameState, FootballInterval
-from omni.domain.football_box import FootballBox, PlayerGameLine, TeamGameStats
+from omni.domain.football import FootballGameState, FootballInterval, PlaySummary, PlayTone
+from omni.domain.football_box import (
+    FootballBox,
+    MatchupLine,
+    PlayerGameLine,
+    PlayMatchup,
+    PlayRole,
+    TeamGameStats,
+)
 from omni.panels.geometry import geometry_for
 from omni.renderers.canvas import RecordingCanvas
 from omni.renderers.context import RenderContext
-from omni.renderers.football_strip import passer_stats, player_stats
+from omni.renderers.football_strip import matchup_up, passer_stats, player_stats, role_stats
 from omni.renderers.live_football import LiveFootballRenderer
 from omni.renderers.pillow_canvas import PillowCanvas
 from omni.renderers.text_lane import LaneClock, Marquee
-from tests.football_fixtures import T, live_football_card
+from tests.football_fixtures import ALL_PROFILES, T, live_football_card
 from tests.test_renderer_live_football import LOGOS, STATES, _assert_matches_golden
 
 A, H = HomeAway.AWAY, HomeAway.HOME
@@ -254,3 +261,128 @@ def test_a_panel_without_its_numbers_draws_nothing() -> None:
         draw_strip_panel(canvas, context, nfl_game(), DRIVE, None, panel)
         draw_strip_panel(canvas, context, nfl_game(), DRIVE, FootballBox(), panel)
     assert canvas.ops == []
+
+
+# --- a caption's players ---------------------------------------------------------------------------------------
+
+
+def _summary(headline: str, detail: str, tone: PlayTone, first: MatchupLine, second: MatchupLine) -> PlaySummary:
+    return PlaySummary(tone=tone, headline=headline, detail=detail, matchup=PlayMatchup(first=first, second=second))
+
+
+MATCHUPS = {
+    "interception": _summary(
+        "INTERCEPTION",
+        "A.Rodgers pass deep left intended for D.Metcalf INTERCEPTED by J.Battle at CIN 10.",
+        PlayTone.TURNOVER,
+        MatchupLine(won=False, role=PlayRole.PASSER, line=dataclasses.replace(ROGERS, completions=14, attempts=22)),
+        MatchupLine(won=True, role=PlayRole.INTERCEPTOR, line=BATTLE),
+    ),
+    "sack": _summary(
+        "6 YARD SACK",
+        "J.Burrow sacked at CIN 30 for -6 yards (T.Watt).",
+        PlayTone.STANDARD,
+        MatchupLine(won=False, role=PlayRole.SACKED, line=dataclasses.replace(BURROW, completions=17, attempts=25)),
+        MatchupLine(won=True, role=PlayRole.SACKER, line=PlayerGameLine(name="T.Watt", side=A, tackles=4, sacks=1.5)),
+    ),
+    "fumble_lost": _summary(
+        "FUMBLE LOST",
+        "J.Warren right tackle to CIN 20 for 3 yards (L.Wilson). J.Warren FUMBLES (L.Wilson), RECOVERED by"
+        " CIN-T.Hendrickson at CIN 20.",
+        PlayTone.TURNOVER,
+        MatchupLine(
+            won=False,
+            role=PlayRole.FUMBLER,
+            line=PlayerGameLine(name="J.Warren", side=A, carries=11, rushing_yards=54, fumbles=1),
+        ),
+        MatchupLine(
+            won=True,
+            role=PlayRole.RECOVERER,
+            line=PlayerGameLine(name="T.Hendrickson", side=H, tackles=6, recoveries=1),
+        ),
+    ),
+    "touchdown_pass": _summary(
+        "TOUCHDOWN PIT",
+        "A.Rodgers pass short right to D.Metcalf for 18 yards, TOUCHDOWN.",
+        PlayTone.SCORE,
+        MatchupLine(won=True, role=PlayRole.PASSER, line=ROGERS),
+        MatchupLine(won=True, role=PlayRole.RECEIVER, line=METCALF),
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(MATCHUPS))
+def test_golden_a_play_s_players_take_the_strip_s_second_6_s(name: str) -> None:
+    card = live_football_card(DRIVE, last_play=MATCHUPS[name], win_probability=DRIVE_METER, box=DRIVE_BOX)
+    _assert_matches_golden(_render(card, up=6.0), f"live_football_matchup_{name}_quad_128x64.png")
+
+
+def test_a_play_s_words_hold_its_first_6_s_and_its_players_the_next() -> None:
+    play = MATCHUPS["interception"]
+    card = live_football_card(DRIVE, last_play=play)
+    words, players = _texts(card, up=5.9), _texts(card, up=6.0)
+    assert "INTERCEPTION" in words and "J.Battle" not in words
+    assert "INTERCEPTION" not in players and ["A.Rodgers", "J.Battle"] == [t for t in players if t[1:2] == "."]
+    assert "INTERCEPTION" in _texts(card, up=12.0)  # and so on, by turns
+
+
+def test_without_a_lane_clock_the_render_clock_takes_turns() -> None:
+    play = MATCHUPS["sack"]
+    context = RenderContext(profile=QUAD, now=T)  # its 6 s turn is the words'
+    assert not matchup_up(context, play)
+    later = RenderContext(profile=QUAD, now=T.replace(second=6))
+    assert matchup_up(later, play)
+    assert not matchup_up(later, dataclasses.replace(play, matchup=None))
+
+
+@pytest.mark.parametrize("profile", [PanelProfile.STACK_64X64, PanelProfile.SINGLE_64X32])
+def test_the_small_boards_show_no_matchup(profile: PanelProfile) -> None:
+    play = MATCHUPS["touchdown_pass"]
+    shown = _texts(live_football_card(DRIVE, last_play=play), profile, up=6.0)
+    assert "A.Rodgers" not in shown and "D.Metcalf" not in shown
+
+
+def test_a_name_too_long_for_its_row_scrolls_before_the_stats_held_still() -> None:
+    long_name = PlayerGameLine(name="J.Smith-Njigbaghenson", side=H, tackles=6, recoveries=1)
+    play = dataclasses.replace(
+        MATCHUPS["fumble_lost"],
+        matchup=PlayMatchup(
+            first=MATCHUPS["fumble_lost"].matchup.first,  # type: ignore[union-attr]
+            second=MatchupLine(won=True, role=PlayRole.RECOVERER, line=long_name),
+        ),
+    )
+    card = live_football_card(DRIVE, last_play=play)
+    canvas = RecordingCanvas(128, 64)
+    _draw(card, canvas, QUAD, 6.0)
+    stats = [op for op in canvas.texts() if op.text.replace(THIN, " ") == "1 FR 6 TKL"]
+    assert len(stats) == 1 and stats[0].x > 60
+    (name,) = [op.text for op in canvas.texts() if op.x == 18 and op.y == 55]
+    assert name != long_name.name and name in long_name.name  # the lane's view of it, clipped to the room
+
+
+@pytest.mark.parametrize(
+    ("won", "role", "line", "stats"),
+    [
+        (False, PlayRole.PASSER, ROGERS, "1 INT 18/27"),
+        (True, PlayRole.PASSER, ROGERS, "2 TD 241 YDS"),
+        (True, PlayRole.RECEIVER, METCALF, "1 TD 88 YDS"),
+        (True, PlayRole.INTERCEPTOR, BATTLE, "1 INT 4 TKL"),
+        (True, PlayRole.INTERCEPTOR, dataclasses.replace(BATTLE, tackles=0), "1 INT"),
+        (False, PlayRole.SACKED, BURROW, "3 SKD 22/31"),
+        (True, PlayRole.SACKER, PlayerGameLine(name="T.Watt", side=A, sacks=0.5), "0.5 SCK"),
+        (False, PlayRole.FUMBLER, dataclasses.replace(BURROW, fumbles=1), "1 FUM 22/31"),
+        (False, PlayRole.FUMBLER, PlayerGameLine(name="J.Warren", side=A, rushing_yards=54, fumbles=1), "1 FUM 54 YDS"),
+        (True, PlayRole.RECOVERER, PlayerGameLine(name="T.Hendrickson", side=H, recoveries=1), "1 FR"),
+    ],
+)
+def test_a_player_s_part_in_a_play_leads_with_its_telling_stat(
+    won: bool, role: PlayRole, line: PlayerGameLine, stats: str
+) -> None:
+    assert role_stats(MatchupLine(won=won, role=role, line=line)).replace(THIN, " ") == stats
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+def test_a_play_without_a_matchup_keeps_its_words(profile: PanelProfile) -> None:
+    play = dataclasses.replace(MATCHUPS["interception"], matchup=None)
+    shown = _texts(live_football_card(DRIVE, last_play=play), profile, up=6.0)
+    assert "J.Battle" not in shown and ("INTERCEPTION" in shown) is (profile is QUAD)

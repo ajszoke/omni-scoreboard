@@ -12,6 +12,7 @@ from enum import Enum
 
 from omni.core.enum import HomeAway, StrEnumMixin
 from omni.domain.coverage import CoverageMap
+from omni.domain.football_box import PlayMatchup
 
 __all__ = [
     "CHALLENGES_PER_GAME",
@@ -67,11 +68,14 @@ class PlayTone(StrEnumMixin, str, Enum):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PlaySummary:
-    """The last play, already put into a board's words: a short headline and an optional detail line."""
+    """The last play, already put into a board's words: a short headline and an optional detail line. A play with a
+    clear winner and loser carries its two players' lines as of it (``matchup``), which a board with room shows
+    by turns with its words."""
 
     tone: PlayTone
     headline: str
     detail: str | None = None
+    matchup: PlayMatchup | None = None
 
     def __post_init__(self) -> None:
         if not self.headline:

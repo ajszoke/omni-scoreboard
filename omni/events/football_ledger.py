@@ -13,14 +13,16 @@ feed carries no counts: a club's timeout reads "Timeout #2 by PIT", and a lost c
 a kick left the ball (`after_kick`), as the live feed's rows carry no spot for after the play.
 
 What a board shows of the game's numbers (`box`) is counted from the plays as well: the line score, each team's totals,
-each side's passer, and the players in the latest plays.
+each side's passer, and the players in the latest plays. A play with a clear winner and loser (an interception, a lost
+fumble, a sack, a touchdown pass) carries its two players' lines as of that play in its summary (`PlayMatchup`), when
+its words name both.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from omni.core.enum import HomeAway
 from omni.domain.basketball import BySide
@@ -34,7 +36,14 @@ from omni.domain.football import (
     other_side,
 )
 from omni.domain.football_basis import KickoffReason
-from omni.domain.football_box import FootballBox, PlayerGameLine, TeamGameStats
+from omni.domain.football_box import (
+    FootballBox,
+    MatchupLine,
+    PlayerGameLine,
+    PlayMatchup,
+    PlayRole,
+    TeamGameStats,
+)
 from omni.domain.teams import Team
 from omni.events.football import (
     _NAME,
@@ -634,6 +643,8 @@ class PlayLedger:
             return None
         kind, summary = summarized
         players = self._players_line(play) if kind is FootballEventKind.PLAY else None
+        if kind is FootballEventKind.PLAY and (matchup := self._matchup(play)) is not None:
+            summary = replace(summary, matchup=matchup)
         return FootballEvent(
             key=f"{play.number}:{kind.value}",
             kind=kind,
@@ -692,10 +703,15 @@ class PlayLedger:
         return self._sides.get(abbreviation) if abbreviation is not None else None
 
     def _recount(self) -> None:
+        self._totals = self._through(self.latest)
+
+    def _through(self, number: int) -> _Totals:
+        """The players' totals as of play ``number``: every play up to it, and none after."""
         totals = _Totals()
         for play in self._plays.values():
-            _credit(play, totals, self._sides.get(play.offense or ""), self._side_coded)
-        self._totals = totals
+            if play.number <= number:
+                _credit(play, totals, self._sides.get(play.offense or ""), self._side_coded)
+        return totals
 
     # --- the game's numbers ---------------------------------------------------------------------------------------
 
@@ -787,6 +803,50 @@ class PlayLedger:
             )
 
         return BySide(stats(HomeAway.AWAY), stats(HomeAway.HOME))
+
+    def _matchup(self, play: FootballPlay) -> PlayMatchup | None:
+        """A play's winner and loser, by their lines as of it: an interception's passer and interceptor, a lost
+        fumble's fumbler and recoverer, a sack's passer and sacker (the first named), a touchdown pass's passer and
+        receiver (both the scoring side's). None for any other play, one a ruling or a flag wiped out, or one whose
+        words don't name both, or whose sides can't be told."""
+        text = play.text
+        offense = self._sides.get(play.offense or "")
+        if text.nullified or text.review is not None or offense is None:
+            return None
+        words = text.standing.split("PENALTY")[0]
+        defense = other_side(offense)
+        pair: tuple[tuple[str, HomeAway, bool, PlayRole], tuple[str, HomeAway, bool, PlayRole]] | None = None
+        recovered = list(_RECOVERY.finditer(words))
+        fumbled = _FUMBLE.search(words)
+        if (intercepted := _INTERCEPTED.search(words)) is not None:
+            pair = (
+                (intercepted["passer"], offense, False, PlayRole.PASSER),
+                (intercepted["defender"], defense, True, PlayRole.INTERCEPTOR),
+            )
+        elif play.fumble_lost and fumbled is not None and recovered:
+            winner = self._side_coded(recovered[-1]["club"])
+            if winner is None:
+                return None
+            pair = (
+                (fumbled["player"], other_side(winner), False, PlayRole.FUMBLER),
+                (recovered[-1]["player"], winner, True, PlayRole.RECOVERER),
+            )
+        elif (sacked := _SACK.search(words)) is not None and (sackers := _NAMES.findall(sacked["by"])):
+            pair = ((sacked["passer"], offense, False, PlayRole.SACKED), (sackers[0], defense, True, PlayRole.SACKER))
+        elif play.touchdown and not play.fumble_lost and (caught := _PASS.search(words)) is not None:
+            pair = (
+                (caught["passer"], offense, True, PlayRole.PASSER),
+                (caught["catcher"], offense, True, PlayRole.RECEIVER),
+            )
+        if pair is None:
+            return None
+        totals = self._through(play.number)
+        lines = []
+        for name, side, won, role in pair:
+            line = totals.game_line(name, side)
+            assert line is not None  # the play itself named him
+            lines.append(MatchupLine(won=won, role=role, line=line))
+        return PlayMatchup(first=lines[0], second=lines[1])
 
 
 def _points(play: FootballPlay) -> int:
