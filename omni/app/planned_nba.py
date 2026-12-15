@@ -467,7 +467,11 @@ class PlannedNba:
             season = self._season = _Season(today)
         if not season.done:
             key = PollKey(PollSource.SEASON_RESULTS, self._scope(today))
-            wants[key] = _Want(self._season_page(key, season), PollPriority.BACKFILL, today)
+            # Until this process has a read, every card goes without records, and a busy night's live reads can fill
+            # the minute past what backfill may use for hours: the first read is a handful of pages, so it goes as a
+            # normal read. Each later day's refresh only freshens records already shown, so it waits as backfill.
+            priority = PollPriority.NORMAL if self._results is None else PollPriority.BACKFILL
+            wants[key] = _Want(self._season_page(key, season), priority, today)
         return wants
 
     def _still_playing(self, yesterday: date, today: date, at: ClockReading) -> bool:
