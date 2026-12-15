@@ -15,7 +15,11 @@ from omni.renderers.canvas import Canvas
 from omni.renderers.text import text_width
 from omni.renderers.text_lane import Marquee, TextLane, draw_text_lane
 
-__all__ = ["PANEL_X", "PanelEntry", "draw_name_with_stats", "draw_panel_entry"]
+__all__ = ["PANEL_X", "STATS_TEAL", "PanelEntry", "draw_name_with_stats", "draw_panel_entry"]
+
+# A player's stats beside or under his name, on every card that names one: the pregame cards' records and
+# probable pitchers, NBA's player lines, and the NFL strip's players.
+STATS_TEAL = RGBColor(50, 180, 180)
 
 # The quad's right-hand panel: a column of name-over-stats entries beside the line score.
 PANEL_X = 72  # clear of the line score's widest columns

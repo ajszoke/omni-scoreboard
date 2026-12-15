@@ -26,11 +26,13 @@ from omni.domain.football_box import (
     TeamGameStats,
 )
 from omni.panels.geometry import geometry_for
+from omni.renderers import basketball_pregame, live_basketball
 from omni.renderers.canvas import RecordingCanvas
 from omni.renderers.context import RenderContext
 from omni.renderers.football_strip import matchup_up, passer_stats, player_stats, role_stats
 from omni.renderers.live_football import LiveFootballRenderer
 from omni.renderers.pillow_canvas import PillowCanvas
+from omni.renderers.player_lines import STATS_TEAL
 from omni.renderers.text_lane import LaneClock, Marquee
 from tests.football_fixtures import ALL_PROFILES, T, live_football_card
 from tests.test_renderer_live_football import LOGOS, STATES, _assert_matches_golden
@@ -235,6 +237,20 @@ def test_a_side_with_no_passer_yet_leaves_its_row_empty() -> None:
     lone = FootballBox(passers=BySide(None, BURROW))
     shown = _texts(live_football_card(DRIVE, box=lone, panel=StripPanel.PASSERS), up=None)
     assert "J.Burrow" in shown and "A.Rodgers" not in shown
+
+
+@pytest.mark.parametrize("panel", [StripPanel.PASSERS, StripPanel.RECENT])
+def test_a_player_s_stats_draw_in_the_teal_every_card_s_stats_share(panel: StripPanel) -> None:
+    canvas = RecordingCanvas(128, 64)
+    _draw(live_football_card(DRIVE, box=DRIVE_BOX, panel=panel), canvas, QUAD, None)
+    stats = [op for op in canvas.texts() if op.y >= 41 and any(ch.isdigit() for ch in op.text)]
+    assert len(stats) == 2 and {op.color for op in stats} == {STATS_TEAL}
+
+
+def test_nba_s_own_copies_of_the_stats_teal_match_the_shared_one() -> None:
+    # NBA's renderers keep a private copy each; the board's stats read as one color only while they agree.
+    assert live_basketball._STATS_TEAL == STATS_TEAL
+    assert basketball_pregame._STATS_TEAL == STATS_TEAL
 
 
 def test_a_passer_line_rates_him_only_from_his_fifth_attempt() -> None:

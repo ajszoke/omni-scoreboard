@@ -8,7 +8,7 @@ The strip sits under the team rows and holds one panel at a time (`StripPanel`),
 - **The team stats**, as NBA's box-score table: total yards, net passing and rushing yards, first downs, turnovers,
   and penalties with their yards (``7-55``).
 - **The passers**, away over home, and **the players in the latest plays**, one a side where both have one: each line
-  modeled on the baseball card's pitcher line, the name in white with the stats a size smaller in yellow beside it,
+  modeled on the baseball card's pitcher line, the name in white with the stats a size smaller in teal beside it,
   after the team's code in gray. A passer's line is ``18/27 241 YDS 2 TD 1 INT 104.1 RTG``, the rating once he has
   thrown `RATING_MIN_ATTEMPTS` passes; anyone else's leads with what he mostly did. Stats too long for the room left
   scroll, the name holding still, as NBA's player lines do.
@@ -33,7 +33,7 @@ from omni.domain.football_box import FootballBox, MatchupLine, PlayerGameLine, P
 from omni.domain.teams import Team
 from omni.renderers.canvas import Canvas
 from omni.renderers.context import RenderContext
-from omni.renderers.player_lines import draw_name_with_stats
+from omni.renderers.player_lines import STATS_TEAL, draw_name_with_stats
 from omni.renderers.text import draw_centered, draw_right_aligned, text_width
 from omni.renderers.text_lane import TextLane, draw_text_lane
 
@@ -55,7 +55,6 @@ _SECONDARY = RGBColor(180, 180, 180)
 _LOSER = RGBColor(110, 110, 110)
 _GREEN = RGBColor(60, 220, 90)
 _RED = RGBColor(255, 50, 50)
-_TEAL = RGBColor(50, 180, 180)  # NBA's caption stats
 
 _THIN = "\N{THIN SPACE}"  # half a space in 4x6 and 5x7, between a number and its label
 _REGULATION_PERIODS = 4
@@ -161,7 +160,7 @@ def _team_stats(canvas: Canvas, game: TeamGame, teams: BySide[TeamGameStats]) ->
 
 
 def _player_rows(canvas: Canvas, context: RenderContext, game: TeamGame, *lines: PlayerGameLine | None) -> None:
-    """Up to two players' lines, one a row: the team's code (gray), the name (white), then the stats (yellow), a
+    """Up to two players' lines, one a row: the team's code (gray), the name (white), then the stats (teal), a
     size smaller on the name's baseline, scrolling when they overflow while the name holds still."""
     code_x, code_drop = _PLAYER_CODE
     for line, y in zip(lines, (_PLAYER_Y.away, _PLAYER_Y.home)):
@@ -176,7 +175,7 @@ def _player_rows(canvas: Canvas, context: RenderContext, game: TeamGame, *lines:
             y=y,
             right=128,
             name_color=_WHITE,
-            stats_color=_GOLD,
+            stats_color=STATS_TEAL,
             now=context.now,
             marquee=context.marquee,
         )
@@ -253,13 +252,13 @@ def _matchup_row(canvas: Canvas, context: RenderContext, y: int, entry: MatchupL
     space = text_width(" ", font)
     if text_width(f"{line.name} {stats}", font) - 1 <= 128 - _NAME_X:
         canvas.text(_NAME_X, y, line.name, _WHITE, font=font)
-        canvas.text(_NAME_X + text_width(line.name, font) + space, y, stats, _TEAL, font=font)
+        canvas.text(_NAME_X + text_width(line.name, font) + space, y, stats, STATS_TEAL, font=font)
         return
     room = 128 - _NAME_X - text_width(stats, font) - space
     marquee = context.marquee
     lane = TextLane(x=_NAME_X, y=y, width=room, font=font, style=marquee.style)
     draw_text_lane(canvas, lane, line.name, _WHITE, now=context.now, clock=marquee.clock)
-    canvas.text(_NAME_X + room + space, y, stats, _TEAL, font=font)
+    canvas.text(_NAME_X + room + space, y, stats, STATS_TEAL, font=font)
 
 
 def role_stats(entry: MatchupLine) -> str:
