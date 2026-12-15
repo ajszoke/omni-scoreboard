@@ -12,10 +12,10 @@ beside the score of the side with the ball. A kickoff, or the try after a touchd
 or the scoring side's.
 
 - quad_128x64 : the 40px team block beside a state module (the quarter and clock, the down and
-  distance, and the spot of the ball, red inside the 20), over NBA's faint divider on row 40 and a strip
-  with the last play under it: a headline colored by what kind of play it was, and a detail line. Either
-  line marquees when too long. A play with a winner and a loser (an interception, a lost fumble, a sack, a
-  touchdown pass) turns to its two players every other 6 s, each beside his team's code in green or red
+  distance, and the spot of the ball, red inside the 20), over a 24px strip with the last play: a
+  headline colored by what kind of play it was, and a detail line. Either line marquees when too long. A
+  play with a winner and a loser (an interception, a lost fumble, a sack, a touchdown pass) turns to its
+  two players every other 6 s, each beside his team's code in green or red
   (`omni.renderers.football_strip`). While no caption is up, between plays, at any break or at the final,
   the strip shows the panel the payload names (`StripPanel`): what's next at a break, the line score, the
   team stats, the passers, or the players in the latest plays. A final's field keeps its score and its
@@ -90,7 +90,6 @@ _LOSER = RGBColor(110, 110, 110)  # a final's loser, dimmed as on the baseball f
 _GREEN = RGBColor(60, 220, 90)
 _DIM = RGBColor(60, 60, 60)
 _BALL = RGBColor(255, 120, 0)  # the legacy possession marker's orange
-_DIVIDER = RGBColor(55, 55, 55)  # the NBA card's, between the field and the strip
 
 _TONE_COLOR = {
     PlayTone.STANDARD: _WHITE,
@@ -130,7 +129,6 @@ _QUAD_PERIOD_Y = 1
 _QUAD_DOWN_Y = 15
 _QUAD_SPOT_Y = 29
 _QUAD_INTERVAL_Y = (5, 21)
-_QUAD_DIVIDER_Y = 40  # one row, under the home row's last
 _QUAD_HEADLINE_Y = 42
 _QUAD_DETAIL_Y = 55
 _QUAD_NEXT_Y = (42, 53)  # what's next at a break: two lines of the headline's face, in the strip's place
@@ -446,7 +444,6 @@ class LiveFootballRenderer:
         if (meter := _meter(state, payload)) is not None:
             draw_win_meter(canvas, treatment, meter)
         self._quad_state_module(canvas, game, state, _interval_words(state, payload, context.now))
-        canvas.fill_rect(0, _QUAD_DIVIDER_Y, 128, 1, _DIVIDER)
         if payload.last_play is not None:
             self._play_strip(canvas, context, game, payload.last_play)
         elif payload.panel is not None and payload.panel is not StripPanel.NEXT:

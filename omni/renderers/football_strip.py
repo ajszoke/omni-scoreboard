@@ -1,7 +1,6 @@
 """The quad's NFL play strip when no caption is up, and a caption's players: the panels and the matchup rows.
 
-The strip sits under the card's faint divider, NBA's, and holds one panel at a time (`StripPanel`), the one the
-payload names:
+The strip sits under the team rows and holds one panel at a time (`StripPanel`), the one the payload names:
 
 - **The line score**, NBA's layout: the quarters' headers over each side's points, the period under way (or just
   ended) gold, none at the half or a final; a period not yet reached reads ``-``. Overtime adds a column (``OT``, or
