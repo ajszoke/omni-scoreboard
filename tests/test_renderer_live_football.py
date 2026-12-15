@@ -250,7 +250,7 @@ def test_an_end_of_quarter_shows_which_quarter_and_no_clock_or_down(profile: Pan
         period=1, clock_seconds=0, away_score=7, home_score=0, interval=FootballInterval.END_OF_QUARTER
     )
     texts = _texts(state, profile)
-    assert "END" in " ".join(texts) and "1st" in " ".join(texts)
+    assert "END" in " ".join(texts) and "1st" in "".join(texts)  # the suffix drawn raised, apart from its number
     assert "0:00" not in texts and "&" not in texts
 
 
@@ -383,13 +383,14 @@ def test_a_kickoff_whose_kicker_is_unknown_still_names_itself(profile: PanelProf
 
 @pytest.mark.parametrize("profile", ALL_PROFILES)
 def test_the_final_says_so_and_names_overtime(profile: PanelProfile) -> None:
+    final = "F" if profile is PanelProfile.SINGLE_64X32 else "FINAL"  # the single's, as NBA's, a big F
     state, _, _ = STATES["final"]
-    assert "FINAL" in " ".join(_texts(state, profile))
+    assert final in _texts(state, profile)
     overtime = FootballGameState(
         period=5, clock_seconds=0, away_score=23, home_score=20, interval=FootballInterval.FINAL
     )
-    joined = " ".join(_texts(overtime, profile))
-    assert "FINAL" in joined and "OT" in joined
+    named = ["FINAL/OT"] if profile is PanelProfile.STACK_64X64 else [final, "OT"]  # the stack's on one line
+    assert _texts(overtime, profile)[-len(named) :] == named
 
 
 _HALF = FootballGameState(
@@ -517,6 +518,7 @@ def test_a_trys_ball_sits_with_the_side_that_scored(profile: PanelProfile) -> No
 
 # --- what's next at a break that a kickoff ends --------------------------------------------------------------
 
+_SUFFIXES = {"st", "nd", "rd", "th"}
 _REGULATION_END = FootballGameState(
     period=4, clock_seconds=0, away_score=20, home_score=20, interval=FootballInterval.END_OF_QUARTER
 )
@@ -600,27 +602,28 @@ def test_the_end_of_a_tied_regulation_says_overtimes_coin_toss_comes_next(profil
     assert _white_lines(_ops(decided, profile), profile) == []
 
 
-def _end_label(profile: PanelProfile, ended: str) -> list[str]:
-    """An end-of label's words as ``profile`` sets them: side by side on the stack, stacked on the others."""
-    return [f"END {ended}"] if profile is PanelProfile.STACK_64X64 else ["END", ended]
+def _end_label(ended: str) -> str:
+    """An end-of label's words, run together: the stack sets them side by side, the others stacked, and a period's
+    suffix is drawn apart from its number (where each goes: `tests.test_renderer_football_interlace`)."""
+    return f"END{ended}"
 
 
-def _label(state: FootballGameState, profile: PanelProfile) -> list[str]:
-    return [op.text for op in _ops(state, profile).texts() if op.color == YELLOW]
+def _label(state: FootballGameState, profile: PanelProfile) -> str:
+    return "".join(op.text for op in _ops(state, profile).texts() if op.color == YELLOW).replace(" ", "")
 
 
 @pytest.mark.parametrize("profile", ALL_PROFILES)
 def test_the_end_of_a_tied_regulation_is_labeled_regulations_end(profile: PanelProfile) -> None:
-    assert _label(_REGULATION_END, profile) == _end_label(profile, "REG")
+    assert _label(_REGULATION_END, profile) == _end_label("REG")
     decided = dataclasses.replace(_REGULATION_END, home_score=23)  # not overtime's lead-in: the quarter's end
-    assert _label(decided, profile) == _end_label(profile, "4th")
+    assert _label(decided, profile) == _end_label("4th")
 
 
 @pytest.mark.parametrize("profile", ALL_PROFILES)
 @pytest.mark.parametrize(("period", "named"), [(5, "OT"), (6, "2OT")])
 def test_a_tied_overtime_periods_end_still_names_its_overtime(profile: PanelProfile, period: int, named: str) -> None:
     tied = dataclasses.replace(_REGULATION_END, period=period)
-    assert _label(tied, profile) == _end_label(profile, named)
+    assert _label(tied, profile) == _end_label(named)
     assert _white_lines(_ops(tied, profile), profile) == []  # the next overtime carries on: no toss
 
 
@@ -632,8 +635,8 @@ def test_a_halftime_whose_receiver_isnt_known_shows_its_label_alone_as_before(pr
         period=1, clock_seconds=0, away_score=7, home_score=0, interval=FootballInterval.END_OF_QUARTER
     )
 
-    def label_rows(state: FootballGameState) -> list[int]:
-        return [op.y for op in _ops(state, profile).texts() if op.color == YELLOW]
+    def label_rows(state: FootballGameState) -> set[int]:  # each line's row; a raised suffix sits off its line's
+        return {op.y for op in _ops(state, profile).texts() if op.color == YELLOW and op.text not in _SUFFIXES}
 
     assert label_rows(unknown) == label_rows(quarter)  # where a break's label stands with nothing under it
 

@@ -34,6 +34,16 @@ Halftime keeps the challenges (they last the game) but not the timeouts, which s
 settles the meter, full for the winner (even on a tie), and dims the loser's abbreviation and score as
 the baseball final does; the marks stay in full color.
 
+A break's label and the final's sit where the NBA card's do, in its faces and its gold, so the board can cut
+between the two leagues' cards without the words moving: on the quad centered right of NBA's score column,
+``FINAL`` in the bold face and a period's suffix raised; on the stack along NBA's clock line, the team rows
+taking NBA's rows so the home tile ends a row above it; on the single in NBA's module, the final a big ``F``
+(over its overtime, ``OT``). The final takes NBA's score column as well, on every profile: the scores in NBA's
+face and place, and on the single the abbreviation where NBA's code goes. A final shows no timeouts,
+challenges or ball, since the game is over. COMPROMISE: at a break the scores keep their live places, as the
+ball and the allowances beside them still can show; and on the single, a label with what's next under it keeps
+the column's top two lines, as NBA's rows would sit on what's next.
+
 No one has the ball over halftime or before overtime, so no football shows. In its place the card says
 what's next, in white under the label: who receives the second half's kickoff (``CAR RECEIVES`` over
 ``SECOND HALF KICK`` on the quad's strip), or that overtime's coin toss comes first (``OVERTIME`` over
@@ -41,8 +51,8 @@ what's next, in white under the label: who receives the second half's kickoff (`
 turns there (`StripPanel.NEXT`), or all break long on a card that names no panel. COMPROMISE: the stack has room
 for one line under the label, so the receiver's words take turns in it, 3 s each on the board's shared
 turns (``CAR RECEIVES``, then ``2ND HALF KICK``), and overtime's fit in one (``OT COIN TOSS``); the single
-has room for two short ones in its column (``CAR`` over ``RECV``, ``OT`` over ``NEXT``). On both, the
-label moves up to make room. A halftime whose receiver isn't known says nothing more than its label.
+has room for two short ones in its column (``CAR`` over ``RECV``, ``OT`` over ``NEXT``), and its label
+moves up to make room. A halftime whose receiver isn't known says nothing more than its label.
 """
 
 from __future__ import annotations
@@ -128,7 +138,9 @@ _QUAD_MODULE_RIGHT = 128
 _QUAD_PERIOD_Y = 1
 _QUAD_DOWN_Y = 15
 _QUAD_SPOT_Y = 29
-_QUAD_INTERVAL_Y = (5, 21)
+_QUAD_INTERVAL_Y = (5, 21)  # NBA's break words' rows
+_QUAD_WORDS_LEFT = 84  # a break's words and the final's center right of here, in NBA's module
+_QUAD_FINAL_SCORE_RIGHT = 82  # NBA's score column, which the final's scores take
 _QUAD_HEADLINE_Y = 42
 _QUAD_DETAIL_Y = 55
 _QUAD_NEXT_Y = (42, 53)  # what's next at a break: two lines of the headline's face, in the strip's place
@@ -142,7 +154,9 @@ _STACK_BALL_X = 56
 _STACK_ABBR_X = _BAR_ABBR_X
 _STACK_PERIOD_Y = 45
 _STACK_DOWN_Y = 56
-_STACK_INTERVAL_Y = 50
+_STACK_BREAK_ROW_TOPS = (0, 20)  # NBA's rows, at a break and the final: the home tile ends a row above the words
+_STACK_WORDS_Y = 40  # NBA's clock line, which a break's words and the final's take
+_STACK_FINAL_SCORE_FONT = "8x13B"  # NBA's, its scores flush to the right edge
 # single
 _SINGLE_ROW_HEIGHT = 16
 _SINGLE_DOT = 2
@@ -156,7 +170,13 @@ _SINGLE_SCORE_RIGHT = 39
 _SINGLE_COLUMN_LEFT = 41
 _SINGLE_COLUMN_RIGHT = 64
 _SINGLE_LINES_Y = (1, 9, 17, 25)
-_SINGLE_INTERVAL_Y = (7, 16)
+_SINGLE_INTERVAL_Y = (7, 16)  # NBA's break words' rows
+_SINGLE_WORDS_LEFT = 44  # NBA's module, right of its scores
+_SINGLE_FINAL_Y = 10  # NBA's big F, alone
+_SINGLE_FINAL_SCORE_ROW = 1  # NBA's: the final's score cell a row into its lane
+_SINGLE_FINAL_SCORE_RIGHT = 42  # NBA's score column's right edge
+_SINGLE_FINAL_CODE_X = 5  # NBA's code, in its face: a size down beside a three-digit score
+_SINGLE_FINAL_CODE = {False: ("6x10", 1), True: ("5x7", 3)}
 
 _AMP_GAP = 1  # air either side of the down's ampersand
 _STACK_RUN_GAP = 4  # between the stack's down and its spot
@@ -165,6 +185,7 @@ _SINGLE_SPOT_GAP = 1  # between the single board's team and yard line
 
 _SCORE_FONT = "6x10"
 _STATE_FONT = "8x13"
+_FINAL_FONT = "8x13B"  # NBA's FINAL
 _SMALL_FONT = "5x7"
 _TINY_FONT = "4x6"
 _SUFFIX_DROP = {_STATE_FONT: 1, _SCORE_FONT: 0, _SMALL_FONT: 0}  # where a raised suffix sits on each face
@@ -354,21 +375,49 @@ def _side_color(state: FootballGameState, side: HomeAway) -> RGBColor:
     return _LOSER if winner is not None and side is not winner else _WHITE
 
 
-def _interval_words(state: FootballGameState, payload: LiveFootballCardPayload, now: datetime) -> tuple[str, ...]:
-    """A break as words to stack or set side by side: ``HALF`` / ``TIME``, ``END`` / ``1st``, ``FINAL`` / ``OT``.
+@dataclass(frozen=True, slots=True)
+class _BreakWords:
+    """A break's label, or the final's: its word, then what follows it, a period (``1st``, ``OT``) the board writes
+    in its own faces, a word or a countdown (``REG``, ``TIME``, ``12:34``), or nothing (a final in regulation)."""
+
+    word: str
+    after: int | str | None
+
+
+def _break_words(state: FootballGameState, payload: LiveFootballCardPayload, now: datetime) -> _BreakWords:
+    """A break as NBA's card words one: ``HALF`` over ``TIME``, ``END`` over the period, ``FINAL`` over its overtime.
 
     A halftime whose end the payload knows counts down to it instead, ``HALF`` / ``12:34``. A tied regulation's end
     is ``END`` / ``REG``: overtime comes next, so it's regulation that has ended rather than one more quarter.
     """
     if state.interval is FootballInterval.HALFTIME:
         ends = payload.break_ends_at
-        return ("HALF", _countdown(ends - now)) if ends is not None and now < ends else ("HALF", "TIME")
+        return _BreakWords("HALF", _countdown(ends - now) if ends is not None and now < ends else "TIME")
     if state.interval is FootballInterval.FINAL:
-        return ("FINAL", "OT") if state.is_overtime else ("FINAL",)
+        return _BreakWords("FINAL", state.period if state.is_overtime else None)
     if state.overtime_next:
-        return "END", "REG"
-    number, suffix = period_parts(state.period)
-    return "END", number + suffix
+        return _BreakWords("END", "REG")
+    return _BreakWords("END", state.period)
+
+
+def _after_pieces(after: int | str, font: str, suffix_font: str) -> list[_Piece]:
+    """What follows a break's word, in ``font``: a period's suffix raised in ``suffix_font``, its ink's top on the
+    number's, as NBA's card raises it."""
+    if isinstance(after, str):
+        return [_Piece(after, font)]
+    number, suffix = period_parts(after)
+    if not suffix:
+        return [_Piece(number, font)]
+    return [
+        _Piece(number, font),
+        _Piece(suffix, suffix_font, drop=_ink_top(font, number) - _ink_top(suffix_font, suffix)),
+    ]
+
+
+@functools.cache
+def _ink_top(font: str, text: str) -> int:
+    """The first lit row of ``text`` in ``font``, counted from its cell's top."""
+    return min(i for i, row in enumerate(rasterize(font, text)) if any(row))
 
 
 def _countdown(left: timedelta) -> str:
@@ -378,11 +427,56 @@ def _countdown(left: timedelta) -> str:
     return shown if seconds % 1.0 >= 0.5 else shown.replace(":", " ")  # the same width: the digits hold still
 
 
-def _word_rows(words: tuple[str, ...], rows: tuple[int, int]) -> list[tuple[str, int]]:
-    """Words against two row positions; a lone word sits midway between them."""
-    if len(words) == 1:
-        return [(words[0], sum(rows) // 2)]
-    return list(zip(words, rows))
+def _quad_words(canvas: Canvas, state: FootballGameState, words: _BreakWords) -> None:
+    """A break's word over what follows it, or a lone ``FINAL`` midway between their rows, centered in NBA's module:
+    ``FINAL`` bold, the rest in the state face, a period's suffix raised a size down."""
+    left, right = _QUAD_WORDS_LEFT, _QUAD_MODULE_RIGHT
+    face = _FINAL_FONT if state.interval is FootballInterval.FINAL else _STATE_FONT
+    if words.after is None:
+        draw_centered(canvas, left, right, sum(_QUAD_INTERVAL_Y) // 2, words.word, _YELLOW, face)
+        return
+    draw_centered(canvas, left, right, _QUAD_INTERVAL_Y[0], words.word, _YELLOW, face)
+    after = _after_pieces(words.after, _STATE_FONT, _SMALL_FONT)
+    _draw_pieces_centered(canvas, left, right, _QUAD_INTERVAL_Y[1], after, _YELLOW)
+
+
+def _stack_label(words: _BreakWords) -> list[_Piece]:
+    """The stack's one line of a break's words, as NBA's: ``END 1st`` (the suffix raised), ``HALF 12:34`` or
+    ``HALFTIME``, ``FINAL`` or ``FINAL/OT``."""
+    word, after = words.word, words.after
+    if after is None:
+        return [_Piece(word, _SCORE_FONT)]
+    if word == "FINAL":
+        assert isinstance(after, int)
+        return [_Piece(f"{word}/{period_parts(after)[0]}", _SCORE_FONT)]
+    if isinstance(after, str):
+        return [_Piece(word + after if after == "TIME" else f"{word} {after}", _SCORE_FONT)]
+    return [_Piece(f"{word} ", _SCORE_FONT), *_after_pieces(after, _SCORE_FONT, _TINY_FONT)]
+
+
+def _single_words(canvas: Canvas, state: FootballGameState, words: _BreakWords) -> None:
+    """A break's words in NBA's module, as NBA's: the word over what follows it, a countdown too wide for the small
+    face a size down and a row lower; or the final, a big ``F``, over its overtime in the score's face and row."""
+    left, right = _SINGLE_WORDS_LEFT, _SINGLE_COLUMN_RIGHT
+    after = words.after
+    if state.interval is FootballInterval.FINAL:
+        if after is None:
+            draw_centered(canvas, left, right, _SINGLE_FINAL_Y, "F", _YELLOW, _FINAL_FONT)
+            return
+        assert isinstance(after, int)
+        row = _SINGLE_ROW_HEIGHT + _SINGLE_FINAL_SCORE_ROW
+        draw_centered(canvas, left, right, row - 12, "F", _YELLOW, _FINAL_FONT)
+        draw_centered(canvas, left, right, row, period_parts(after)[0], _YELLOW, _SCORE_FONT)
+        return
+    assert after is not None
+    draw_centered(canvas, left, right, _SINGLE_INTERVAL_Y[0], words.word, _YELLOW, _SMALL_FONT)
+    if isinstance(after, int):
+        pieces = _after_pieces(after, _SMALL_FONT, _TINY_FONT)
+        _draw_pieces_centered(canvas, left, right, _SINGLE_INTERVAL_Y[1], pieces, _YELLOW)
+        return
+    fits = text_width(after, _SMALL_FONT) <= right - left
+    y = _SINGLE_INTERVAL_Y[1] if fits else _SINGLE_INTERVAL_Y[1] + 1
+    draw_centered(canvas, left, right, y, after, _YELLOW, _SMALL_FONT if fits else _TINY_FONT)
 
 
 # The profiles whose card draws the play strip; the others make the documented compromise without one.
@@ -430,6 +524,7 @@ class LiveFootballRenderer:
             (HomeAway.AWAY, game.away, treatment.away, 0, state.away_score),
             (HomeAway.HOME, game.home, treatment.home, _QUAD_ROW_HEIGHT, state.home_score),
         )
+        final = state.interval is FootballInterval.FINAL
         for side, team, mark, top, score in rows:
             draw_treated_mark(canvas, context, team, mark)
             lane_x = _QUAD_TILE_LANE_X
@@ -437,13 +532,16 @@ class LiveFootballRenderer:
             if not mark.is_tile:  # a bare color bar can't name the club, so the abbreviation stays
                 canvas.text(_BAR_ABBR_X, top + 5, team.abbreviation, color, font=_SCORE_FONT)
                 lane_x = _QUAD_BAR_LANE_X
+            if final:  # NBA's score column; the game's over, so no allowances or ball
+                draw_right_aligned(canvas, _QUAD_FINAL_SCORE_RIGHT, top + 1, str(score), color, RHE_BIG_FONT)
+                continue
             self._allowances(canvas, state, side, x=lane_x, row_top=top, row_height=_QUAD_ROW_HEIGHT)
             draw_right_aligned(canvas, _QUAD_SCORE_RIGHT, top + 1, str(score), color, RHE_BIG_FONT)
             if state.possession is side:
                 _sprite(canvas, _QUAD_BALL_X, top + 8, _BALL_SPRITE, _BALL)
         if (meter := _meter(state, payload)) is not None:
             draw_win_meter(canvas, treatment, meter)
-        self._quad_state_module(canvas, game, state, _interval_words(state, payload, context.now))
+        self._quad_state_module(canvas, game, state, _break_words(state, payload, context.now))
         if payload.last_play is not None:
             self._play_strip(canvas, context, game, payload.last_play)
         elif payload.panel is not None and payload.panel is not StripPanel.NEXT:
@@ -452,18 +550,15 @@ class LiveFootballRenderer:
             for line, y in zip(next_words(game, state, PanelProfile.QUAD_128X64), _QUAD_NEXT_Y):
                 draw_centered(canvas, 0, 128, y, line, _WHITE, _SCORE_FONT)
 
-    def _quad_state_module(
-        self, canvas: Canvas, game: TeamGame, state: FootballGameState, words: tuple[str, ...]
-    ) -> None:
+    def _quad_state_module(self, canvas: Canvas, game: TeamGame, state: FootballGameState, words: _BreakWords) -> None:
         """Quarter and clock over the down and distance over the spot, right of the score block.
 
         The quarter's suffix is raised beside its number, the way a broadcast bug writes it, and the
-        down's the same way. The spot turns red inside the 20.
+        down's the same way. The spot turns red inside the 20. At a break, or the final, its words, as NBA's.
         """
         left, right = _QUAD_MODULE_LEFT, _QUAD_MODULE_RIGHT
         if state.interval is not None:
-            for word, y in _word_rows(words, _QUAD_INTERVAL_Y):
-                draw_centered(canvas, left, right, y, word, _YELLOW, _STATE_FONT)
+            _quad_words(canvas, state, words)
             return
         clock = clock_text(state.clock_seconds)
         period_right = _draw_pieces(canvas, left, _QUAD_PERIOD_Y, _period_pieces(state.period, _STATE_FONT), _YELLOW)
@@ -501,7 +596,7 @@ class LiveFootballRenderer:
         self, canvas: Canvas, context: RenderContext, game: TeamGame, payload: LiveFootballCardPayload
     ) -> None:
         state = payload.state
-        away_top, home_top = _STACK_ROW_TOPS
+        away_top, home_top = _STACK_ROW_TOPS if state.interval is None else _STACK_BREAK_ROW_TOPS
         treatment = resolve_matchup_treatment(
             game.away,
             game.home,
@@ -520,32 +615,32 @@ class LiveFootballRenderer:
             color = _side_color(state, side)
             if not mark.is_tile:
                 canvas.text(_STACK_ABBR_X, top + 5, team.abbreviation, color, font=_SCORE_FONT)
+            if state.interval is FootballInterval.FINAL:  # NBA's scores; the game's over, so no allowances or ball
+                draw_right_aligned(canvas, 64, top + 1, str(score), color, _STACK_FINAL_SCORE_FONT)
+                continue
             self._allowances(canvas, state, side, x=25, row_top=top, row_height=_QUAD_ROW_HEIGHT)
             draw_centered(canvas, _STACK_SCORE_LEFT, _STACK_SCORE_RIGHT, top + 1, str(score), color, RHE_BIG_FONT)
             if state.possession is side:
                 _sprite(canvas, _STACK_BALL_X, top + 8, _BALL_SPRITE, _BALL)
         if (meter := _meter(state, payload)) is not None:
             draw_win_meter(canvas, treatment, meter)
-        self._stack_band(canvas, context, game, state, _interval_words(state, payload, context.now))
+        self._stack_band(canvas, context, game, state, _break_words(state, payload, context.now))
 
     def _stack_band(
-        self, canvas: Canvas, context: RenderContext, game: TeamGame, state: FootballGameState, words: tuple[str, ...]
+        self, canvas: Canvas, context: RenderContext, game: TeamGame, state: FootballGameState, words: _BreakWords
     ) -> None:
         """The quarter and clock, then the down and distance beside the spot, each line centered.
 
-        At a break its label stands alone, midway down the band; with what's next under it, the label takes the
-        quarter's line and what's next the down's, in white, its words taking turns there when there's more than
-        one line of them. That line is centered by its ink: ``2ND HALF KICK`` is 64 px of ink, the band's width,
-        with a blank column after its last letter."""
+        At a break, or the final, its label takes NBA's clock line, as NBA's card words it (`_stack_label`); what's
+        next goes on the down's line, in white, its words taking turns there when there's more than one line of
+        them. That line is centered by its ink: ``2ND HALF KICK`` is 64 px of ink, the band's width, with a blank
+        column after its last letter."""
         if state.interval is not None:
-            label = "".join(words) if words == ("HALF", "TIME") else " ".join(words)
+            _draw_pieces_centered(canvas, 0, 64, _STACK_WORDS_Y, _stack_label(words), _YELLOW)
             after = next_words(game, state, PanelProfile.STACK_64X64)
-            if not after:
-                draw_centered(canvas, 0, 64, _STACK_INTERVAL_Y, label, _YELLOW, _SCORE_FONT)
-                return
-            draw_centered(canvas, 0, 64, _STACK_PERIOD_Y, label, _YELLOW, _SCORE_FONT)
-            line = after[alternation.phase(context, len(after))]
-            _draw_ink_centered(canvas, 0, 64, _STACK_DOWN_Y, line, _WHITE, _SMALL_FONT)
+            if after:
+                line = after[alternation.phase(context, len(after))]
+                _draw_ink_centered(canvas, 0, 64, _STACK_DOWN_Y, line, _WHITE, _SMALL_FONT)
             return
         clock = _Piece(clock_text(state.clock_seconds), _SCORE_FONT, gap=text_width(" ", _SCORE_FONT))
         _draw_pieces_centered(
@@ -590,8 +685,16 @@ class LiveFootballRenderer:
             (HomeAway.AWAY, game.away, treatment.away, 0, state.away_score),
             (HomeAway.HOME, game.home, treatment.home, _SINGLE_ROW_HEIGHT, state.home_score),
         )
+        three_digits = max(state.away_score, state.home_score) >= 100
         for side, team, mark, top, score in rows:
             draw_treated_mark(canvas, context, team, mark)  # never a tile here: a 20px tile can't fit a 16px row
+            if state.interval is FootballInterval.FINAL:  # NBA's code and score; the game's over: no dots or ball
+                code_font, code_row = _SINGLE_FINAL_CODE[three_digits]
+                color = _side_color(state, side)
+                canvas.text(_SINGLE_FINAL_CODE_X, top + code_row, team.abbreviation, color, font=code_font)
+                score_top = top + _SINGLE_FINAL_SCORE_ROW
+                draw_right_aligned(canvas, _SINGLE_FINAL_SCORE_RIGHT, score_top, str(score), color, _SCORE_FONT)
+                continue
             self._single_dots(canvas, state, side, row_top=top)
             if state.possession is side:
                 _sprite(canvas, _SINGLE_BALL_X, top + 6, _BALL_SPRITE_SMALL, _BALL)
@@ -600,17 +703,22 @@ class LiveFootballRenderer:
             draw_right_aligned(canvas, _SINGLE_SCORE_RIGHT, top + 3, str(score), color, _SCORE_FONT)
         if (meter := _meter(state, payload)) is not None:
             draw_win_meter(canvas, treatment, meter)
-        self._single_column(canvas, game, state, _interval_words(state, payload, context.now))
+        self._single_column(canvas, game, state, _break_words(state, payload, context.now))
 
-    def _single_column(self, canvas: Canvas, game: TeamGame, state: FootballGameState, words: tuple[str, ...]) -> None:
+    def _single_column(self, canvas: Canvas, game: TeamGame, state: FootballGameState, words: _BreakWords) -> None:
         """Quarter, clock, down and distance, and spot, stacked and centered in the right-hand column.
 
-        At a break its label stands alone, centered in the column; with what's next, the label takes the quarter's
-        and clock's lines and what's next the two below, in white."""
+        At a break, or the final, its label stands alone in NBA's module, as NBA's card sets it (`_single_words`);
+        with what's next, the label takes the quarter's and clock's lines and what's next the two below, in white,
+        centered in the column."""
         left, right = _SINGLE_COLUMN_LEFT, _SINGLE_COLUMN_RIGHT
         if state.interval is not None:
             after = next_words(game, state, PanelProfile.SINGLE_64X32)
-            for word, y in _word_rows(words, _SINGLE_LINES_Y[:2] if after else _SINGLE_INTERVAL_Y):
+            if not after:
+                _single_words(canvas, state, words)
+                return
+            assert isinstance(words.after, str)  # what's next comes only at halftime and regulation's end: words
+            for word, y in zip((words.word, words.after), _SINGLE_LINES_Y[:2]):
                 font = _SMALL_FONT if text_width(word, _SMALL_FONT) <= right - left else _TINY_FONT
                 draw_centered(canvas, left, right, y, word, _YELLOW, font)
             for line, y in zip(after, _SINGLE_LINES_Y[2:]):
