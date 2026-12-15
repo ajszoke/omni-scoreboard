@@ -14,12 +14,16 @@ or the scoring side's.
 - quad_128x64 : the 40px team block beside a state module (the quarter and clock, the down and
   distance, and the spot of the ball, red inside the 20), over NBA's faint divider on row 40 and a strip
   with the last play under it: a headline colored by what kind of play it was, and a detail line. Either
-  line marquees when too long.
+  line marquees when too long. While no caption is up, the strip shows the panel the payload names
+  (`StripPanel`, drawn by `omni.renderers.football_strip`): what's next at a break, the line score, the
+  team stats, the passers, or the players in the latest plays.
 - stack_64x64 : the two team rows over a status band: the quarter and clock, then the down and
-  distance beside the spot. COMPROMISE: no last-play strip; big plays get their own card.
+  distance beside the spot. COMPROMISE: no play strip, so no captions or panels: the band
+  fills the rows under the team rows, and no line has room for a panel; big plays get their own card.
 - single_64x32: an explicit COMPROMISE. Each 16px row carries the color bar, the meter, one lane of
   2px dots (timeouts, then challenges), a small football, the abbreviation and the score, with a
-  column on the right stacking quarter, clock, down and distance, and the spot. No last-play strip.
+  column on the right stacking quarter, clock, down and distance, and the spot. No play strip, so no
+  captions or panels.
 
 At an interval (end of a quarter, halftime) there is no next snap, so the down, distance, spot and
 clock give way to a label (``END`` / ``1st``, or ``END`` / ``REG`` at a tied regulation's end).
@@ -30,7 +34,8 @@ the baseball final does; the marks stay in full color.
 No one has the ball over halftime or before overtime, so no football shows. In its place the card says
 what's next, in white under the label: who receives the second half's kickoff (``CAR RECEIVES`` over
 ``SECOND HALF KICK`` on the quad's strip), or that overtime's coin toss comes first (``OVERTIME`` over
-``COIN TOSS``). The quad says it only while its strip holds no caption. COMPROMISE: the stack has room
+``COIN TOSS``). The quad says it only while its strip holds no caption, as the first of the panels that take
+turns there (`StripPanel.NEXT`), or all break long on a card that names no panel. COMPROMISE: the stack has room
 for one line under the label, so the receiver's words take turns in it, 3 s each on the board's shared
 turns (``CAR RECEIVES``, then ``2ND HALF KICK``), and overtime's fit in one (``OT COIN TOSS``); the single
 has room for two short ones in its column (``CAR`` over ``RECV``, ``OT`` over ``NEXT``). On both, the
@@ -47,7 +52,7 @@ from enum import Enum
 from typing import assert_never
 
 from omni.cards.base import ScoreboardCard
-from omni.cards.football import LiveFootballCardPayload
+from omni.cards.football import LiveFootballCardPayload, StripPanel
 from omni.core.colors import RGBColor
 from omni.core.enum import HomeAway, PanelProfile
 from omni.domain.baseball import WinProbability
@@ -64,6 +69,7 @@ from omni.renderers import alternation
 from omni.renderers.canvas import Canvas
 from omni.renderers.font import rasterize
 from omni.renderers.context import RenderContext
+from omni.renderers.football_strip import draw_strip_panel
 from omni.renderers.line_score import RHE_BIG_FONT
 from omni.renderers.team_row import draw_treated_mark
 from omni.renderers.text import draw_centered, draw_right_aligned, text_width
@@ -378,9 +384,9 @@ def _word_rows(words: tuple[str, ...], rows: tuple[int, int]) -> list[tuple[str,
     return list(zip(words, rows))
 
 
-# The profiles whose card draws the last-play strip; the others make the documented compromise without one.
+# The profiles whose card draws the play strip; the others make the documented compromise without one.
 STRIP_PROFILES = frozenset({PanelProfile.QUAD_128X64})
-NO_STRIP_NOTE = "stack and single: no last-play strip (plays are logged, not shown)"
+NO_STRIP_NOTE = "stack and single: no play strip, so no captions or stat panels (plays are logged, not shown)"
 
 
 class LiveFootballRenderer:
@@ -440,6 +446,8 @@ class LiveFootballRenderer:
         canvas.fill_rect(0, _QUAD_DIVIDER_Y, 128, 1, _DIVIDER)
         if payload.last_play is not None:
             self._play_strip(canvas, payload.last_play, now=context.now, marquee=context.marquee)
+        elif payload.panel is not None and payload.panel is not StripPanel.NEXT:
+            draw_strip_panel(canvas, context, game, state, payload.box, payload.panel)
         else:  # what's next at a break takes the empty strip; a caption, while up, keeps it
             for line, y in zip(next_words(game, state, PanelProfile.QUAD_128X64), _QUAD_NEXT_Y):
                 draw_centered(canvas, 0, 128, y, line, _WHITE, _SCORE_FONT)

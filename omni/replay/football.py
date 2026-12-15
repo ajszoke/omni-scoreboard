@@ -158,7 +158,8 @@ def load_trace(lines: Iterable[str], *, registry: NflTeamRegistry | None = None)
 
 class EntryLabels:
     """Names each strip entry by its kind and the order it first appeared in ("PLAY 17"), in place of the
-    feed's words: its description becomes "detail 17" and its players' line "players 17"."""
+    feed's words: its description becomes "detail 17" and its players' line "players 17". Each answer's box goes
+    too: it names players and their numbers."""
 
     def __init__(self) -> None:
         self._numbers: dict[str, int] = {}
@@ -183,7 +184,7 @@ class EntryLabels:
         if snapshot is None:
             return result
         events = tuple(self.event(event) for event in snapshot.events)
-        return dataclasses.replace(result, snapshot=dataclasses.replace(snapshot, events=events))
+        return dataclasses.replace(result, snapshot=dataclasses.replace(snapshot, events=events, box=None))
 
 
 class ReplayFeed:

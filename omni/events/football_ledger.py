@@ -7,20 +7,26 @@ is announced as an event of its own; the rest (a spot, a drive's result) are abs
 first seen after a later one has already been announced is late: the field has moved past it, so it is
 absorbed for the totals but held back from the strip (`held_back`).
 
-Players' lines come from the play text. Timeouts come from the text too, as the live feed carries no
-counts: a club's timeout reads "Timeout #2 by PIT", and a lost challenge "(Timeout #1.)". So does where a
-kick left the ball (`after_kick`), as the live feed's rows carry no spot for after the play.
+Players' lines come from the play text, each player on the side his part in the play puts him (a passer and a
+ball carrier with the ball, a tackler and an interceptor against it). Timeouts come from the text too, as the live
+feed carries no counts: a club's timeout reads "Timeout #2 by PIT", and a lost challenge "(Timeout #1.)". So does where
+a kick left the ball (`after_kick`), as the live feed's rows carry no spot for after the play.
+
+What a board shows of the game's numbers (`box`) is counted from the plays as well: the line score, each team's totals,
+each side's passer, and the players in the latest plays.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from omni.core.enum import HomeAway
+from omni.domain.basketball import BySide
 from omni.domain.football import (
     CHALLENGES_PER_GAME,
+    FootballGameState,
     PlaySummary,
     PlayTone,
     TeamChallenges,
@@ -28,6 +34,7 @@ from omni.domain.football import (
     other_side,
 )
 from omni.domain.football_basis import KickoffReason
+from omni.domain.football_box import FootballBox, PlayerGameLine, TeamGameStats
 from omni.domain.teams import Team
 from omni.events.football import (
     _NAME,
@@ -60,6 +67,17 @@ _RETURN = re.compile(rf"(?:kicks|punts) .*?\. (?P<returner>{_NAME}) to [A-Z]{{2,
 _FUMBLE = re.compile(rf"(?P<player>{_NAME}) FUMBLES")
 _TACKLERS = re.compile(r"\((?P<names>[^()]*)\)\.?\s*$")
 _NAMES = re.compile(_NAME)
+_RECOVERY = re.compile(rf"(?:RECOVERED|recovered) by (?P<club>[A-Z]{{2,3}})-(?P<player>{_NAME})")
+_RECENT_PLAYS = 5  # how far back a box looks for the players in the latest plays
+# The rows whose ball is lost to the other side on the snap: the offense's turnover, however its flags are set.
+_GIVEAWAYS = frozenset(
+    {
+        FootballPlayType.PASS_INTERCEPTION_RETURN,
+        FootballPlayType.INTERCEPTION_RETURN_TOUCHDOWN,
+        FootballPlayType.FUMBLE_RECOVERY_OPPONENT,
+        FootballPlayType.FUMBLE_RETURN_TOUCHDOWN,
+    }
+)
 _SNAPS = frozenset(
     {
         FootballPlayType.PASS_RECEPTION,
@@ -183,6 +201,8 @@ class PlayerLine:
     tackles: int = 0
     sacks: float = 0.0
     interceptions: int = 0
+    times_sacked: int = 0
+    recoveries: int = 0  # fumbles recovered, either side's
 
     @property
     def all_purpose_yards(self) -> int:
@@ -213,9 +233,46 @@ def _counts(*pairs: tuple[int, str]) -> list[str]:
 @dataclass(slots=True)
 class _Totals:
     lines: dict[str, PlayerLine] = field(default_factory=dict)
+    sides: dict[str, HomeAway] = field(default_factory=dict)  # the side a player's first part in a play put him on
 
     def __getitem__(self, name: str) -> PlayerLine:
         return self.lines.setdefault(name, PlayerLine(name))
+
+    def on(self, side: HomeAway | None, *names: str) -> None:
+        """Put ``names`` on ``side``, if it's known and they aren't on one already."""
+        if side is not None:
+            for name in names:
+                self.sides.setdefault(name, side)
+
+    def game_line(self, name: str, side: HomeAway | None = None) -> PlayerGameLine | None:
+        """``name``'s line on ``side`` (by default the side the plays put him on); None for a player the plays haven't
+        named, or whose side they don't tell."""
+        line = self.lines.get(name)
+        side = side if side is not None else self.sides.get(name)
+        if line is None or side is None:
+            return None
+        return PlayerGameLine(
+            name=line.name,
+            side=side,
+            completions=line.completions,
+            attempts=line.attempts,
+            passing_yards=line.passing_yards,
+            passing_touchdowns=line.passing_touchdowns,
+            interceptions_thrown=line.interceptions_thrown,
+            times_sacked=line.times_sacked,
+            carries=line.carries,
+            rushing_yards=line.rushing_yards,
+            receptions=line.receptions,
+            receiving_yards=line.receiving_yards,
+            returns=line.returns,
+            return_yards=line.return_yards,
+            touchdowns=line.touchdowns,
+            fumbles=line.fumbles,
+            tackles=line.tackles,
+            sacks=line.sacks,
+            interceptions=line.interceptions,
+            recoveries=line.recoveries,
+        )
 
 
 class PlayLedger:
@@ -622,8 +679,9 @@ class PlayLedger:
         return events
 
     def _players_line(self, play: FootballPlay) -> str | None:
-        lines = [line.describe() for name in _named(play) if (line := self._totals.lines.get(name)) is not None]
-        return " | ".join(lines) or None
+        """The named players' lines, each one with something to say (a passer sacked before he has thrown has none)."""
+        lines = [line for name in _named(play) if (line := self._totals.lines.get(name)) is not None]
+        return " | ".join(words for line in lines if (words := line.describe()) != line.name) or None
 
     def _side_coded(self, code: str) -> HomeAway | None:
         """The side a club code in play text names ("BLT" names Baltimore's), if either."""
@@ -636,8 +694,99 @@ class PlayLedger:
     def _recount(self) -> None:
         totals = _Totals()
         for play in self._plays.values():
-            _credit(play, totals)
+            _credit(play, totals, self._sides.get(play.offense or ""), self._side_coded)
         self._totals = totals
+
+    # --- the game's numbers ---------------------------------------------------------------------------------------
+
+    def box(self, state: FootballGameState, *, complete: bool) -> FootballBox | None:
+        """What a board may show of the game's numbers beside ``state``, or None for nothing.
+
+        The line score only while its totals agree with ``state``'s score, so a play still to come (or one the feed
+        dropped) never shows as a wrong quarter. The rest only once the plays are read through (``complete``): a
+        partial read undercounts every total."""
+        line_score = self._line_score(state)
+        if not complete:
+            return FootballBox(line_score=line_score) if line_score is not None else None
+        totals = self._totals
+        passers = BySide(self._passer(totals, HomeAway.AWAY), self._passer(totals, HomeAway.HOME))
+        snaps = sorted(
+            (play for play in self._plays.values() if play.play_type not in _STOPPAGES), key=lambda play: play.number
+        )
+        return FootballBox(
+            line_score=line_score,
+            teams=self._team_stats(),
+            passers=passers if passers.away is not None or passers.home is not None else None,
+            recent=_recent(snaps, totals),
+        )
+
+    def _line_score(self, state: FootballGameState) -> BySide[tuple[int, ...]] | None:
+        """Each side's points by period through ``state``'s, or None when they don't add up to its score."""
+        points = {side: [0] * state.period for side in HomeAway}
+        for play in self._plays.values():
+            scorer = self.scorer(play)
+            if play.text.nullified or scorer is None:
+                continue
+            if not 1 <= play.quarter <= state.period:
+                return None  # a play from a period the field hasn't reached: the two don't agree
+            points[scorer][play.quarter - 1] += _points(play)
+        away, home = tuple(points[HomeAway.AWAY]), tuple(points[HomeAway.HOME])
+        if (sum(away), sum(home)) != (state.away_score, state.home_score):
+            return None
+        return BySide(away, home)
+
+    @staticmethod
+    def _passer(totals: _Totals, side: HomeAway) -> PlayerGameLine | None:
+        """``side``'s passer: its player with the most attempts, the more yards breaking a tie."""
+        passers = [line for name, line in totals.lines.items() if line.attempts and totals.sides.get(name) is side]
+        best = max(passers, key=lambda line: (line.attempts, line.passing_yards), default=None)
+        return totals.game_line(best.name) if best is not None else None
+
+    def _team_stats(self) -> BySide[TeamGameStats]:
+        """Each team's totals from its own snaps (`TeamGameStats`), and the penalties enforced against it on any
+        play."""
+        counts = {
+            side: dict.fromkeys(("passing", "rushing", "firsts", "turnovers", "flags", "flag_yards"), 0)
+            for side in HomeAway
+        }
+        for play in self._plays.values():
+            if play.play_type in _STOPPAGES:
+                continue
+            text = play.text
+            for found in _ENFORCED.finditer(text.standing):
+                flagged = self._side_coded(found["team"])
+                if flagged is not None:
+                    counts[flagged]["flags"] += 1
+                    counts[flagged]["flag_yards"] += int(found["yards"])
+            side = self._sides.get(play.offense or "")
+            if side is None or play.play_type not in _SNAPS:
+                continue
+            tally = counts[side]
+            tally["firsts"] += play.first_down
+            if text.nullified:
+                continue
+            tally["turnovers"] += play.interception or play.fumble_lost or play.play_type in _GIVEAWAYS
+            words = text.standing.split("PENALTY")[0]
+            gained = play.yards_gained or 0
+            if _INTERCEPTED.search(words) is not None:
+                continue
+            if _PASS.search(words) is not None or _SACK.search(words) is not None:
+                tally["passing"] += gained  # a sack's loss comes off the passing yards
+            elif _INCOMPLETE.search(words) is None and _RUN.search(words) is not None:
+                tally["rushing"] += gained
+
+        def stats(side: HomeAway) -> TeamGameStats:
+            tally = counts[side]
+            return TeamGameStats(
+                passing_yards=tally["passing"],
+                rushing_yards=tally["rushing"],
+                first_downs=tally["firsts"],
+                turnovers=tally["turnovers"],
+                penalties=tally["flags"],
+                penalty_yards=tally["flag_yards"],
+            )
+
+        return BySide(stats(HomeAway.AWAY), stats(HomeAway.HOME))
 
 
 def _points(play: FootballPlay) -> int:
@@ -670,19 +819,26 @@ def _named(play: FootballPlay) -> list[str]:
     return list(dict.fromkeys(_NAMES.findall(play.text.standing)))
 
 
-def _credit(play: FootballPlay, totals: _Totals) -> None:
-    """Add one play to the players' totals; a play a penalty wiped out adds nothing."""
+def _credit(
+    play: FootballPlay, totals: _Totals, offense: HomeAway | None, coded: Callable[[str], HomeAway | None]
+) -> None:
+    """Add one play to the players' totals, each player on the side his part puts him (the team with the ball is
+    ``offense``; ``coded`` tells the side a club code names); a play a penalty wiped out adds nothing."""
     text = play.text
     if text.nullified or play.play_type not in _SNAPS | _KICKS:
         return
     words = text.standing.split("PENALTY")[0]
     gained = play.yards_gained or 0
     scored = play.touchdown and not (play.interception or play.fumble_lost)
+    defense = other_side(offense) if offense is not None else None
     tackled = False  # whether the play ended with a ball carrier brought down, whose tacklers count
+    tacklers_side = defense
     if (intercepted := _INTERCEPTED.search(words)) is not None:
         totals[intercepted["passer"]].attempts += 1
         totals[intercepted["passer"]].interceptions_thrown += 1
         totals[intercepted["defender"]].interceptions += 1
+        totals.on(offense, intercepted["passer"])
+        totals.on(defense, intercepted["defender"])
     elif (caught := _PASS.search(words)) is not None:
         passer, catcher = totals[caught["passer"]], totals[caught["catcher"]]
         passer.attempts += 1
@@ -693,27 +849,82 @@ def _credit(play: FootballPlay, totals: _Totals) -> None:
         if scored:
             passer.passing_touchdowns += 1
             catcher.touchdowns += 1
+        totals.on(offense, caught["passer"], caught["catcher"])
         tackled = True
     elif (missed := _INCOMPLETE.search(words)) is not None:
         totals[missed["passer"]].attempts += 1
+        totals.on(offense, missed["passer"])
     elif (sacked := _SACK.search(words)) is not None:
+        totals[sacked["passer"]].times_sacked += 1
+        totals.on(offense, sacked["passer"])
         by = _NAMES.findall(sacked["by"])
         for name in by:
             totals[name].sacks += 1 / len(by)
+        totals.on(defense, *by)
     elif play.play_type in _KICKS:
         if (returned := _RETURN.search(words)) is not None:
             totals[returned["returner"]].returns += 1
             totals[returned["returner"]].return_yards += 0 if returned["yards"] == "no gain" else int(returned["yards"])
             totals[returned["returner"]].touchdowns += scored
+            # A kickoff's row names the receiving team as the one with the ball; a punt's, the punting team.
+            receiver = offense if play.play_type in _KICKOFFS else defense
+            totals.on(receiver, returned["returner"])
+            tacklers_side = other_side(receiver) if receiver is not None else None
             tackled = True
     elif (ran := _RUN.search(words)) is not None:
         runner = totals[ran["runner"]]
         runner.carries += 1
         runner.rushing_yards += gained
         runner.touchdowns += scored
+        totals.on(offense, ran["runner"])
         tackled = True
     for fumbled in _FUMBLE.finditer(words):
         totals[fumbled["player"]].fumbles += 1
+    for recovered in _RECOVERY.finditer(words):
+        totals[recovered["player"]].recoveries += 1
+        totals.on(coded(recovered["club"]), recovered["player"])
     if tackled and (tacklers := _TACKLERS.search(words.strip())) is not None:
-        for name in _NAMES.findall(tacklers["names"]):
+        names = _NAMES.findall(tacklers["names"])
+        for name in names:
             totals[name].tackles += 1
+        totals.on(tacklers_side, *names)
+
+
+def _recent(plays: list[FootballPlay], totals: _Totals) -> tuple[PlayerGameLine, ...]:
+    """The players in the latest plays (`_RECENT_PLAYS`), as a box shows them: the latest of each side, away first;
+    or, where only one side has any, its two latest."""
+    seen: list[PlayerGameLine] = []
+    for play in plays[-_RECENT_PLAYS:][::-1]:
+        for name in _featured(play):
+            line = totals.game_line(name)
+            if line is not None and all(each.name != name for each in seen):
+                seen.append(line)
+    away = next((line for line in seen if line.side is HomeAway.AWAY), None)
+    home = next((line for line in seen if line.side is HomeAway.HOME), None)
+    if away is not None and home is not None:
+        return away, home
+    return tuple(seen[:2])
+
+
+def _featured(play: FootballPlay) -> list[str]:
+    """The players a play features, the one who made it first: the receiver, the runner, the returner, the
+    interceptor, the sacker, then the passer; and whoever recovered a fumble."""
+    text = play.text
+    if text.nullified or play.play_type not in _SNAPS | _KICKS:
+        return []
+    words = text.standing.split("PENALTY")[0]
+    names: list[str] = []
+    if (intercepted := _INTERCEPTED.search(words)) is not None:
+        names += [intercepted["defender"], intercepted["passer"]]
+    elif (caught := _PASS.search(words)) is not None:
+        names += [caught["catcher"], caught["passer"]]
+    elif (missed := _INCOMPLETE.search(words)) is not None:
+        names.append(missed["passer"])
+    elif (sacked := _SACK.search(words)) is not None:
+        names += [*_NAMES.findall(sacked["by"]), sacked["passer"]]
+    elif play.play_type in _KICKS:
+        if (returned := _RETURN.search(words)) is not None:
+            names.append(returned["returner"])
+    elif (ran := _RUN.search(words)) is not None:
+        names.append(ran["runner"])
+    return names + [recovered["player"] for recovered in _RECOVERY.finditer(words)]

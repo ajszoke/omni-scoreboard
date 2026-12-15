@@ -7,18 +7,24 @@ never reads them.
 A caption names the play-feed entry it is (`StagedCaption`), with the bounds it airs within on the monotonic clock, so
 whatever draws a card can tell one entry from another, and when one may first go up. A final can name the entry that
 decided it (`LiveFootballCardPayload.decided_by`).
+
+While no caption is up, the play strip shows one of the game's panels instead (`StripPanel`), from the numbers the
+plays vouch for (`FootballBox`); which panels those are is `strip_panels`, and which is up is the pipeline's to say.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
 
 from omni.cards.base import ScoreboardCard
 from omni.core.clock import MonotonicTime
+from omni.core.enum import StrEnumMixin
 from omni.core.ids import SourceRef
 from omni.domain.baseball import WinProbability
-from omni.domain.football import FootballGameState, PlaySummary
+from omni.domain.football import FootballGameState, FootballInterval, PlaySummary
+from omni.domain.football_box import FootballBox
 from omni.domain.football_records import RegularSeasonRecords
 
 __all__ = [
@@ -29,6 +35,8 @@ __all__ = [
     "PlayRef",
     "ScheduledKickoff",
     "StagedCaption",
+    "StripPanel",
+    "strip_panels",
 ]
 
 
@@ -52,9 +60,44 @@ class StagedCaption:
     hard_end: MonotonicTime
 
 
+class StripPanel(StrEnumMixin, str, Enum):
+    """What the play strip shows while no caption is up, in the order the panels take turns."""
+
+    NEXT = "next"  # at a break a kickoff ends: who receives the second half's, or overtime's coin toss
+    LINE_SCORE = "line_score"  # each side's points by quarter
+    TEAM_STATS = "team_stats"  # each team's yards, first downs, turnovers and penalties
+    PASSERS = "passers"  # each side's passer, away over home
+    RECENT = "recent"  # the players in the latest plays
+
+
+def strip_panels(state: FootballGameState, box: FootballBox | None) -> tuple[StripPanel, ...]:
+    """The panels a strip may show beside ``state``, in turn order: those whose numbers ``box`` vouches for, after
+    what's next at a break a kickoff ends (over halftime once its receiver is known, or at a tied regulation's end).
+    A final shows its line score alone."""
+    if state.interval is FootballInterval.FINAL:
+        return (StripPanel.LINE_SCORE,) if box is not None and box.line_score is not None else ()
+    panels: list[StripPanel] = []
+    halftime = state.interval is FootballInterval.HALFTIME
+    if (halftime and state.receiving is not None) or state.overtime_next:
+        panels.append(StripPanel.NEXT)
+    if box is not None:
+        known = (
+            (StripPanel.LINE_SCORE, box.line_score is not None),
+            (StripPanel.TEAM_STATS, box.teams is not None),
+            (StripPanel.PASSERS, box.passers is not None),
+            (StripPanel.RECENT, bool(box.recent)),
+        )
+        panels += [panel for panel, shown in known if shown]
+    return tuple(panels)
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class LiveFootballCardPayload:
-    """What a live football card shows: the game's state, the last play, and the win meter."""
+    """What a live football card shows: the game's state, the last play, and the win meter.
+
+    ``box`` is the game's numbers as the plays vouch for them, and ``panel`` the one the strip shows while no caption
+    is up; it must be one of `strip_panels`. None shows nothing there but what's next at a break.
+    """
 
     state: FootballGameState
     last_play: PlaySummary | None = None  # None hides the play strip
@@ -62,6 +105,12 @@ class LiveFootballCardPayload:
     break_ends_at: datetime | None = None  # when a break is expected to end; halftime counts down to it
     caption: StagedCaption | None = None  # which entry ``last_play`` is, and its bounds
     decided_by: PlayRef | None = None  # a final: the entry that decided it, once known
+    box: FootballBox | None = None
+    panel: StripPanel | None = None
+
+    def __post_init__(self) -> None:
+        if self.panel is not None and self.panel not in strip_panels(self.state, self.box):
+            raise ValueError(f"the strip can't show its {self.panel.value} panel beside this state and box")
 
 
 LiveFootballCard = ScoreboardCard[LiveFootballCardPayload]

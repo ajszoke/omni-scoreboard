@@ -24,6 +24,7 @@ from omni.domain.football import (
     TeamChallenges,
     TeamTimeouts,
 )
+from omni.domain.football_box import FootballBox, PlayerGameLine
 from omni.events.football import FootballEvent, FootballEventKind
 from omni.providers.nfl_teams import NflTeamRegistry
 from omni.providers.nflmeta import FeedNote, FeedNoteKind, NflLiveSnapshot, NflPhase
@@ -310,6 +311,17 @@ def test_entry_labels_number_each_entry_once_by_its_first_appearance() -> None:
     assert labels.event(bare).summary == PlaySummary(tone=PlayTone.SCORE, headline="SCORE 2")
     failed = FeedResult(asked_at=START, received_at=START, next_ask=START, snapshot=None, error="down")
     assert labels.answer(failed) is failed
+
+
+def test_entry_labels_drop_the_game_s_numbers() -> None:
+    passer = PlayerGameLine(name="J.Doe", side=HomeAway.AWAY, completions=3, attempts=5, passing_yards=40)
+    answer = _answer(S, _state(), _worded("x"))
+    assert answer.snapshot is not None
+    boxed = dataclasses.replace(
+        answer, snapshot=dataclasses.replace(answer.snapshot, box=FootballBox(recent=(passer,)))
+    )
+    labeled = EntryLabels().answer(boxed).snapshot
+    assert labeled is not None and labeled.box is None
 
 
 def test_a_replay_of_no_answers_decides_nothing() -> None:

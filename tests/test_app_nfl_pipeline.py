@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -19,7 +20,7 @@ from omni.app.nfl_pipeline import LiveFootballPipeline, NflCardPolicy
 from omni.app.nfl_red_zone import RedZoneLens
 from omni.app.pipeline import MeterReading, PipelineResult
 from omni.cards.base import CardId, CardKind, DedupeKey, EndBasis, GameEnd, ScoreboardCard
-from omni.cards.football import LiveFootballCardPayload
+from omni.cards.football import LiveFootballCardPayload, StripPanel
 from omni.core.clock import ClockReading, FakeClock, MonotonicTime
 from omni.core.enum import DisplayPriority, GameStatus, HomeAway, League, PanelProfile
 from omni.core.ids import LeagueScopedId
@@ -28,6 +29,8 @@ from omni.domain.baseball import WinProbability
 from omni.domain.contest import TeamGame
 from omni.domain.football import FootballGameState, FootballInterval, PlaySummary, PlayTone, SetPiece
 from omni.domain.football_basis import FieldBasis, KickoffReason, LineBasis, LineGap, PlaysBasis
+from omni.domain.basketball import BySide
+from omni.domain.football_box import FootballBox, PlayerGameLine, TeamGameStats
 from omni.events.football import EntryLabel, FootballEvent, FootballEventKind
 from omni.models.states import HalfReceiver
 from omni.preferences.favorites import Favorites
@@ -127,6 +130,7 @@ class FakeNflFeeds:
         notes: tuple[FeedNote, ...] = (),
         receiver: HalfReceiver | None = None,
         basis: FieldBasis | None = None,
+        box: FootballBox | None = None,
     ) -> None:
         snapshot = NflLiveSnapshot(
             game=game,
@@ -140,6 +144,7 @@ class FakeNflFeeds:
             notes=notes,
             receiver=receiver,
             basis=basis,
+            box=box,
         )
         reading = NflReading(snapshot, arrived, current_for)
         self.waiting[game.id].append(reading)
@@ -212,11 +217,12 @@ class Board:
         assert isinstance(card.payload, LiveFootballCardPayload)
         return card.payload
 
-    def show(self, game: TeamGame, kind: str = "live") -> None:
-        """The display's word that a frame of the game's card, as it's staged now, was shown now."""
+    def show(self, game: TeamGame, kind: str = "live", *, occurrence: int = 1) -> None:
+        """The display's word that a frame of the game's card, as it's staged now, was shown now, in the card's turn
+        ``occurrence`` on the board."""
         card = self.card(game, kind)
         assert card is not None
-        self.pipeline.presented(card, self.now)
+        self.pipeline.presented(card, self.now, occurrence=occurrence)
 
     def caption(self, game: TeamGame) -> str | None:
         last = self.payload(game).last_play
@@ -409,6 +415,89 @@ def test_a_final_reveals_from_the_feed_s_own_answer_after_the_delay_and_replaces
     assert final.payload == LiveFootballCardPayload(state=FINAL_STATE)
     assert final.timing.available_at == T + timedelta(seconds=105)
     assert final.timing.expires_at == T + timedelta(seconds=105, minutes=30)  # the post-game window
+
+
+# --- the strip's panels ----------------------------------------------------------------------------------------------
+
+_PASSER = PlayerGameLine(name="A.Passer", side=HomeAway.AWAY, completions=12, attempts=18, passing_yards=140)
+BOX = FootballBox(
+    line_score=BySide((7, 0), (3, 0)),
+    teams=BySide(TeamGameStats(passing_yards=140), TeamGameStats(rushing_yards=60)),
+    passers=BySide(_PASSER, None),
+)
+
+
+def test_a_live_card_s_strip_turns_through_its_panels_a_turn_each_from_its_first_confirmed_frame() -> None:
+    board = Board()
+    board.answer(GAME, drive(7, 3, period=2), box=BOX)
+    board.at(45, GAME)
+    assert board.payload(GAME).box == BOX and board.payload(GAME).panel is StripPanel.LINE_SCORE
+    assert _seconds(board.pipeline.next_deadline(board.now)) == 600  # nothing up yet: no turn to end, only staleness
+    board.at(50, GAME)
+    board.show(GAME)
+    board.at(51, GAME)
+    assert _seconds(board.pipeline.next_deadline(board.now)) == 62  # the line score's turn
+    assert board.at(61.9, GAME).ingested == () and board.payload(GAME).panel is StripPanel.LINE_SCORE
+    assert board.at(62, GAME).ingested == (CardId(LIVE_KEY),)
+    assert board.payload(GAME).panel is StripPanel.TEAM_STATS
+
+
+def test_a_strip_s_numbers_come_with_the_field_they_were_counted_beside() -> None:
+    board = Board()
+    board.answer(GAME, drive(7, 3, period=2))  # the plays not read through: no numbers yet
+    board.at(5, GAME)
+    board.answer(GAME, drive(7, 3, period=2, clock=580), box=BOX)
+    board.at(45, GAME)
+    assert board.payload(GAME).box is None and board.payload(GAME).panel is None
+    board.at(50, GAME)
+    assert board.payload(GAME).box == BOX and board.payload(GAME).panel is StripPanel.LINE_SCORE
+
+
+def test_a_frame_from_before_a_host_s_gap_starts_no_panel_after_it() -> None:
+    board = Board()
+    board.answer(GAME, drive(7, 3, period=2), box=BOX)
+    board.at(45, GAME)
+    board.show(GAME)
+    before = board.now
+    board.to(46)
+    board.pipeline.interrupted(
+        Interruption(serial=1, reason=InterruptionReason.PROCESS_STALL, before=before, after=board.now)
+    )
+    board.answer(GAME, drive(7, 3, period=2, clock=580), box=BOX)
+    board.at(91, GAME)
+    assert board.payload(GAME).panel is StripPanel.LINE_SCORE  # its turn never started
+    assert _seconds(board.pipeline.next_deadline(board.now)) == 46 + 600  # the answer's staleness, no turn's end
+
+
+def test_only_a_live_card_of_a_game_the_pipeline_follows_times_its_strip() -> None:
+    board = Board()
+    board.answer(GAME, drive(7, 3, period=2), box=BOX)
+    board.at(45, GAME)
+    card = board.card(GAME)
+    assert card is not None
+    elsewhere = replace(card, contest=nfl_game("402", "MIN", "GB"))
+    board.pipeline.presented(elsewhere, board.now, occurrence=1)
+    board.pipeline.presented(replace(card, payload=object()), board.now, occurrence=1)
+    board.refresh(GAME)
+    assert _seconds(board.pipeline.next_deadline(board.now)) == 600
+
+
+def test_a_final_s_strip_shows_its_line_score_from_its_own_answer() -> None:
+    board = Board()
+    _live_at_45(board)
+    final_box = FootballBox(line_score=BySide((7, 3, 0, 7), (0, 7, 3, 0)))
+    board.answer(GAME, FINAL_STATE, phase=NflPhase.POST, box=final_box)
+    board.to(46)
+    newer = drive(17, 13, period=4, interval=FootballInterval.FINAL)
+    corrected = FootballBox(line_score=BySide((7, 3, 0, 7), (0, 7, 3, 3)))
+    board.answer(GAME, newer, phase=NflPhase.POST, box=corrected)
+    board.at(90, GAME)
+    final = board.payload(GAME, "final")
+    assert (final.box, final.panel) == (final_box, StripPanel.LINE_SCORE)
+    board.show(GAME, "final")  # a final's frame times no strip
+    board.at(91, GAME)
+    final = board.payload(GAME, "final")
+    assert (final.state, final.box, final.panel) == (newer, corrected, StripPanel.LINE_SCORE)
 
 
 def test_a_second_final_answer_before_the_reveal_waits_its_own_delay_then_corrects_the_card() -> None:
