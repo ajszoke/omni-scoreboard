@@ -8,7 +8,8 @@ Beside the state sit the numbers the cards draw: a club's record and standing ra
 each player's box-score line (as the stat rows carry it), a team's box summed from its players, and a scoring run.
 
 A player's stats are ranked for their line by Hollinger's Game Score (`by_impact`): each stat the board shows
-carries its terms of the score, and the ones that moved the player's plus-minus's way lead.
+carries its terms of the score, and the ones that moved the player's plus-minus's way lead, unless the plus-minus is
+too near even to say which way that is; a stat worth less than a point never leads.
 
 A timeout's length class lives here too. The first and second timeouts of a regulation quarter are the long TV
 timeouts; later ones, and every overtime timeout, are short. Only break planning reads it: the data can't tell a
@@ -62,6 +63,8 @@ _LONG_TIMEOUTS_PER_QUARTER = 2
 _CONFERENCE_TEAMS = 15
 _DIVISION_TEAMS = 5
 _MIN_PRICE = 100  # American odds never sit between -100 and +100
+_LEAD_FLOOR = 10  # tenths of a Game Score point: a share smaller than a point is too slight to lead a line
+_NEAR_EVEN = 2  # a plus-minus this near even is a possession's noise, too slight to say which way it points
 
 T = TypeVar("T")
 
@@ -343,13 +346,21 @@ def game_score_terms(line: PlayerLine) -> dict[BoxStat, int]:
 def by_impact(line: PlayerLine) -> tuple[BoxStat, ...]:
     """A player's stats, most impactful to their plus-minus first, by their shares of the Game Score.
 
-    The stats whose share points the plus-minus's way lead (the ones that helped a plus, or hurt a minus), the
-    largest first; then the rest, the largest first whichever way they point, a stat with no share last. An even
-    player's stats are all the rest. A tie keeps the box score's order (`BoxStat`).
+    The stats worth a point or more go first, and the ones worth less after them all, so a slight stat never leads.
+    In each group, the stats whose share points the plus-minus's way lead (the ones that helped a plus, or hurt a
+    minus), the largest first; then the rest, the largest first whichever way they point, a stat with no share last.
+    A plus-minus within two of even says no way, so all the player's stats go by size alone. A tie keeps the box
+    score's order (`BoxStat`).
     """
     terms = game_score_terms(line)
-    sign = (line.plus_minus > 0) - (line.plus_minus < 0)
-    return tuple(sorted(BoxStat, key=lambda stat: (terms[stat] * sign <= 0, -abs(terms[stat]))))
+    plus_minus = line.plus_minus
+    sign = 0 if abs(plus_minus) <= _NEAR_EVEN else (plus_minus > 0) - (plus_minus < 0)
+    return tuple(
+        sorted(
+            BoxStat,
+            key=lambda stat: (abs(terms[stat]) < _LEAD_FLOOR, terms[stat] * sign <= 0, -abs(terms[stat])),
+        )
+    )
 
 
 def by_plus_minus(lines: Iterable[PlayerLine]) -> tuple[PlayerLine, ...]:

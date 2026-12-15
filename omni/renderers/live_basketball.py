@@ -6,12 +6,11 @@ room, a panel under a divider.
 
 A turn on the board is 12 s, in two 6 s halves (`turn_half`), which time the bottom panel's halves. Each team's lane
 turns twice as fast (`lane_phase`): 3 s naming the team, its code (white) over its record (gold), then 3 s of its
-counts, its fouls this period (``4×FLS``, white) and its timeouts left (``4×TOL``, gold). A count of ten or more reads
-``9+FLS``, the plus a small even cross raised to the 9's top; a count not known reads a dash, ``-×FLS`` (the fouls
-without the players' lines). While a team's fouls have
-the other side in the bonus (the feed's flag on that side), its fouls are inverted: black on a red box. Both clocks
-follow how long the card has been on the board, never the payload. At halftime and at a final the counts no longer
-matter, and the teams stay named all turn.
+counts, its fouls this period (``4×FLS``, white) and its timeouts left (``4×TOL``, gold). A count of nine or more reads
+``9+FLS`` (8 is the highest plain count), the plus a small even cross raised to the 9's top; a count not known reads a
+dash, ``-×FLS`` (the fouls without the players' lines). While a team's fouls have the other side in the bonus (the
+feed's flag on that side), its fouls are inverted: black on a red box. Both clocks follow how long the card has been on
+the board, never the payload. At halftime and at a final the counts no longer matter, and the teams stay named all turn.
 
 The period under way is named in the card's period style (`PeriodStyle`, from the render context): in words by
 default, ``1st`` to ``4th`` with the suffix raised (its ink's top on the number's), then ``OT``, ``2OT``; or as four
@@ -26,12 +25,14 @@ and its stat groups, and its name, by a full one. A caption's players show their
 sign's color, wherever it fits their line without the line scrolling; where it doesn't, the line goes without it. An
 even plus-minus reads ``±0``, in gray.
 
-A player's stats run most impactful to their plus-minus first, by Hollinger's Game Score (`by_impact`): the points
-with their field goals as makes over tries (``18 PTS 7/12``), the rebounds, assists, steals, blocks, turnovers and
-fouls, each shown once the player has one, the points always. A plus-minus panel leads with the minutes played
-(``31 MIN``, or ``- MIN`` not known) and runs every stat. A caption's player leads with the stat that tells its part,
-then as many of the rest as fit, the points without their shooting; it keeps its part's stat and one more (a scorer's
-or a shooter's points and shooting, alone) before the plus-minus, and the plus-minus before any more.
+A player's stats run most impactful to their plus-minus first, by Hollinger's Game Score (`by_impact`; a stat worth
+less than a point never leads, and a plus-minus within two of even ranks by size alone): the points with their field
+goals as makes over tries (``18 PTS 7/12``), the rebounds, assists, steals, blocks, turnovers and fouls, each shown
+once the player has one, the points always. A plus-minus panel leads with the minutes played (``31 MIN``; nothing
+when they aren't known) and runs every stat, the threes beside the points once two are made or five tried
+(``18 PTS 7/12 3/6 3PT``). A caption's player leads with the stat that tells its part, then as many of the rest as
+fit, the points without their shooting; it keeps its part's stat and one more (a scorer's or a shooter's points and
+shooting, alone) before the plus-minus, and the plus-minus before any more.
 
 A caption has halves of its own: the card's halves, counted from the one it went up in (`caption_half`), so one
 that goes up partway into the card's time keeps its words for its first 6 s. Only a caption held a whole turn
@@ -80,7 +81,7 @@ reaches its second half; one in a run is gone at its first half's end.
   final (over ``2OT`` in overtime). COMPROMISE: there is no bottom panel, so no line score, captions, rulings, stat
   panels or run. COMPROMISE: the period is a size down from the stack's, its number in 5x7 and its suffix in 4x6.
   COMPROMISE: the counts stack as the stack's do, without the ×: the timeouts left on the score's rows (5x7, 4x6
-  from 100) over the fouls in 4x6, under the score; boxed past nine (``9+FLS``), they run against a 1xx score's
+  from 100) over the fouls in 4x6, under the score; boxed from nine (``9+FLS``), they run against a 1xx score's
   first column, with no blank row between.
 
 A final settles the meter, full for the winner, and dims the loser's code, record and score.
@@ -372,6 +373,11 @@ def _raised_plus(font: str, drop: int = 0) -> _Run:
     return _Run("+", font, drop=_ink_rows(font, "9")[0] + drop, sprite=_even_cross(_CROSS_FONT))
 
 
+# A count of nine or more reads ``9+``: the count goes from 8 straight to 9+, so a plain 9 never shows, and the
+# fouls never claim an exact count past what one digit and the box hold. Timeouts left never reach it (seven a game).
+_COUNT_CAP = 9
+
+
 @dataclass(frozen=True, slots=True)
 class _Signs:
     """What a board sets between a count and its label: the times sign."""
@@ -382,11 +388,11 @@ class _Signs:
 def _count_line(
     count: int | None, label: str, font: str, signs: _Signs | None = None, gap: int = 0, plus_drop: int = 0
 ) -> _Line:
-    """A count and what it counts, ``4×FLS``; ``9+FLS`` past nine, the plus raised (``plus_drop`` rows less so);
+    """A count and what it counts, ``4×FLS``; ``9+FLS`` from nine, the plus raised (``plus_drop`` rows less so);
     ``-×FLS`` for a count not known. With no ``signs`` the count sits ``gap`` blank columns more from its label
     (``4 FLS``)."""
     label_run = _Run(label, font)
-    if count is not None and count > 9:
+    if count is not None and count >= _COUNT_CAP:
         plus = _raised_plus(font, plus_drop)
         return (
             (_Run("9", font), plus, label_run)
@@ -538,32 +544,44 @@ _COUNTS: dict[BoxStat, Callable[[PlayerLine], int]] = {
 }
 
 
-def _minutes_text(line: PlayerLine) -> str:
-    """The minutes played, ``31 MIN``; ``- MIN`` when they aren't known, as a count not known reads."""
-    return _stat(line.minutes if line.minutes is not None else "-", "MIN")
+def _minutes_text(line: PlayerLine) -> tuple[str, ...]:
+    """The minutes played, ``31 MIN``; nothing when they aren't known, so the line starts with its stats."""
+    return () if line.minutes is None else (_stat(line.minutes, "MIN"),)
 
 
-def _stat_text(line: PlayerLine, stat: BoxStat, shooting: bool = True) -> str:
+# Threes join the points once they say something of their own: two made, or five tried.
+_THREES_MADE = 2
+_THREES_TRIED = 5
+
+
+def _stat_text(line: PlayerLine, stat: BoxStat, shooting: bool = True, threes: bool = False) -> str:
     """One stat: ``5 REB``; the points with their field goals as makes over tries, ``18 PTS 7/12`` (alone, without
-    ``shooting`` or a field goal tried)."""
+    ``shooting`` or a field goal tried), and with ``threes`` the threes beside them where they tell
+    (``18 PTS 7/12 3/6 3PT``)."""
     if stat is not BoxStat.POINTS:
         return _stat(_COUNTS[stat](line), _LABELS[stat])
     points = _stat(line.points, "PTS")
-    return f"{points} {line.fg_made}/{line.fg_attempted}" if shooting and line.fg_attempted else points
+    if not shooting or not line.fg_attempted:
+        return points
+    text = f"{points} {line.fg_made}/{line.fg_attempted}"
+    if threes and (line.threes_made >= _THREES_MADE or line.threes_attempted >= _THREES_TRIED):
+        return f"{text} {_stat(f'{line.threes_made}/{line.threes_attempted}', '3PT')}"
+    return text
 
 
 def _ranked(line: PlayerLine, *, leaving: BoxStat | None = None, shooting: bool = True) -> tuple[str, ...]:
     """The player's stats most impactful to their plus-minus first (`by_impact`), each one they have: the points
-    always, the rest from one. ``leaving`` out one a line has shown already."""
+    always, the rest from one. ``leaving`` out one a line has shown already; with ``shooting``, the points' threes
+    too, where they tell."""
     shown = (stat for stat in by_impact(line) if stat is not leaving)
     kept = (stat for stat in shown if stat is BoxStat.POINTS or _COUNTS[stat](line))
-    return tuple(_stat_text(line, stat, shooting) for stat in kept)
+    return tuple(_stat_text(line, stat, shooting, threes=shooting) for stat in kept)
 
 
 def _panel_stats(line: PlayerLine) -> str:
-    """A plus-minus panel's stats: the minutes, then every stat the player has, most impactful to their plus-minus
-    first: ``31 MIN 4 STL 18 PTS 7/12 5 REB``."""
-    return " ".join((_minutes_text(line), *_ranked(line)))
+    """A plus-minus panel's stats: the minutes where known, then every stat the player has, most impactful to their
+    plus-minus first: ``31 MIN 4 STL 18 PTS 7/12 3/6 3PT 5 REB``."""
+    return " ".join((*_minutes_text(line), *_ranked(line)))
 
 
 def _words(panel: CaptionPanel, card: _Card) -> CaptionWords:
@@ -1052,9 +1070,11 @@ def _stack_bottom(canvas: Canvas, context: RenderContext, card: _Card) -> None:
 
 def _stack_player_stats(line: PlayerLine) -> str:
     """A plus-minus panel's stats on the stack, held still: the minutes, then as many of the stats most impactful to
-    the plus-minus as fit, in order, the points without their shooting (``31 MIN 4 STL 18 PTS``)."""
-    text = _minutes_text(line)
-    for item in _ranked(line, shooting=False):
+    the plus-minus as fit, in order, the points without their shooting (``31 MIN 4 STL 18 PTS``). Minutes not known
+    leave the first stat to lead, which fits any line."""
+    items = (*_minutes_text(line), *_ranked(line, shooting=False))
+    text = items[0]
+    for item in items[1:]:
         trial = f"{text} {item}"
         if text_width(trial, "4x6") > 64:
             break

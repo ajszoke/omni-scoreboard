@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -281,7 +282,8 @@ def test_each_stats_share_of_the_game_score_is_in_tenths_and_the_shares_sum_to_h
 
 def test_a_plus_players_stats_that_helped_lead_the_largest_first_then_the_rest_by_size() -> None:
     grant = player("J.Grant", 8, 4, 10, 1, 4, 0, 0, 0, 3, 2, 4, 0, 1, 2)  # 4 STL (40) over 9 PTS on 4/10 (36)
-    assert by_impact(grant) == (STL, PTS, AST, REB, TO, PF, BLK)  # the turnover (-10) before the fouls (-8)
+    # the turnover (-10) before the stats worth less than a point: the rebounds (9) that helped, then the fouls (-8)
+    assert by_impact(grant) == (STL, PTS, AST, TO, REB, PF, BLK)
 
 
 def test_a_minus_players_stats_that_hurt_lead_the_largest_first_then_the_rest_by_size() -> None:
@@ -291,12 +293,30 @@ def test_a_minus_players_stats_that_hurt_lead_the_largest_first_then_the_rest_by
 
 def test_a_scorers_points_lead_whatever_else_helped() -> None:
     edwards = player("A.Edwards", 15, 11, 18, 4, 8, 6, 6, 0, 3, 2, 1, 0, 1, 2)  # 32 PTS on 11/18 (238)
-    assert by_impact(edwards) == (PTS, AST, STL, REB, TO, PF, BLK)
+    assert by_impact(edwards) == (PTS, AST, STL, TO, REB, PF, BLK)
 
 
 def test_an_even_players_stats_go_by_size_whichever_way_they_point() -> None:
     grant = player("J.Grant", 0, 2, 7, 1, 3, 2, 2, 0, 2, 1, 0, 0, 2, 3)  # 7 PTS (29), 2 TO (-20), 3 PF (-12)
-    assert by_impact(grant) == (PTS, TO, PF, AST, REB, STL, BLK)
+    assert by_impact(grant) == (PTS, TO, PF, AST, REB, STL, BLK)  # the turnovers lead only when they're the largest
+    worse = player("J.Grant", 0, 1, 7, 0, 3, 0, 0, 0, 2, 1, 0, 0, 4, 3)  # 2 PTS (-21), 4 TO (-40)
+    assert by_impact(worse)[:2] == (TO, PTS)
+
+
+@pytest.mark.parametrize("plus_minus", [2, 1, -1, -2])
+def test_a_plus_minus_within_two_of_even_says_no_way_so_its_stats_go_by_size(plus_minus: int) -> None:
+    giveaways = player("J.Doe", plus_minus, 2, 5, 0, 0, 0, 0, 0, 0, 0, 2, 0, 5, 0)  # 5 TO (-50), 2 STL (20), 4 PTS (13)
+    assert by_impact(giveaways) == (TO, STL, PTS, REB, AST, BLK, PF)
+    assert by_impact(replace(giveaways, plus_minus=3)) == (STL, PTS, TO, REB, AST, BLK, PF)  # past it, sign first
+    conley = player("M.Conley", -1, 2, 4, 2, 3, 0, 0, 0, 1, 6, 1, 0, 0, 1)  # 6 AST (42), 6 PTS (40), 1 PF (-4)
+    assert by_impact(replace(conley, plus_minus=plus_minus))[:2] == (AST, PTS)  # not the foul that hurt a minus
+
+
+def test_a_stat_worth_less_than_a_point_never_leads() -> None:
+    cold = player("J.Doe", 6, 0, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0)  # 0/3 (-21), a turnover (-10), a rebound (3)
+    assert by_impact(cold) == (PTS, TO, REB, AST, STL, BLK, PF)  # the rebound helped the plus, but is worth 0.3
+    slight = player("J.Doe", -6, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2)  # a rebound (3), two fouls (-8): all slight
+    assert by_impact(slight) == (PF, REB, PTS, AST, STL, BLK, TO)  # among themselves, as any stats go
 
 
 def test_a_tie_keeps_the_box_scores_order() -> None:

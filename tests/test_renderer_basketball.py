@@ -35,6 +35,7 @@ from omni.events.basketball import (
     FieldGoalMade,
     FreeThrow,
     PersonalFoul,
+    PlayerRole,
     ShotValue,
     TechnicalFoul,
     TimeoutTaken,
@@ -52,7 +53,7 @@ from omni.renderers.live_basketball import _GREEN as GREEN
 from omni.renderers.live_basketball import _RED as RED
 from omni.renderers.live_basketball import _SECONDARY as SECONDARY
 from omni.renderers.live_basketball import _WHITE as WHITE
-from omni.renderers.live_basketball import _panel_stats
+from omni.renderers.live_basketball import _panel_stats, _role_stats
 from omni.renderers.live_basketball import _STATS_TEAL as TEAL
 from omni.renderers.live_basketball import _TONE_COLOR as TONE
 from omni.renderers.live_basketball import (
@@ -281,18 +282,27 @@ def test_a_count_not_known_reads_a_dash(profile: PanelProfile) -> None:
     assert all(text in texts for text in _DASHES[profile])  # the away side's timeouts and fouls alike
 
 
-# The nine's line, its face, where the label starts, and the plus's rows under the 9's top: a row on the stack.
-_NINES = {QUAD: ("9×FLS", "6x10", 10, 0), STACK: ("9 FLS", "4x6", 9, 1), SINGLE: ("9FLS", "4x6", 8, 0)}
+# The eight's line (the highest plain count), its face, where the label starts after a 9, and the plus's rows under
+# the 9's top: a row on the stack.
+_EIGHTS = {QUAD: ("8×FLS", "6x10", 10, 0), STACK: ("8 FLS", "4x6", 9, 1), SINGLE: ("8FLS", "4x6", 8, 0)}
 
 
 @pytest.mark.parametrize("profile", PROFILES)
-def test_a_count_past_nine_reads_9_plus_the_plus_an_even_cross_raised_to_the_9s_top(profile: PanelProfile) -> None:
-    nine, font, label_at, lower = _NINES[profile]
-    for fouls in (10, 14):
-        canvas = _ops(_live(fouls=BySide(fouls, 9)), profile, up=4.0)
+def test_a_count_of_nine_or_more_reads_9_plus_the_plus_an_even_cross_raised_to_the_9s_top(
+    profile: PanelProfile,
+) -> None:
+    eight, font, label_at, lower = _EIGHTS[profile]
+    plain = _texts(_live(fouls=BySide(8, 3)), profile, up=4.0)
+    assert eight in plain  # eight, as any count under nine, reads plain
+    drawn = {fouls: _ops(_live(fouls=BySide(fouls, 8)), profile, up=4.0) for fouls in (9, 10, 14)}
+    assert drawn[9].ops == drawn[10].ops == drawn[14].ops  # from nine, every count reads alike: 8, then 9+
+    for fouls, canvas in drawn.items():
         texts = _joined(canvas.texts())
-        assert str(fouls) not in "".join(text for text, _ in texts) and nine in [text for text, _ in texts]
-        count = next(op for text, op in texts if text == "9")  # the away side's ten or more
+        lines = [text for text, _ in texts]
+        assert eight in lines and not {"9×FLS", "9 FLS", "9FLS", f"{fouls}×FLS", f"{fouls} FLS", f"{fouls}FLS"} & set(
+            lines
+        )
+        count = next(op for text, op in texts if text == "9")  # the away side's nine or more
         label = next(op for text, op in texts if text == "FLS" and op.y == count.y)
         assert label.x - count.x == label_at  # the 9, the plus, and the fouls' own gap on the stack
         plus = {(op.x - count.x, op.y - count.y) for op in canvas.ops if op.op == "set_pixel" and op.y < _ROW[profile]}
@@ -471,17 +481,17 @@ _EVEN = player("J.Doe", 0, 4, 5, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1)
 
 @pytest.mark.parametrize(
     "profile, stats",
-    [(QUAD, "-·MIN 8·PTS 4/5 2·REB 1·PF"), (STACK, "-·MIN 8·PTS 2·REB")],
+    [(QUAD, "8·PTS 4/5 2·REB 1·PF"), (STACK, "8·PTS 2·REB 1·PF")],
     ids=lambda each: each.to_json_value() if isinstance(each, PanelProfile) else "",
 )
-def test_a_player_line_reads_an_even_plus_minus_in_gray_then_its_minutes_and_its_stats(
+def test_a_player_line_reads_an_even_plus_minus_in_gray_then_its_stats_its_minutes_left_out_when_not_known(
     profile: PanelProfile, stats: str
 ) -> None:
     panel = PlayerLinesPanel(rank=0, players=BySide(_EVEN, None))
     texts = _ops(_live(bottom=panel), profile).texts()
     assert any(op.text == "±0" and op.color == SECONDARY for op in texts)
-    (drawn,) = [op.text for op in texts if op.color == TEAL]  # minutes not known read a dash, never 0
-    assert _thin(stats).startswith(drawn) and drawn.startswith(_thin("-·MIN 8·PTS"))  # the quad's scrolls in a lane
+    (drawn,) = [op.text for op in texts if op.color == TEAL]  # minutes not known show nothing: no dash, never 0
+    assert _thin(stats).startswith(drawn) and drawn.startswith(_thin("8·PTS"))  # the quad's scrolls in a lane
     assert profile is STACK or _panel_stats(_EVEN) == _thin(stats)
 
 
@@ -491,7 +501,8 @@ _RANDLE = player("J.Randle", -7, 6, 11, 1, 3, 3, 4, 1, 4, 4, 0, 0, 5, 3, minutes
 
 def test_the_player_panels_lead_with_the_minutes_then_the_stats_most_impactful_to_the_plus_minus() -> None:
     panel = PlayerLinesPanel(rank=2, players=BySide(_GRANT, _RANDLE))
-    lines = (_thin("31·MIN 4·STL 9·PTS 4/10 2·AST 3·REB 1·TO 2·PF"), _thin("29·MIN 5·TO 3·PF 16·PTS 6/11 4·AST 5·REB"))
+    # Grant's rebounds (0.9) helped his plus but are worth less than a point, so they come after his turnover (-1).
+    lines = (_thin("31·MIN 4·STL 9·PTS 4/10 2·AST 1·TO 3·REB 2·PF"), _thin("29·MIN 5·TO 3·PF 16·PTS 6/11 4·AST 5·REB"))
     assert (_panel_stats(_GRANT), _panel_stats(_RANDLE)) == lines  # each whole in its lane, which scrolls it
     drawn = [op.text for op in _ops(_live(bottom=panel), QUAD).texts() if op.color == TEAL]
     assert [text[: len(head)] for text, head in zip(lines, drawn)] == drawn
@@ -504,6 +515,22 @@ def test_the_player_panels_lead_with_the_minutes_then_the_stats_most_impactful_t
     assert _panel_stats(free_throws).endswith(_thin(" 4·AST 3·PTS 5·REB"))  # no field goal tried: no shooting
 
 
+@pytest.mark.parametrize(
+    "made, tried, threes",
+    [(2, 3, " 2/3·3PT"), (1, 5, " 1/5·3PT"), (0, 6, " 0/6·3PT"), (1, 4, ""), (0, 0, "")],
+)
+def test_a_players_threes_join_his_points_on_the_quads_panel_once_he_has_made_two_or_tried_five(
+    made: int, tried: int, threes: str
+) -> None:
+    shooter = player("J.Doe", 5, 4, 9, made, tried, 0, 0, 0, 2, 1, 0, 0, 0, 0, minutes=20)
+    points = f"{shooter.points}·PTS 4/9{threes}"
+    assert _panel_stats(shooter).startswith(_thin(f"20·MIN {points}"))  # beside the points, in the line's type
+    stack = _bottom(_live(bottom=PlayerLinesPanel(rank=0, players=BySide(shooter, None))))[-1]
+    assert "3PT" not in stack  # the stack's line keeps the points without their shooting
+    caption = _role_stats(shooter, PlayerRole.SCORER)[0]
+    assert caption == _thin(f"{shooter.points}·PTS 4/9")  # a caption's scorer, his points and field goals alone
+
+
 _LONG = player("N.Alexander-Walker", 12, 6, 11, 2, 5, 2, 2, 0, 3, 4, 1, 0, 1, 2)  # 18 letters, a two-digit +/-
 
 
@@ -511,7 +538,7 @@ def test_a_name_too_long_for_the_quads_player_row_scrolls_and_leaves_the_stats_t
     panel = PlayerLinesPanel(rank=0, players=BySide(_LONG, _EVEN))
     ops = _ops(_live(bottom=panel), QUAD).texts()  # drew: a name this long used to leave the stats no width at all
     plus_minus = next(op for op in ops if op.text.strip() == "+12")
-    stats = next(op for op in ops if "MIN" in op.text and op.y == plus_minus.y)
+    stats = next(op for op in ops if "PTS" in op.text and op.y == plus_minus.y)
     assert stats.x <= 128 - 30  # the stats keep their least
     assert plus_minus.x < stats.x
     even = next(op for op in ops if op.text == "J.Doe")  # a short name holds still, as before
@@ -864,7 +891,7 @@ def _bottom(payload: BasketballGameCardPayload, *, up: float = 1.0) -> list[str]
 
 def test_the_stacks_player_lines_show_one_team_a_half_and_nothing_for_a_team_with_no_one_there() -> None:
     panel = PlayerLinesPanel(rank=0, players=BySide(_EVEN, None))
-    assert _thin("-·MIN 8·PTS 2·REB") in _bottom(_live(bottom=panel))
+    assert _thin("8·PTS 2·REB 1·PF") in _bottom(_live(bottom=panel))
     assert _bottom(_live(bottom=panel), up=7.0) == []
 
 
