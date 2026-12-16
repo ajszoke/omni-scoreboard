@@ -8,7 +8,8 @@ A turn on the board is 12 s, in two 6 s halves (`turn_half`), which time the bot
 turns twice as fast (`lane_phase`): 3 s naming the team, its code (white) over its record (gold), then 3 s of its
 counts, its fouls this period (``4×FLS``, white) and its timeouts left (``4×TOL``, gold; dim gold once none are left,
 ``0×TOL``, as a final's losing record is dimmed). A count of nine or more reads ``9+FLS`` (8 is the highest plain
-count), the plus a small even cross raised to the 9's top; a count not known reads a dash, ``-×FLS`` (the fouls without
+count), the plus an even cross raised to the 9's top (5x5 on the quad, 3x3 on the stack and the single); a count not
+known reads a dash, ``-×FLS`` (the fouls without
 the players' lines). While a team's fouls have the other side in the bonus (the feed's flag on that side), its fouls are
 inverted: black on a red box. Both clocks follow how long the card has been on the board, never the payload. The lanes
 turn to their counts only while play is on: at a break (a period's end, the half, the end of regulation, an overtime's)
@@ -46,7 +47,9 @@ reaches its second half; one in a run is gone at its first half's end.
 
 - quad_128x64 : 20-row team rows over the panel, row 40 blank between them. The code is 6x10 and the record 5x7 at any score: the logo
   names the team, so the lane stays small and keeps its blank space. The counts are 6x10 at any score, the fouls on the
-  code's row and the timeouts a row above the record's, the × between a count and its label in 5x7. The 9x18B scores end
+  code's row and the timeouts a row above the record's, the × between a count and its label in 5x7, and the plus of
+  ``9+FLS`` a 5x5 cross, a column wider than the ×'s ink: boxed beside a 1xx score, it leaves one blank column before
+  the score's ink where ``8×FLS`` leaves two. The 9x18B scores end
   at x82; right of them, the clock (8x13B) over the period, centered in x84-127, four blank rows between them: the
   period a size down in 6x10 with its suffix in 5x7, or the pips; a run raises them, two blank rows between them, and
   sits under the period, ``MIN 7-0`` over how long it has run, ``LAST 1:28``, with two blank rows above it and above
@@ -370,7 +373,7 @@ def _period_line(card: _Card, period: int, font: str, suffix_font: str) -> _Line
     return _Run(number, font), _Run(suffix, suffix_font, drop=raised)
 
 
-_CROSS_FONT = "4x6"  # the face whose plus every board's ``9+`` was drawn in
+_CROSS_FONT = "4x6"  # the face whose plus the stack's and the single's ``9+`` are drawn in: a 3x3 cross
 
 
 @functools.cache
@@ -383,10 +386,11 @@ def _even_cross(font: str) -> tuple[str, ...]:
     return tuple("X" * side if row == arm else "." * arm + "X" + "." * arm for row in range(side))
 
 
-def _raised_plus(font: str, drop: int = 0) -> _Run:
-    """The plus of ``9+``: the even cross, its top on the top of a 9 in ``font``, as a superscript; ``drop`` rows
-    lower on a board that sets it so."""
-    return _Run("+", font, drop=_ink_rows(font, "9")[0] + drop, sprite=_even_cross(_CROSS_FONT))
+def _raised_plus(font: str, drop: int = 0, cross: tuple[str, ...] | None = None) -> _Run:
+    """The plus of ``9+``: an even cross (``cross``, or the 4x6 plus's), its top on the top of a 9 in ``font``, as a
+    superscript; ``drop`` rows lower on a board that sets it so."""
+    sprite = cross if cross is not None else _even_cross(_CROSS_FONT)
+    return _Run("+", font, drop=_ink_rows(font, "9")[0] + drop, sprite=sprite)
 
 
 # A count of nine or more reads ``9+``: the count goes from 8 straight to 9+, so a plain 9 never shows, and the
@@ -396,9 +400,10 @@ _COUNT_CAP = 9
 
 @dataclass(frozen=True, slots=True)
 class _Signs:
-    """What a board sets between a count and its label: the times sign."""
+    """What a board sets between a count and its label: the times sign, and the plus of ``9+``."""
 
     times: _Run
+    cross: tuple[str, ...]
 
 
 def _timeouts_color(card: _Card, which: HomeAway) -> RGBColor:
@@ -414,7 +419,7 @@ def _count_line(
     (``4 FLS``)."""
     label_run = _Run(label, font)
     if count is not None and count >= _COUNT_CAP:
-        plus = _raised_plus(font, plus_drop)
+        plus = _raised_plus(font, plus_drop, signs.cross if signs is not None else None)
         return (
             (_Run("9", font), plus, label_run)
             if gap == 0
@@ -785,7 +790,9 @@ _Q_COUNTS_FONT = "6x10"
 _Q_COUNTS_ROWS = (1, 10)  # the fouls on the code's row, the timeouts left a row above the record's
 # The times sign a size down, so a boxed five-character count keeps two blank columns before a 1xx score's ink,
 # centered on the capitals.
-_Q_SIGNS = _Signs(times=_Run(_TIMES, "5x7", drop=1))
+# The plus of 9+ is the 6x10 plus's 5x5 cross, top-aligned on the 9: a blank column each side, as the ×'s, and one
+# ink column more than its four.
+_Q_SIGNS = _Signs(times=_Run(_TIMES, "5x7", drop=1), cross=_even_cross("6x10"))
 # The clock's cell row, its ink from row 9, over the period; raised for a run, so the run's lines have two blank
 # rows above them.
 _Q_CLOCK_Y = {

@@ -381,14 +381,20 @@ def test_a_count_not_known_reads_a_dash(profile: PanelProfile) -> None:
 
 # The eight's line (the highest plain count), its face, where the label starts after a 9, and the plus's rows under
 # the 9's top: a row on the stack.
-_EIGHTS = {QUAD: ("8×FLS", "6x10", 10, 0), STACK: ("8 FLS", "4x6", 9, 1), SINGLE: ("8FLS", "4x6", 8, 0)}
+# The eight's line (the highest plain count), its face, where the label starts after a 9, the plus's rows under the
+# 9's top (a row on the stack), and the plus's arm: a 5x5 cross on the quad, a 3x3 one on the stack and the single.
+_EIGHTS = {
+    QUAD: ("8×FLS", "6x10", 12, 0, 2),
+    STACK: ("8 FLS", "4x6", 9, 1, 1),
+    SINGLE: ("8FLS", "4x6", 8, 0, 1),
+}
 
 
 @pytest.mark.parametrize("profile", PROFILES)
 def test_a_count_of_nine_or_more_reads_9_plus_the_plus_an_even_cross_raised_to_the_9s_top(
     profile: PanelProfile,
 ) -> None:
-    eight, font, label_at, lower = _EIGHTS[profile]
+    eight, font, label_at, lower, arm = _EIGHTS[profile]
     plain = _texts(_live(fouls=BySide(8, 3)), profile, up=4.0)
     assert eight in plain  # eight, as any count under nine, reads plain
     drawn = {fouls: _ops(_live(fouls=BySide(fouls, 8)), profile, up=4.0) for fouls in (9, 10, 14)}
@@ -405,13 +411,12 @@ def test_a_count_of_nine_or_more_reads_9_plus_the_plus_an_even_cross_raised_to_t
         plus = {(op.x - count.x, op.y - count.y) for op in canvas.ops if op.op == "set_pixel" and op.y < _ROW[profile]}
         top = _ink_top(font, "9") + lower
         width = text_width("9", font)
-        assert plus == {
-            (width + 1, top),
-            (width, top + 1),
-            (width + 1, top + 1),
-            (width + 2, top + 1),
-            (width + 1, top + 2),
-        }
+        side = range(2 * arm + 1)
+        assert plus == {(width + arm, top + i) for i in side} | {(width + i, top + arm) for i in side}
+    if profile is QUAD:  # 5 wide and 5 tall, its top on the 9's; a blank column from the 9's ink and from the F's
+        assert {x for x, _ in plus} == set(range(width, width + 5)) and min(y for _, y in plus) == _ink_top(font, "9")
+        assert width - 1 - _ink_columns(font, "9")[1] == 1 and label_at - (width + 5) == 1
+        assert _ink_columns(font, "F")[0] == 0
 
 
 _LANE_X = {QUAD: 23, STACK: 24, SINGLE: 5}

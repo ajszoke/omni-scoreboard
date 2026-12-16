@@ -164,9 +164,11 @@ def _lane(profile: PanelProfile, three: bool, fouls: int = 7) -> tuple[dict[str,
 # are boxed, at a single digit with the × (7) and from nine (10, drawn as nine is).
 _CLEAR: dict[tuple[PanelProfile, bool, int], dict[str, int | None]] = {
     (QUAD, False, 7): {"code": 24, "record": 17, "timeouts": 13, "fouls": 11},
-    (QUAD, False, 10): {"code": 24, "record": 17, "timeouts": 13, "fouls": 12},
+    (QUAD, False, 10): {"code": 24, "record": 17, "timeouts": 13, "fouls": 10},
     (QUAD, True, 7): {"code": 15, "record": 8, "timeouts": 4, "fouls": 2},
-    (QUAD, True, 10): {"code": 15, "record": 8, "timeouts": 4, "fouls": 3},
+    # The boxed 9+FLS's 5x5 plus is a column wider than the ×'s ink: one blank column before a 1xx score, where
+    # 7×FLS keeps two.
+    (QUAD, True, 10): {"code": 15, "record": 8, "timeouts": 4, "fouls": 1},
     (STACK, False, 7): {"code": 7, "record": None, "timeouts": 5, "fouls": None},
     (STACK, False, 10): {"code": 7, "record": None, "timeouts": 5, "fouls": None},
     (STACK, True, 7): {"code": 3, "record": None, "timeouts": 2, "fouls": None},
@@ -201,7 +203,7 @@ def test_the_quads_counts_are_6x10_at_any_score_their_times_sign_a_size_down_and
         assert {op.text: op.font for op in counts if op.font != "9x18B"} == {"FLS": "6x10", "TOL": "6x10", "×": "5x7"}
         ten = _draw(QUAD, three, up=4.0, fouls=10)
         assert not [op for op in ten if op.op == "text" and op.text == "+"]
-        assert len([op for op in ten if op.op == "set_pixel"]) == 5  # an even cross, three by three
+        assert len([op for op in ten if op.op == "set_pixel"]) == 9  # an even cross, five by five
 
 
 def test_the_boxed_fouls_sit_a_blank_row_under_the_stacks_score_and_against_the_singles_from_nine() -> None:
