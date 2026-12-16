@@ -11,6 +11,7 @@ import pytest
 from omni.core.clock import ClockReading, FakeClock, MonotonicTime
 from omni.core.enum import GameStatus, HomeAway, SeasonStage
 from omni.core.time import DurationSeconds
+from omni.domain.basketball import BySide
 from omni.domain.coverage import CoverageMap, FieldCoverage
 from omni.domain.football import (
     FootballField,
@@ -20,6 +21,7 @@ from omni.domain.football import (
     TeamChallenges,
     TeamTimeouts,
 )
+from omni.domain.football_box import FootballBox
 from omni.events.football import FootballEventKind
 from omni.models.states import HalfReceiver, ReceiverBasis
 from omni.providers.base import ProviderError
@@ -1296,6 +1298,25 @@ def test_the_second_half_s_receiver_rides_with_a_live_answer_once_the_plays_are_
     assert provider.poll(GAME, _at(T0)).receiver is None  # part of the game: the kickoff seen could be a later one
     read_through = provider.poll(GAME, _at(T0 + S10))
     assert read_through.receiver == HalfReceiver(side=HomeAway.AWAY, basis=ReceiverBasis.OPENING_KICKOFF)
+
+
+def test_the_game_s_numbers_ride_with_a_live_answer_in_full_once_the_plays_are_read_through() -> None:
+    level: dict[str, Any] = {"period": 1, "home_team": {"abbr": "CIN", "score": 0}}
+    run = _change("p1", 1, "B.Back right guard for 2 yards.", quarter=1, posteam_abbr="CIN", yards_gained=2)
+    throw = "A.Passer pass short left to C.Catcher for 9 yards."
+    caught = _change("p2", 2, throw, play_type="pass_reception", quarter=1, posteam_abbr="CIN", yards_gained=9)
+    feed = FakeFeed()
+    feed.scores = [_scores(_synced("p2", **level))]
+    feed.plays = [_page(run, more=True, cursor="c1"), RuntimeError("connection reset"), _page(caught)]
+    provider = _provider(feed)
+    level_score = FootballBox(line_score=BySide((0,), (0,)))
+    assert provider.poll(GAME, _at(T0)).box == level_score  # part of the game: only its score is sure
+    box = provider.poll(GAME, _at(T0 + S10)).box
+    assert box is not None and box.line_score == level_score.line_score
+    assert box.passers is not None and box.passers.home is not None and box.passers.home.name == "A.Passer"
+    pregame = FakeFeed()
+    pregame.scores = [_scores(_row(phase="pre", period=0))]
+    assert _provider(pregame).poll(GAME, _at(T0)).box is None
 
 
 def test_without_an_opening_kickoff_or_before_kickoff_nothing_says_who_receives() -> None:

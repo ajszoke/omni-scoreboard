@@ -113,11 +113,11 @@ class _Credited(LiveFootballPipeline):
         super().__init__(**kwargs)
         self.credited: dict[str, MonotonicTime] = {}
 
-    def presented(self, card: ScoreboardCard[Any], at: ClockReading) -> None:
+    def presented(self, card: ScoreboardCard[Any], at: ClockReading, *, occurrence: int) -> None:
         payload = card.payload
         if isinstance(payload, LiveFootballCardPayload) and payload.caption is not None:
             self.credited.setdefault(payload.caption.play.entry, at.monotonic)
-        super().presented(card, at)
+        super().presented(card, at, occurrence=occurrence)
 
 
 _OTHER = nfl_game("402", "MIN", "GB")
@@ -766,7 +766,7 @@ def test_a_late_confirmation_of_the_ruled_out_line_never_credits_the_ruling_that
     carried = board.card(GAME)  # a frame carrying the interception, revision 0
     assert carried is not None and carried.payload.caption.play == PlayRef("5:play", "5", 0)
     assert board.at(75, GAME).skipped == (_RULED_OUT,)
-    board.pipeline.presented(carried, board.now)  # its confirmation arrives late
+    board.pipeline.presented(carried, board.now, occurrence=1)  # its confirmation arrives late
     assert board.at(76, GAME).skipped == () and board.caption(GAME) == "REVIEW: REVERSED"
     assert board.at(85, GAME).skipped == (f"{GAME.id}: major review #5 r1 unseen (a newer play took its place)",)
 

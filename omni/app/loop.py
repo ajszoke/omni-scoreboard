@@ -587,7 +587,7 @@ class AppLoop:
         outcome = self._board.committed(cue, shown, confirmed=confirmed)
         if confirmed and outcome.stands and not isinstance(payload, BoardFrame):
             if self._football is not None:
-                self._football.presented(payload, shown)  # a caption it carried has gone up
+                self._football.presented(payload, shown, occurrence=cue.occurrence)  # a caption or a panel went up
             if self._basketball is not None:  # its panel's halves, its captions
                 self._basketball.presented(payload, shown, occurrence=cue.occurrence)
         if outcome is not CommitOutcome.UP:

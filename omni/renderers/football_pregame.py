@@ -34,6 +34,7 @@ from omni.domain.contest import TeamGame
 from omni.domain.teams import Team
 from omni.renderers.canvas import Canvas
 from omni.renderers.context import RenderContext
+from omni.renderers.player_lines import STATS_TEAL
 from omni.renderers.pregame import start_time_label
 from omni.renderers.team_row import draw_matchup_marks, draw_single_bars
 from omni.renderers.text import draw_centered, text_width
@@ -43,7 +44,6 @@ __all__ = ["FootballPregameRenderer", "kickoff_countdown", "kickoff_time"]
 _BLACK = RGBColor(0, 0, 0)
 _WHITE = RGBColor(255, 255, 255)
 _GOLD = RGBColor(255, 215, 0)  # the pregame label's, as NBA's TIP
-_RECORD_TEAL = RGBColor(50, 180, 180)  # the pregame cards' stat teal
 _GRAY = RGBColor(120, 120, 120)  # what the card can't say, and the records' week
 
 _TIME_SPACE = 3  # between a time's clock and its AM or PM
@@ -98,7 +98,7 @@ class _Pregame:
         """A club's record and its color: teal when verified, a gray dash when not."""
         records = self.payload.records
         record = None if records is None else records.away if side is HomeAway.AWAY else records.home
-        return (str(record), _RECORD_TEAL) if record is not None else (_UNKNOWN, _GRAY)
+        return (str(record), STATS_TEAL) if record is not None else (_UNKNOWN, _GRAY)
 
     @property
     def through(self) -> str | None:

@@ -22,8 +22,9 @@ team's site or a neutral one, as a fact naming the schedule's game and the snaps
 (`omni.models.states.VenueFact`). NFLMeta never says, and the NFL win-probability model scores only a home site. A
 game with no single match, or whose row doesn't say, has no venue: unknown, never home.
 
-**Render-only.** The records ride on the pregame card alone (`omni.cards.football.FootballPregamePayload`). The
-board's policy never reads them: NFL's `GameFacts.records` stays unknown, so they move no share, turn or stake.
+**Render-only.** The records ride on the pregame card (`omni.cards.football.FootballPregamePayload`) and, with the
+game's result counted in, on the final's (`LiveFootballCardPayload.records`), and nowhere else. The board's policy
+never reads them: NFL's `GameFacts.records` stays unknown, so they move no share, turn or stake.
 
 **On the board** (`PlannedNflRecords`), the schedule is read through the board's plan when the pipeline asks for a
 game's records (`PollSource.SCHEDULE_RELEASE`, backfill, on nflverse's own account, never NFLMeta's): when there's
@@ -171,7 +172,12 @@ class ScheduleBook:
         if away is None and home is None:
             return None
         return RegularSeasonRecords(
-            away=away, home=home, season=scheduled.season, through_week=cutoff, snapshot=self.snapshot.revision
+            away=away,
+            home=home,
+            season=scheduled.season,
+            through_week=cutoff,
+            snapshot=self.snapshot.revision,
+            game_week=before,
         )
 
 

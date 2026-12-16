@@ -110,6 +110,7 @@ from omni.domain.football_basis import (
     ScorePosting,
     TryKind,
 )
+from omni.domain.football_box import FootballBox
 from omni.events.football import (
     ConversionResult,
     EntryLabel,
@@ -369,6 +370,9 @@ class NflLiveSnapshot:
     ``basis`` is what the field rests on (`FieldBasis`): the scoreboard's down line as read, and what the plays put in
     the down's place or beside it (a kickoff, a try, the snap after a kickoff, a spot from a kick). None before
     kickoff.
+
+    ``box`` is the game's numbers as the plays tell them (`PlayLedger.box`): the line score while it agrees with the
+    score, and the rest once the play feed has been read through. None before kickoff, or with nothing to vouch for.
     """
 
     game: TeamGame
@@ -384,6 +388,7 @@ class NflLiveSnapshot:
     drain_left: timedelta | None = None  # while the final drains: how long after this look its last read is due
     receiver: HalfReceiver | None = None
     basis: FieldBasis | None = None
+    box: FootballBox | None = None
 
     @property
     def rejected(self) -> bool:
@@ -587,7 +592,7 @@ class NflMetaLiveProvider:
         if state is not None:
             scored = _unexplained_points(game, tracked, ledger, state, at.monotonic, last=last_read)
         events = scored + plays + _injury_events(tracked, row, at.utc)
-        receiver = basis = None
+        receiver = basis = box = None
         if state is not None:
             postseason = game.stage is SeasonStage.POSTSEASON
             call = ledger.kickoff_call(state.period) if tracked.caught_up_plays else None
@@ -604,6 +609,7 @@ class NflMetaLiveProvider:
             )
             receiver = _half_receiver(ledger, known=tracked.caught_up_plays)
             basis = _field_basis(state, _read_line(row.get("situation"), game), left_by, call, passed=passed)
+            box = ledger.box(state, complete=tracked.caught_up_plays)
         caught_up = _caught_up(row, phase, tracked, ledger)
         if last_read and not caught_up:  # parked short of the game's end: say why
             short = "the last read after the final didn't finish" if tracked.draining else "no end of game in the feed"
@@ -625,6 +631,7 @@ class NflMetaLiveProvider:
             drain_left=drain_left,
             receiver=receiver,
             basis=basis,
+            box=box,
         )
         tracked.clock.take(observed_at)
         return tracked.latest
