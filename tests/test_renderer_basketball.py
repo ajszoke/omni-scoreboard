@@ -25,7 +25,16 @@ from omni.core.colors import RGBColor
 from omni.core.enum import GameStatus, HomeAway, League, PanelProfile
 from omni.core.ids import LeagueScopedId, SourceRef
 from omni.domain.baseball import WinLossRecord
-from omni.domain.basketball import BasketballPhase, BySide, CallChange, PlayerCallChange, PlayerLine, ScoringRun
+from omni.domain.basketball import (
+    BasketballPhase,
+    BasketballSide,
+    BySide,
+    CallChange,
+    GameClock,
+    PlayerCallChange,
+    PlayerLine,
+    ScoringRun,
+)
 from omni.domain.contest import GolfTournament
 from omni.domain.football import PlayTone
 from omni.events.basketball import (
@@ -285,10 +294,50 @@ def test_without_a_lane_clock_the_halves_and_the_phases_run_off_the_render_clock
     ]
 
 
+def _ended(away: BasketballSide, home: BasketballSide, period: int) -> BasketballGameCardPayload:
+    """The end of ``period``, each team with fouls to count and the home side in the bonus."""
+    phase = BasketballPhase.END_OF_PERIOD
+    return live(away, home, period, None, home_win=50.0, records=_RECORDS, phase=phase, fouls=(5, 3))
+
+
+_BREAKS = {
+    "end-of-q1": _ended(side(26, 6, False, (26,)), side(24, 6, True, (24,)), 1),
+    "halftime": _halftime(fouls=(5, 3)),
+    "end-of-q3": _ended(*_Q3, 3),
+    "end-of-regulation": _ended(side(98, 2, False, (26, 25, 22, 25)), side(98, 1, True, (26, 33, 28, 11)), 4),
+    "overtime-break": _ended(side(105, 2, False, (26, 25, 22, 25, 7)), side(105, 1, True, (26, 33, 28, 11, 7)), 5),
+}
+_A_TURN = (0.0, 1.5, 3.0, 4.5, 5.9, 6.0, 7.5, 9.0, 10.5, 11.9)  # both halves, each through both of the lanes' phases
+
+
+def _lanes_drawn(payload: BasketballGameCardPayload, profile: PanelProfile, up: float) -> tuple[set[str], bool]:
+    """The words drawn, and whether a bonus box is: a red box at the lanes."""
+    canvas = _ops(payload, profile, up=up)
+    boxed = any(op.color == RED and op.x == _LANE_X[profile] for op in canvas.rects())
+    return {text for text, _ in _joined(canvas.texts())}, boxed
+
+
 @pytest.mark.parametrize("profile", PROFILES)
-def test_halftime_and_a_final_name_the_teams_all_turn(profile: PanelProfile) -> None:
-    for payload in (_halftime(), _final()):
-        assert {"POR", "MIN"} <= set(_texts(payload, profile, up=7.0))
+@pytest.mark.parametrize("payload", [*_BREAKS.values(), _final()], ids=[*_BREAKS, "final"])
+def test_a_break_or_a_final_names_the_teams_all_turn_with_no_counts(
+    profile: PanelProfile, payload: BasketballGameCardPayload
+) -> None:
+    for up in _A_TURN:
+        texts, boxed = _lanes_drawn(payload, profile, up)
+        assert {"POR", "MIN", "6-8", "9-5"} <= texts, up
+        assert not any(text.endswith(("FLS", "TOL")) for text in texts) and not boxed, up
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+@pytest.mark.parametrize("payload", _BREAKS.values(), ids=list(_BREAKS))
+def test_once_play_resumes_the_lanes_turn_to_their_counts_again(
+    profile: PanelProfile, payload: BasketballGameCardPayload
+) -> None:
+    state = dataclasses.replace(payload.state, phase=BasketballPhase.LIVE, clock=GameClock(600))
+    resumed = dataclasses.replace(payload, state=state)
+    texts, boxed = _lanes_drawn(resumed, profile, 4.0)
+    assert {text for text in texts if text.endswith(("FLS", "TOL"))} and boxed
+    assert {"POR", "MIN", "6-8", "9-5"} <= _lanes_drawn(resumed, profile, 7.0)[0]
 
 
 _DASHES = {QUAD: ("-×TOL", "-×FLS"), STACK: ("-TOL", "- FLS"), SINGLE: ("-TOL", "-FLS")}
@@ -360,8 +409,6 @@ def test_a_teams_fouls_are_boxed_while_they_have_the_other_side_in_the_bonus(pro
     assert _fouls_drawn(home_in_bonus, profile) == {HomeAway.AWAY: (BLACK, True), HomeAway.HOME: (WHITE, False)}
     neither = live(side(58, 4, False, (26, 25, 7)), side(68, 5, False, (26, 33, 9)), 3, 3670, home_win=None)
     assert _fouls_drawn(neither, profile) == {HomeAway.AWAY: (WHITE, False), HomeAway.HOME: (WHITE, False)}
-    ended = _live(phase=BasketballPhase.END_OF_PERIOD, clock=None, fouls=BySide(5, 3))
-    assert _fouls_drawn(ended, profile) == {HomeAway.AWAY: (WHITE, False), HomeAway.HOME: (WHITE, False)}
 
 
 @pytest.mark.parametrize("profile", PROFILES)

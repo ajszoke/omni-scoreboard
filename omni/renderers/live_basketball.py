@@ -10,7 +10,9 @@ counts, its fouls this period (``4×FLS``, white) and its timeouts left (``4×TO
 ``9+FLS`` (8 is the highest plain count), the plus a small even cross raised to the 9's top; a count not known reads a
 dash, ``-×FLS`` (the fouls without the players' lines). While a team's fouls have the other side in the bonus (the
 feed's flag on that side), its fouls are inverted: black on a red box. Both clocks follow how long the card has been on
-the board, never the payload. At halftime and at a final the counts no longer matter, and the teams stay named all turn.
+the board, never the payload. The lanes turn to their counts only while play is on: at a break (a period's end, the
+half, the end of regulation, an overtime's) the teams stay named all turn, as at a final, whatever the panel shows, and
+their counts come back with play. A period's fouls start over with the next one anyway.
 
 The period under way is named in the card's period style (`PeriodStyle`, from the render context): in words by
 default, ``1st`` to ``4th`` with the suffix raised (its ink's top on the number's), then ``OT``, ``2OT``; or as four
@@ -219,9 +221,9 @@ class _Card:
 
     @property
     def shows_counts(self) -> bool:
-        """Whether the teams' lanes show their counts: a live or end-of-period card's second phase."""
-        phase = self.state.phase
-        return self.phase is LanePhase.COUNTS and phase in (BasketballPhase.LIVE, BasketballPhase.END_OF_PERIOD)
+        """Whether the teams' lanes show their counts: a live card's second phase, while play is on. A break keeps the
+        teams named all turn, as a final does."""
+        return self.phase is LanePhase.COUNTS and self.state.phase is BasketballPhase.LIVE
 
     @property
     def three_digits(self) -> bool:
@@ -229,8 +231,9 @@ class _Card:
         return max(self.state.away.score, self.state.home.score) >= 100
 
     def has_in_bonus(self, which: HomeAway) -> bool:
-        """Whether ``which``'s fouls have the other side in the bonus while play is on, by the feed's flag on it."""
-        return self.state.phase is BasketballPhase.LIVE and self.state.side(other_side(which)).in_bonus
+        """Whether ``which``'s fouls have the other side in the bonus, by the feed's flag on it: drawn only while play
+        is on, the one time the counts show (`shows_counts`)."""
+        return self.state.side(other_side(which)).in_bonus
 
     def lost(self, which: HomeAway) -> bool:
         winner = self.state.winner
