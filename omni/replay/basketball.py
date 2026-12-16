@@ -28,11 +28,12 @@ What it measures (`NbaRun`): the requests BALLDONTLIE got, by kind.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
+from omni.app.loop import PanelWatcher
 from omni.app.poller import Poller
 from omni.app.quota import BalldontliePlan, QuotaLedger, account_limits
 from omni.app.runner import NbaSource, board_plan, build_planned_loop, planned_nba_source, warm_up
@@ -109,11 +110,13 @@ def run_nba(
     favorites: Favorites = Favorites(),
     settings: PolicySettings | None = None,
     watch: Callable[[ScoreboardCard[Any]], None] | None = None,
+    watchers: Sequence[PanelWatcher] = (),
 ) -> NbaRun:
     """Run the board's NBA path from the clock's moment to ``until`` over ``fetch``, which answers by the same clock,
     and say what it decided. ``tier`` paces the reads, ``delay`` is NBA's TV delay, ``favorites`` the board's, and
     ``settings`` the board policy's (without them the board decides by the queue's bands). ``watch`` sees each card
-    the board draws. Pure and deterministic."""
+    the board draws, and ``watchers`` what the display took (`omni.app.loop.PanelWatcher`). Pure and deterministic
+    but for what a watcher does."""
     start = clock.now()
     lines: list[str] = []
     asked: dict[str, int] = {}
@@ -136,6 +139,7 @@ def run_nba(
         nba=NbaSource.of(planned),
         nba_delay=delay,
         settings=settings,
+        watchers=watchers,
     )
     poller = Poller(plan, clock)
     warm_up(loop, poller, clock)

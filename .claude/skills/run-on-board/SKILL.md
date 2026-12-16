@@ -72,6 +72,12 @@ on), the app moves to a new folder every day, and the expiry sweep mines each fo
 Never redirect the app's output to a file of your own: nothing would sweep it. If no new folder appears, run the
 same command in the foreground, without `setsid -f` and the redirect, to see why.
 
+**NBA's recording:** with NBA on, the app also records what it reads from BALLDONTLIE and what the panel showed
+of NBA, with no request of its own, in `build/recordings/balldontlie/nba/board/<US Eastern date>/` (`games.jsonl`,
+`stats.jsonl`, `season.jsonl`, `shown.jsonl`). It's on by default (`--no-nba-recording` turns it off), kept, and
+gzipped two days on. Nothing of NFL or any other source goes in it, and it puts nothing in the log but a line as
+it starts, packs a night or stops.
+
 **Leagues:** add `mlb` to `--leagues` in season. NFL needs `NFLMETA_API_KEY` and NBA needs `BALLDONTLIE_API_KEY`,
 both read from the git-ignored `.env`. Never read or print that file; the app reads it.
 

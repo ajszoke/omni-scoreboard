@@ -123,6 +123,7 @@ _MAX_PAGES = 30  # a slate fits in one page; past this many the cursor isn't end
 _SEASON_PAGES = 30  # a season's 1,230 games fill 13 pages
 _OVERTIME_COLUMNS = 3  # ``*_ot1`` to ``*_ot3``
 _USER_AGENT = "omni-scoreboard"
+_WITHHELD = "<key withheld>"  # what an answer echoing the key carries in its place
 
 BdlQuery = tuple[tuple[str, str], ...]
 """A request's query as name and value pairs, in order; a list parameter (``game_ids[]``) repeats its name."""
@@ -706,7 +707,8 @@ class BalldontlieHttp:
     nothing about who's asking past a generic user agent.
 
     Every HTTP status comes back as an answer; only a failure with no answer raises. One whose message would name
-    the key raises without it.
+    the key raises without it, and an answer that would (a body or header echoing it) comes back with it withheld, so
+    nothing downstream, a recording included, can hold it.
     """
 
     def __init__(
@@ -727,13 +729,21 @@ class BalldontlieHttp:
         request = Request(url, headers={"Authorization": self._key, "User-Agent": _USER_AGENT})
         try:
             with self._open(request, timeout=self._timeout) as response:
-                return BdlAnswer(response.status, _text(response.read()), _lowered(response.headers))
+                return self._answer(response.status, response.read(), response.headers)
         except HTTPError as exc:
-            return BdlAnswer(exc.code, _text(exc.read()), _lowered(exc.headers))
+            return self._answer(exc.code, exc.read(), exc.headers)
         except Exception as exc:
             if self._key in str(exc):
                 raise ConnectionError(f"{type(exc).__name__}, its message withheld: it named the key") from None
             raise
+
+    def _answer(self, status: int, raw: bytes, headers: Any) -> BdlAnswer:
+        """An answer as it came, but for the key wherever it's echoed."""
+        withheld = {name: self._withheld(value) for name, value in _lowered(headers).items()}
+        return BdlAnswer(status, self._withheld(_text(raw)), withheld)
+
+    def _withheld(self, text: str) -> str:
+        return text.replace(self._key, _WITHHELD)
 
 
 def _season_query(season: int) -> BdlQuery:
