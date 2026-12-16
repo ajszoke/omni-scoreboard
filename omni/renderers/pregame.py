@@ -30,7 +30,7 @@ from omni.core.enum import PanelProfile
 from omni.domain.contest import TeamGame
 from omni.renderers.canvas import Canvas
 from omni.renderers.context import RenderContext
-from omni.renderers.player_lines import draw_name_with_stats
+from omni.renderers.player_lines import STATS_TEAL, draw_name_with_stats
 from omni.renderers.team_row import draw_matchup_marks, draw_single_bars, draw_treated_mark
 from omni.renderers.text import draw_centered, draw_right_aligned
 from omni.renderers.text_lane import Marquee
@@ -42,7 +42,6 @@ _BLACK = RGBColor(0, 0, 0)
 _WHITE = RGBColor(255, 255, 255)
 _YELLOW = RGBColor(255, 215, 0)
 _ODDS_GREEN = RGBColor(50, 180, 50)
-_STATS_TEAL = RGBColor(50, 180, 180)
 
 _LABEL_FONT = "4x6"
 _VALUE_FONT = "6x10"
@@ -194,7 +193,7 @@ class PregameRenderer:
             y=row_top + _DETAIL_LINE_PITCH,
             right=_DETAIL_RIGHT,
             name_color=_YELLOW,
-            stats_color=_STATS_TEAL,
+            stats_color=STATS_TEAL,
             now=now,
             marquee=marquee,
         )

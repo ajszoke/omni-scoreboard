@@ -203,7 +203,7 @@ def test_both_leagues_share_the_board_and_a_game_in_nfl_s_delay_holds_nothing_up
     board.feeds.answer(GAME, KICKOFF, at)
     first = board.loop.refresh(at)
     assert first.pipeline.held == (GAME.id,) and first.health.held == 1
-    assert first.health.held_until == T + timedelta(seconds=30)
+    assert first.health.held_until == MonotonicTime(30)
     assert board.loop.refresh_deadline(at) == MonotonicTime(30)  # NFL's state clears its own delay
     assert board.loop.paint(at).shown == CardId(f"{mlb.id}:live")  # MLB's card airs meanwhile
     shown = set()
@@ -283,4 +283,4 @@ def test_the_running_board_takes_nfl_beside_its_planned_mlb() -> None:
     feeds.answer(GAME, KICKOFF, clock.read())
     refresh = loop.refresh(clock.read())
     assert League.NFL in {league.league for league in refresh.leagues}
-    assert refresh.pipeline.releases == ((GAME.id, T + timedelta(seconds=20)),)
+    assert refresh.pipeline.releases == ((GAME.id, MonotonicTime(20)),)

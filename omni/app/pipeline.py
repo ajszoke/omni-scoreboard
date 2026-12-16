@@ -396,7 +396,7 @@ class _Pass:
     ends: list[tuple[CardId, GameEnd]] = field(default_factory=list)
     corrections: list[CardId] = field(default_factory=list)
     held: list[LeagueScopedId] = field(default_factory=list)
-    releases: list[tuple[LeagueScopedId, datetime]] = field(default_factory=list)
+    releases: list[tuple[LeagueScopedId, MonotonicTime]] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -416,7 +416,7 @@ class PipelineResult:
     skipped: tuple[str, ...]  # per-game fetch failures — the game is dropped this pass
     warnings: tuple[str, ...] = ()  # non-fatal per-play parse drops — the game still shows
     stale: tuple[LeagueScopedId, ...] = ()  # games whose live card's feed has stopped answering, or being current
-    releases: tuple[tuple[LeagueScopedId, datetime], ...] = ()  # when each held game's next card clears the delay
+    releases: tuple[tuple[LeagueScopedId, MonotonicTime], ...] = ()  # when each held game's next card clears the delay
     ends: tuple[tuple[CardId, GameEnd], ...] = ()  # each final revealed this pass: when its game ended, and why
     unconfirmed: tuple[LeagueScopedId, ...] = ()  # games the schedule calls final that their feed hasn't yet
     corrections: tuple[CardId, ...] = ()  # finals whose result a later final answer changed this pass
@@ -661,7 +661,7 @@ class LiveBaseballPipeline:
         stream = self._event_streams.get(game.id)
         if final.shown is None or (stream is not None and stream.pending()):
             out.held.append(game.id)  # ended, but the result (or a play before it) is still inside the delay
-            out.releases.append((game.id, at.project(self._final_release(final, stream, at))))
+            out.releases.append((game.id, self._final_release(final, stream, at)))
             return
         result = final.shown.value
         walk_offs = [
@@ -809,7 +809,7 @@ class LiveBaseballPipeline:
             out.held.append(game.id)  # still inside the TV delay — nothing safe to show yet
             release = state_feed.next_eligible(at)
             if release is not None:
-                out.releases.append((game.id, at.project(release)))
+                out.releases.append((game.id, release))
             return
         since = self._stale.get(game.id)
         if since is not None and at.monotonic.since(since) >= STALE_FOR:

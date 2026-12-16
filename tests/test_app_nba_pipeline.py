@@ -302,7 +302,7 @@ def test_the_pregame_card_goes_when_the_game_is_under_way_and_the_live_card_foll
     board.slate(_state())
     held = board.refresh(S, live)
     assert board.card("pregame") is None and board.card() is None
-    assert [str(each) for each in held.held] == ["nba:balldontlie:1"] and held.releases[0][1] == T0 + 30 * S
+    assert [str(each) for each in held.held] == ["nba:balldontlie:1"] and held.releases[0][1] == MonotonicTime(30.0)
     assert board.pipeline.next_deadline(board.clock.read()) == MonotonicTime(30.0)
     shown = board.refresh(30 * S, live)
     card = board.card()

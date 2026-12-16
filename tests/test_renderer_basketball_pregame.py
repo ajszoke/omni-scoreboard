@@ -1,4 +1,4 @@
-"""The NBA pregame card's rules: the tip lines, the odds' spread, the standings, on each board."""
+"""The NBA pregame card's rules: the tip lines, the odds' spread, the standings, the quad's layout, on each board."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from omni.cards.basketball import BasketballPregameCardPayload
+from omni.core.colors import RGBColor
 from omni.core.enum import GameStatus, HomeAway, League, PanelProfile
 from omni.core.ids import LeagueScopedId, SourceRef
 from omni.domain.baseball import WinLossRecord
@@ -16,8 +17,10 @@ from omni.domain.contest import GolfTournament, TeamGame
 from omni.domain.teams import BasketballTeam
 from omni.panels.geometry import geometry_for
 from omni.renderers.basketball_pregame import BasketballPregameRenderer, Tip, TipLines, tip_lines
-from omni.renderers.canvas import RecordingCanvas
+from omni.renderers.canvas import DrawOp, RecordingCanvas
 from omni.renderers.context import RenderContext
+from omni.renderers.font import rasterize
+from omni.renderers.image import LogoStore
 from tests.basketball_fixtures import ZONE, nba_game, pregame_card
 
 PROFILES = sorted(BasketballPregameRenderer.supported_profiles)
@@ -25,6 +28,8 @@ QUAD, STACK, SINGLE = PanelProfile.QUAD_128X64, PanelProfile.STACK_64X64, PanelP
 TIP = datetime(2026, 11, 17, 1, 0, tzinfo=timezone.utc)  # 6:00 PM in Denver
 NOON = datetime(2026, 11, 17, 19, 0, tzinfo=timezone.utc)  # 12:00 PM in Denver
 _SIX = Tip("6:00 PM", time=True)
+_OUT = timedelta(hours=1, minutes=23)  # how long before the tip a card is drawn
+_WHITE, _GOLD, _TEAL = RGBColor(255, 255, 255), RGBColor(255, 215, 0), RGBColor(50, 180, 180)
 
 
 @pytest.mark.parametrize(
@@ -95,14 +100,95 @@ def test_each_board_reads_the_tip_today_and_a_postponed_game_with_and_without_a_
 _LONG_LINE = FavoriteLine(favorite=HomeAway.HOME, moneyline=-650, spread=-12.5)
 
 
-def test_the_quads_odds_drop_their_spread_when_it_would_crowd_the_tip_beside_them() -> None:
-    assert "MIN -265 (-6.5)" in _texts(_payload(), QUAD)  # one blank column before 6:00 PM
-    assert "MIN -650 (-12.5)" in _texts(_payload(line=_LONG_LINE), QUAD)  # 6:00 PM leaves room
+def test_the_quads_odds_keep_their_spread_on_their_own_line_and_drop_it_only_past_the_boards_width() -> None:
+    assert "MIN -265 (-6.5)" in _texts(_payload(), QUAD)
     noon = _texts(_payload(tip=NOON, line=_LONG_LINE), QUAD, now=NOON)
-    assert "MIN -650" in noon and "MIN -650 (-12.5)" not in noon  # 12:00 PM doesn't
-    no_tip = _payload(phase=BasketballPhase.POSTPONED, tip=None)
-    assert "MIN -265 (-6.5)" in _texts(no_tip, QUAD)  # TIP TBD leaves it room
-    assert "MIN -650" in _texts(dataclasses.replace(no_tip, line=_LONG_LINE), QUAD)  # but not the long one
+    assert "MIN -650 (-12.5)" in noon and "12:00" in noon  # the widest time no longer shares the odds' row
+    no_tip = _payload(phase=BasketballPhase.POSTPONED, tip=None, line=_LONG_LINE)
+    assert "MIN -650 (-12.5)" in _texts(no_tip, QUAD)
+    absurd = FavoriteLine(favorite=HomeAway.HOME, moneyline=-100_000_000_000, spread=-12.5)  # 125 px with its spread
+    shown = _texts(_payload(line=absurd), QUAD)
+    assert "MIN -100000000000" in shown and not any("(-12.5)" in text for text in shown)
+
+
+def _ops(payload: BasketballPregameCardPayload, *, now: datetime = TIP - _OUT, **context: object) -> list[DrawOp]:
+    canvas = RecordingCanvas(128, 64)
+    BasketballPregameRenderer().render(
+        pregame_card(payload), RenderContext(profile=QUAD, now=now, timezone=ZONE, **context), canvas  # type: ignore[arg-type]
+    )
+    return canvas.ops
+
+
+def _ink(op: DrawOp) -> tuple[int, int, int, int]:
+    """A text op's ink on the board: its first and last columns, then its first and last rows."""
+    grid = rasterize(op.font, op.text)
+    xs = [x for row in grid for x, on in enumerate(row) if on]
+    ys = [y for y, row in enumerate(grid) if any(row)]
+    return op.x + min(xs), op.x + max(xs), op.y + min(ys), op.y + max(ys)
+
+
+_RANKED = _payload(
+    records=BySide(WinLossRecord(wins=44, losses=27), WinLossRecord(wins=41, losses=30)),
+    ranks=BySide(StandingRanks(conference=15, division=5), StandingRanks(conference=15, division=5)),
+)
+
+
+def test_the_quads_clubs_face_each_other_across_the_top_with_the_odds_and_tip_under_them() -> None:
+    ops = _ops(_RANKED)
+    tiles = [(op.x, op.y, op.w, op.h) for op in ops if op.op == "fill_rect"]
+    assert tiles == [(2, 0, 20, 20), (106, 0, 20, 20)]  # no logo store: each tile's square in its club's color
+    texts = [op for op in ops if op.op == "text"]
+    away, home = texts[:4], texts[4:8]
+    assert [op.text for op in away] == ["POR", "44-27", "15th West", "5th NW"]
+    assert [op.text for op in home] == ["MIN", "41-30", "15th West", "5th NW"]
+    assert [op.font for op in away] == [op.font for op in home] == ["6x10", "5x7", "5x7", "5x7"]
+    assert [op.color for op in away] == [op.color for op in home] == [_WHITE, _GOLD, _TEAL, _TEAL]
+    assert [_ink(op)[0] for op in away] == [24, 24, 2, 2]  # beside the tile, two blank columns on; under it, flush
+    assert [_ink(op)[1] for op in home] == [103, 103, 125, 125]  # and mirrored, from the home tile at x106-125
+    assert max(_ink(op)[1] for op in away) <= 61 and min(_ink(op)[0] for op in home) >= 66  # each in its half
+    rows = [_ink(op)[2:] for op in away]
+    assert rows == [(2, 8), (11, 16), (22, 27), (29, 34)] == [_ink(op)[2:] for op in home]  # the tile ends on row 19
+    lower = texts[8:]
+    assert [op.text for op in lower] == ["MIN -265 (-6.5)", "TIP", "6:00", "PM", "1h 23m"]
+    odds, *tip = lower
+    assert odds.font == "5x7" and _ink(odds)[2:] == (40, 45)  # five blank rows under the standing
+    feet = [_ink(op)[3] for op in tip]
+    assert feet == [58, 59, 58, 58]  # the tip's parts stand on one row, four blank rows under the odds; a colon's tail
+    spans = [_ink(op)[:2] for op in tip]
+    assert all(left[1] + 1 < right[0] for left, right in zip(spans, spans[1:]))  # a blank column between parts
+
+
+def test_the_quads_longest_standings_keep_the_middle_clear() -> None:
+    longest = _payload(ranks=BySide(StandingRanks(conference=15, division=2), StandingRanks(conference=15, division=2)))
+    pacific = dataclasses.replace(pregame_card(longest), contest=_contest(division="Pacific"))
+    canvas = RecordingCanvas(128, 64)
+    BasketballPregameRenderer().render(pacific, RenderContext(profile=QUAD, now=TIP - _OUT, timezone=ZONE), canvas)
+    standings = [op for op in canvas.texts() if op.color == _TEAL]
+    assert [op.text for op in standings] == ["15th West", "2nd Pac.", "15th West", "2nd NW"]
+    away, home = standings[:2], standings[2:]
+    assert max(_ink(op)[1] for op in away) + 20 < min(_ink(op)[0] for op in home)
+
+
+def test_a_quad_column_centers_its_code_and_record_on_its_tile() -> None:
+    texts = [op for op in _ops(_payload()) if op.op == "text"]
+    assert [(op.text, _ink(op)[2:]) for op in texts[:2]] == [("POR", (2, 8)), ("6-8", (11, 16))]  # no standings
+    bare = [op for op in _ops(_payload(records=BySide(None, None))) if op.op == "text"]
+    assert [(op.text, _ink(op)[2:]) for op in bare[:2]] == [("POR", (6, 12)), ("MIN", (6, 12))]
+
+
+def test_the_quads_tip_stands_alone_under_the_clubs_without_odds_and_fits_at_its_widest() -> None:
+    texts = [op for op in _ops(_payload(line=None)) if op.op == "text"]
+    assert [_ink(op)[2:] for op in texts[4:]] == [(45, 53), (45, 54), (45, 53), (47, 53)]  # centered on rows 35-63
+    late = datetime(2026, 11, 17, 6, 59, tzinfo=timezone.utc)  # 11:59 PM in Denver
+    widest = [op for op in _ops(_payload(tip=late), now=late - timedelta(hours=23, minutes=59)) if op.op == "text"]
+    tip = [op for op in widest if op.font in ("6x13", "6x10") and op.y > 32]
+    assert [op.text for op in tip] == ["TIP", "11:59", "PM", "23h 59m"]
+    assert _ink(tip[0])[0] >= 2 and _ink(tip[-1])[1] <= 125
+
+
+def test_the_quads_tiles_are_the_clubs_own_where_the_store_has_them() -> None:
+    images = [op for op in _ops(_payload(), logos=LogoStore()) if op.op == "image"]
+    assert [(op.x, op.y, op.w, op.h) for op in images] == [(2, 0, 20, 20), (106, 0, 20, 20)]
 
 
 def test_the_stacks_odds_drop_their_spread_only_when_the_line_is_wider_than_the_board() -> None:
@@ -123,32 +209,40 @@ def test_with_no_records_or_standings_the_card_shows_neither(profile: PanelProfi
     assert "6-8" not in texts and "9-5" not in texts
 
 
-def _standing(team: BasketballTeam, ranks: StandingRanks) -> list[str]:
+def _contest(*, away: BasketballTeam | None = None, division: str | None = None) -> TeamGame:
+    """POR at MIN, or ``away`` at MIN, the away club's division as given."""
     game = nba_game()
-    contest = TeamGame(
+    club = away if away is not None else game.away
+    assert isinstance(club, BasketballTeam)
+    if division is not None:
+        club = dataclasses.replace(club, division=division)
+    return TeamGame(
         id=game.id,
         league=League.NBA,
         status=GameStatus.SCHEDULED,
         scheduled_start=TIP,
-        away=team,
+        away=club,
         home=game.home,
     )
-    card = dataclasses.replace(pregame_card(_payload(ranks=BySide(ranks, None))), contest=contest)
+
+
+def _standing(team: BasketballTeam, ranks: StandingRanks) -> list[str]:
+    card = dataclasses.replace(pregame_card(_payload(ranks=BySide(ranks, None))), contest=_contest(away=team))
     canvas = RecordingCanvas(128, 64)
     BasketballPregameRenderer().render(card, RenderContext(profile=QUAD, now=TIP, timezone=ZONE), canvas)
-    return [op.text for op in canvas.texts() if op.font == "5x7"]
+    return [op.text for op in canvas.texts() if op.color == _TEAL]
 
 
-def test_a_standing_names_the_conference_and_the_division_as_far_as_theyre_known() -> None:
+def test_a_standing_names_the_conference_over_the_division_as_far_as_theyre_known() -> None:
     portland = nba_game().away
     assert isinstance(portland, BasketballTeam)
     ranks = StandingRanks(conference=11, division=4)
-    assert _standing(portland, ranks) == ["11th West, 4th NW"]
+    assert _standing(portland, ranks) == ["11th West", "4th NW"]
     boston = nba_game("ORL", "BOS").home
     assert isinstance(boston, BasketballTeam)
-    assert _standing(boston, StandingRanks(conference=2, division=1)) == ["2nd East, 1st Atl."]  # not Atlanta
+    assert _standing(boston, StandingRanks(conference=2, division=1)) == ["2nd East", "1st Atl."]  # not Atlanta
     for division, short in (("Central", "Cen."), ("Pacific", "Pac."), ("Southeast", "SE"), ("Southwest", "SW")):
-        assert _standing(dataclasses.replace(portland, division=division), ranks) == [f"11th West, 4th {short}"]
+        assert _standing(dataclasses.replace(portland, division=division), ranks) == ["11th West", f"4th {short}"]
     assert _standing(dataclasses.replace(portland, division="Midwest"), ranks) == ["11th West"]
     assert _standing(dataclasses.replace(portland, conference=None, division=None), ranks) == ["11th"]
 

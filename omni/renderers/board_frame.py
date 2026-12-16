@@ -4,7 +4,8 @@ Each is the board clock, in the board's zone, dim enough to sit quietly in a roo
 - **idle** (nothing to show): the clock alone;
 - **held** (games are on, but nothing has cleared the TV delay yet): the clock over an amber
   ``Syncing...`` and a bar filling toward when the first held card clears (on the single, a thin one
-  along the bottom edge);
+  along the bottom edge). The bar is timed on the render's monotonic reading (`RenderContext.monotonic`),
+  so a step of the wall clock can't move it; without one, it's an empty track;
 - **offline** (the source has gone quiet past its limit, or never answered): the clock over a red
   ``OFFLINE``.
 
@@ -123,7 +124,7 @@ class BoardFrameRenderer:
             text, color = label
             draw_centered(canvas, 0, canvas.width, label_y, text, color, label_font)
         if bar is not None:
-            _draw_bar(canvas, bar, frame.progress(context.now))
+            _draw_bar(canvas, bar, frame.progress(context.monotonic) if context.monotonic is not None else None)
 
 
 def _draw_bar(canvas: Canvas, bar: _Bar, progress: float | None) -> None:

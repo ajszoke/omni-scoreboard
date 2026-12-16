@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection
+import dataclasses
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -19,7 +21,7 @@ from omni.app.nfl_pipeline import LiveFootballPipeline, NflCardPolicy
 from omni.app.nfl_red_zone import RedZoneLens
 from omni.app.pipeline import MeterReading, PipelineResult
 from omni.cards.base import CardId, CardKind, DedupeKey, EndBasis, GameEnd, ScoreboardCard
-from omni.cards.football import LiveFootballCardPayload
+from omni.cards.football import LiveFootballCardPayload, StripPanel
 from omni.core.clock import ClockReading, FakeClock, MonotonicTime
 from omni.core.enum import DisplayPriority, GameStatus, HomeAway, League, PanelProfile
 from omni.core.ids import LeagueScopedId
@@ -28,6 +30,9 @@ from omni.domain.baseball import WinProbability
 from omni.domain.contest import TeamGame
 from omni.domain.football import FootballGameState, FootballInterval, PlaySummary, PlayTone, SetPiece
 from omni.domain.football_basis import FieldBasis, KickoffReason, LineBasis, LineGap, PlaysBasis
+from omni.domain.basketball import BySide
+from omni.domain.football_box import FootballBox, PlayerGameLine, TeamGameStats
+from omni.domain.football_records import FootballRecord, RegularSeasonRecords
 from omni.events.football import EntryLabel, FootballEvent, FootballEventKind
 from omni.models.states import HalfReceiver
 from omni.preferences.favorites import Favorites
@@ -127,6 +132,7 @@ class FakeNflFeeds:
         notes: tuple[FeedNote, ...] = (),
         receiver: HalfReceiver | None = None,
         basis: FieldBasis | None = None,
+        box: FootballBox | None = None,
     ) -> None:
         snapshot = NflLiveSnapshot(
             game=game,
@@ -140,6 +146,7 @@ class FakeNflFeeds:
             notes=notes,
             receiver=receiver,
             basis=basis,
+            box=box,
         )
         reading = NflReading(snapshot, arrived, current_for)
         self.waiting[game.id].append(reading)
@@ -160,8 +167,20 @@ class FakeNflFeeds:
         return arrived[-1] if arrived else None
 
 
+class FakeRecords:
+    """A records source that says ``said`` for any game, and notes when it was asked."""
+
+    def __init__(self, said: RegularSeasonRecords | None) -> None:
+        self.said = said
+        self.asked: list[datetime] = []
+
+    def records(self, game: TeamGame, as_of: datetime) -> RegularSeasonRecords | None:
+        self.asked.append(as_of)
+        return self.said
+
+
 class Board:
-    """The pipeline, its feeds and its queue on a fake clock that starts at ``T``."""
+    """The pipeline, its feeds and its queue on a fake clock that starts at ``T``, with a records source if given."""
 
     def __init__(
         self,
@@ -170,6 +189,7 @@ class Board:
         lag: int = LAG,
         policy: NflCardPolicy = NflCardPolicy(),
         red_zone: RedZoneLens | None = None,
+        records: FakeRecords | None = None,
     ) -> None:
         self.clock = FakeClock(T)
         self.feeds = FakeNflFeeds()
@@ -181,6 +201,7 @@ class Board:
             favorites=favorites,
             policy=policy,
             red_zone=red_zone,
+            records=records,
         )
 
     @property
@@ -212,11 +233,12 @@ class Board:
         assert isinstance(card.payload, LiveFootballCardPayload)
         return card.payload
 
-    def show(self, game: TeamGame, kind: str = "live") -> None:
-        """The display's word that a frame of the game's card, as it's staged now, was shown now."""
+    def show(self, game: TeamGame, kind: str = "live", *, occurrence: int = 1) -> None:
+        """The display's word that a frame of the game's card, as it's staged now, was shown now, in the card's turn
+        ``occurrence`` on the board."""
         card = self.card(game, kind)
         assert card is not None
-        self.pipeline.presented(card, self.now)
+        self.pipeline.presented(card, self.now, occurrence=occurrence)
 
     def caption(self, game: TeamGame) -> str | None:
         last = self.payload(game).last_play
@@ -240,7 +262,7 @@ def test_a_live_state_is_carded_once_it_clears_the_nfl_delay_and_not_before() ->
     board.answer(GAME, KICKOFF)
     first = board.refresh(GAME)
     assert board.card(GAME) is None
-    assert first.held == (GAME.id,) and first.releases == ((GAME.id, T + timedelta(seconds=LAG)),)
+    assert first.held == (GAME.id,) and first.releases == ((GAME.id, MonotonicTime(LAG)),)
     assert _seconds(board.pipeline.next_deadline(board.now)) == LAG
     assert board.at(44.9, GAME).ingested == () and board.card(GAME) is None
     released = board.at(45, GAME)
@@ -397,7 +419,7 @@ def test_a_final_reveals_from_the_feed_s_own_answer_after_the_delay_and_replaces
     board.answer(GAME, FINAL_STATE, phase=NflPhase.POST)
     held = board.refresh(GAME)
     assert board.card(GAME, "final") is None and held.held == (GAME.id,)
-    assert held.releases == ((GAME.id, T + timedelta(seconds=105)),)
+    assert held.releases == ((GAME.id, MonotonicTime(105)),)
     assert board.at(104.9, GAME).finals == () and board.card(GAME) is not None  # the live card holds meanwhile
     revealed = board.at(105, GAME)
     ended = GameEnd(T + timedelta(seconds=60), EndBasis.FIRST_SEEN)
@@ -409,6 +431,171 @@ def test_a_final_reveals_from_the_feed_s_own_answer_after_the_delay_and_replaces
     assert final.payload == LiveFootballCardPayload(state=FINAL_STATE)
     assert final.timing.available_at == T + timedelta(seconds=105)
     assert final.timing.expires_at == T + timedelta(seconds=105, minutes=30)  # the post-game window
+
+
+# --- the strip's panels ----------------------------------------------------------------------------------------------
+
+_PASSER = PlayerGameLine(name="A.Passer", side=HomeAway.AWAY, completions=12, attempts=18, passing_yards=140)
+BOX = FootballBox(
+    line_score=BySide((7, 0), (3, 0)),
+    teams=BySide(TeamGameStats(passing_yards=140), TeamGameStats(rushing_yards=60)),
+    passers=BySide(_PASSER, None),
+)
+
+
+def test_a_live_card_s_strip_turns_through_its_panels_a_turn_each_from_its_first_confirmed_frame() -> None:
+    board = Board()
+    board.answer(GAME, drive(7, 3, period=2), box=BOX)
+    board.at(45, GAME)
+    assert board.payload(GAME).box == BOX and board.payload(GAME).panel is StripPanel.LINE_SCORE
+    assert _seconds(board.pipeline.next_deadline(board.now)) == 600  # nothing up yet: no turn to end, only staleness
+    board.at(50, GAME)
+    board.show(GAME)
+    board.at(51, GAME)
+    assert _seconds(board.pipeline.next_deadline(board.now)) == 62  # the line score's turn
+    assert board.at(61.9, GAME).ingested == () and board.payload(GAME).panel is StripPanel.LINE_SCORE
+    assert board.at(62, GAME).ingested == (CardId(LIVE_KEY),)
+    assert board.payload(GAME).panel is StripPanel.TEAM_STATS
+
+
+def test_a_strip_s_numbers_come_with_the_field_they_were_counted_beside() -> None:
+    board = Board()
+    board.answer(GAME, drive(7, 3, period=2))  # the plays not read through: no numbers yet
+    board.at(5, GAME)
+    board.answer(GAME, drive(7, 3, period=2, clock=580), box=BOX)
+    board.at(45, GAME)
+    assert board.payload(GAME).box is None and board.payload(GAME).panel is None
+    board.at(50, GAME)
+    assert board.payload(GAME).box == BOX and board.payload(GAME).panel is StripPanel.LINE_SCORE
+
+
+def test_a_frame_from_before_a_host_s_gap_starts_no_panel_after_it() -> None:
+    board = Board()
+    board.answer(GAME, drive(7, 3, period=2), box=BOX)
+    board.at(45, GAME)
+    board.show(GAME)
+    before = board.now
+    board.to(46)
+    board.pipeline.interrupted(
+        Interruption(serial=1, reason=InterruptionReason.PROCESS_STALL, before=before, after=board.now)
+    )
+    board.answer(GAME, drive(7, 3, period=2, clock=580), box=BOX)
+    board.at(91, GAME)
+    assert board.payload(GAME).panel is StripPanel.LINE_SCORE  # its turn never started
+    assert _seconds(board.pipeline.next_deadline(board.now)) == 46 + 600  # the answer's staleness, no turn's end
+
+
+def test_only_a_live_card_of_a_game_the_pipeline_follows_times_its_strip() -> None:
+    board = Board()
+    board.answer(GAME, drive(7, 3, period=2), box=BOX)
+    board.at(45, GAME)
+    card = board.card(GAME)
+    assert card is not None
+    elsewhere = replace(card, contest=nfl_game("402", "MIN", "GB"))
+    board.pipeline.presented(elsewhere, board.now, occurrence=1)
+    board.pipeline.presented(replace(card, payload=object()), board.now, occurrence=1)
+    board.refresh(GAME)
+    assert _seconds(board.pipeline.next_deadline(board.now)) == 600
+
+
+def test_a_final_s_strip_starts_with_its_line_score_and_a_correction_keeps_its_place() -> None:
+    board = Board()
+    _live_at_45(board)
+    final_box = FootballBox(line_score=BySide((7, 3, 0, 7), (0, 7, 3, 0)))
+    board.answer(GAME, FINAL_STATE, phase=NflPhase.POST, box=final_box)
+    board.to(46)
+    newer = drive(17, 13, period=4, interval=FootballInterval.FINAL)
+    corrected = FootballBox(line_score=BySide((7, 3, 0, 7), (0, 7, 3, 3)))
+    board.answer(GAME, newer, phase=NflPhase.POST, box=corrected)
+    board.at(90, GAME)
+    final = board.payload(GAME, "final")
+    assert (final.box, final.panel) == (final_box, StripPanel.LINE_SCORE)
+    board.show(GAME, "final")
+    board.at(91, GAME)
+    final = board.payload(GAME, "final")
+    assert (final.state, final.box, final.panel) == (newer, corrected, StripPanel.LINE_SCORE)
+
+
+FINAL_BOX = dataclasses.replace(BOX, line_score=BySide((7, 0, 3, 7), (3, 0, 7, 0)))
+
+
+def _final_at_105(board: Board) -> None:
+    _live_at_45(board)
+    board.to(60)
+    board.answer(GAME, FINAL_STATE, phase=NflPhase.POST, box=FINAL_BOX)
+    assert board.at(105, GAME).finals == (CardId(FINAL_KEY),)
+
+
+def test_a_final_s_strip_turns_through_the_same_panels_a_whole_turn_of_its_own_each() -> None:
+    board = Board()
+    _final_at_105(board)
+    assert board.payload(GAME, "final").panel is StripPanel.LINE_SCORE  # the final score above it stays as it was
+    assert board.pipeline.next_deadline(board.now) is None  # nothing up yet: no turn to end
+    board.show(GAME, "final")
+    assert _seconds(board.pipeline.next_deadline(board.now)) is None  # taken in by the next pass
+    board.at(106, GAME)
+    assert _seconds(board.pipeline.next_deadline(board.now)) == 113  # its own turn: 8 s
+    assert board.at(112.9, GAME).ingested == ()
+    assert board.at(113, GAME).ingested == (CardId(FINAL_KEY),)
+    assert board.payload(GAME, "final").panel is StripPanel.TEAM_STATS
+    board.to(400)
+    board.show(GAME, "final", occurrence=2)  # a repeat: the next panel has its turn
+    assert board.at(408, GAME).ingested == (CardId(FINAL_KEY),)
+    assert board.payload(GAME, "final").panel is StripPanel.PASSERS
+    assert board.at(409, GAME).ingested == ()  # not up yet: it waits for the final's next turn
+
+
+def test_a_final_s_caption_takes_its_strip_and_starts_no_panel() -> None:
+    board = Board()
+    _final_at_105(board)
+    card = board.card(GAME, "final")
+    assert card is not None
+    decisive = PlaySummary(tone=PlayTone.SCORE, headline="TOUCHDOWN DAL")
+    board.pipeline.presented(replace(card, payload=replace(card.payload, last_play=decisive)), board.now, occurrence=1)
+    board.at(106, GAME)
+    assert board.pipeline.next_deadline(board.now) is None
+
+
+def test_after_a_host_s_gap_a_final_s_panel_starts_its_turn_again() -> None:
+    board = Board()
+    _final_at_105(board)
+    board.show(GAME, "final")
+    board.at(106, GAME)
+    before = board.now
+    board.to(107)
+    board.pipeline.interrupted(
+        Interruption(serial=1, reason=InterruptionReason.PROCESS_STALL, before=before, after=board.now)
+    )
+    board.at(120, GAME)
+    assert board.payload(GAME, "final").panel is StripPanel.LINE_SCORE
+    assert board.pipeline.next_deadline(board.now) is None
+
+
+_TIED_REGULATION = drive(10, 10, period=4, interval=FootballInterval.END_OF_QUARTER)
+
+
+@pytest.mark.parametrize(
+    ("state", "first", "second"),
+    [
+        pytest.param(drive(7, 3, period=1, interval=FootballInterval.END_OF_QUARTER), "line_score", "team_stats",
+                     id="end of Q1"),
+        pytest.param(drive(7, 3, period=3, interval=FootballInterval.END_OF_QUARTER), "line_score", "team_stats",
+                     id="end of Q3"),
+        pytest.param(_TIED_REGULATION, "next", "line_score", id="end of regulation"),
+        pytest.param(drive(13, 13, period=5, interval=FootballInterval.END_OF_QUARTER), "line_score", "team_stats",
+                     id="overtime intermission"),
+    ],
+)  # fmt: skip
+def test_a_live_card_at_a_break_turns_through_its_panels_as_between_plays(
+    state: FootballGameState, first: str, second: str
+) -> None:
+    board = Board()
+    board.answer(GAME, state, box=BOX)
+    board.at(45, GAME)
+    assert board.payload(GAME).panel is StripPanel(first)
+    board.show(GAME)
+    board.at(57, GAME)
+    assert board.payload(GAME).panel is StripPanel(second)
 
 
 def test_a_second_final_answer_before_the_reveal_waits_its_own_delay_then_corrects_the_card() -> None:
@@ -467,6 +654,41 @@ def test_finals_are_ordered_by_when_their_games_ended() -> None:
     view = board.queue.publish()
     pick = board.queue.peek(board.now, PanelProfile.QUAD_128X64, view=view)
     assert pick is not None and pick.card.id == CardId("nfl:nflmeta:403:final")  # the game that ended first
+
+
+_WEEK_13 = RegularSeasonRecords(
+    away=FootballRecord(wins=6, losses=5),
+    home=FootballRecord(wins=8, losses=3),
+    season=2026,
+    through_week=12,
+    snapshot="r",
+    game_week=13,
+)
+
+
+def test_a_final_carries_each_club_s_record_with_its_result_and_a_correction_counts_the_new_one() -> None:
+    source = FakeRecords(_WEEK_13)
+    board = Board(records=source)
+    _live_at_45(board)
+    assert board.payload(GAME).records is None and source.asked == []  # a live card carries none
+    board.answer(GAME, FINAL_STATE, phase=NflPhase.POST)  # PIT 17, CIN 10
+    board.at(105, GAME)
+    records = board.payload(GAME, "final").records
+    assert records == BySide(FootballRecord(wins=7, losses=5), FootballRecord(wins=8, losses=4))
+    assert source.asked == [board.now.utc]  # counted once, when it revealed
+    board.answer(GAME, drive(13, 17, period=4, interval=FootballInterval.FINAL), phase=NflPhase.POST)
+    board.at(150, GAME)
+    corrected = board.payload(GAME, "final").records
+    assert corrected == BySide(FootballRecord(wins=6, losses=6), FootballRecord(wins=9, losses=3))
+    assert len(source.asked) == 1
+
+
+def test_a_final_with_no_records_source_or_none_counted_carries_none() -> None:
+    for board in (Board(), Board(records=FakeRecords(None))):
+        _live_at_45(board)
+        board.answer(GAME, FINAL_STATE, phase=NflPhase.POST)
+        board.at(105, GAME)
+        assert board.payload(GAME, "final").records is None
 
 
 def test_a_later_final_answer_with_a_different_result_corrects_the_card_after_its_own_delay() -> None:

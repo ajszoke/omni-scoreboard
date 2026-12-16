@@ -559,7 +559,7 @@ def test_a_failed_try_arriving_late_is_announced_plainly() -> None:
         (
             "J.Burrow sacked at PIT 45 for -3 yards (P.Queen; T.Watt).",
             {"play_type": "sack", "yards_gained": -3},
-            {"P.Queen": "P.Queen 0.5 SCK", "J.Burrow": None},
+            {"P.Queen": "P.Queen 0.5 SCK", "J.Burrow": "J.Burrow"},  # sacked: counted, though the words don't say
         ),
         (
             "E.McPherson kicks 61 yards from CIN 35 to PIT 4. K.Wetjen to PIT 31 for 27 yards (T.Brooks).",

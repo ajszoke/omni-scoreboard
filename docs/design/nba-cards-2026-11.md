@@ -10,7 +10,8 @@ _A record of how the NBA cards were designed, kept for its reasoning. **It isn't
 - **2026-11-19: v6 locked.**
 - **Built as N1 (#121),** pixel-identical to v6.
 - **Changed since:** NBA on the shared board (#128); the 11-28 batch (#140): lanes with fouls and timeouts left, the
-  period in words, the observed run, captions with players' stat lines, and half spaces; division labels (#141).
+  period in words, the observed run, captions with players' stat lines, and half spaces; division labels (#141); the
+  quad pregame, side by side (2026-12-15, the last section).
 - **The sheets** each pass refers to aren't in the repo. Only the words are kept here.
 
 ## The first study (round 8)
@@ -588,3 +589,37 @@ would need a row above that slot, so nothing else grows.
 #### Open questions
 
 None: the stack pregame's 6×10 records were accepted as drawn.
+
+## The quad pregame, side by side (2026-12-15)
+
+The owner's note: "I've never loved the pregame card layout. Let's try a new one." Only the quad changed. The stack and
+the single are as v6 drew them.
+
+**First pass.**
+- The clubs sat side by side on the top panel, like a boxing card's tale of the tape. Each tile was at the board's
+  outer edge, with the code, record and a two-line 4×6 standing beside it.
+- The odds, a size up from 4×6 to 5×7, sat over the tip on one line on the lower panel.
+- A tiles-inside variant was offered beside it. The owner approved tiles outside.
+
+**As built, with the owner's four changes:**
+- **Records** are in the live card's gold.
+- **The standing** is a size up, 4×6 to 5×7, the next face on the ladder.
+  - `15th West` is 45 px in 5×7, and a column beside a tile has only 38: the away and home lines would meet in the
+    middle.
+  - So the standing runs under the tile instead, from its outer edge, where it has the half's width. `15th West` and
+    `15th East` leave 38 blank columns between them.
+  - The tiles moved up to the board's top corners (rows 0–19, as the live card's), with the code over the record
+    beside each, centered on the tile's rows. The standing's two lines sit two blank rows under the tile, on rows
+    22–27 and 29–34.
+- **The odds and the tip** moved down under the standing: ink on rows 40–45 and 50–58, four blank rows apart as
+  before.
+- **The tip** still shows the listed time and counts down to it, then `SOON` until the game goes live.
+
+**Compromises:**
+- The standing's second line crosses the seam between the top panels and the lower ones. The odds and the time on the
+  old card crossed it too.
+- The odds sit five blank rows under the standing, not eight. Keeping eight would leave the tip two rows from the
+  board's bottom edge, one under a colon's tail.
+- As one line, `11th West, 4th NW` would be 85 px in 5×7, wider than a panel, so the standing stays two lines.
+- The odds keep their spread at any real line: `MIN -650 (-12.5)` is 80 px. A line wider than the board would still
+  drop it.

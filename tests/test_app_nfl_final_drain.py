@@ -163,7 +163,7 @@ def test_a_frame_without_the_final_s_caption_or_with_another_entry_or_another_ga
     elsewhere = replace(card, contest=nfl_game("402", "MIN", "GB"))
     board.to(160)
     for shown in (alone, another, elsewhere):
-        board.pipeline.presented(shown, board.now)
+        board.pipeline.presented(shown, board.now, occurrence=1)
     board.refresh(GAME)
     assert board.at(273, GAME).skipped == (f"{GAME.id}: major play #88 unseen (too late to start)",)
 

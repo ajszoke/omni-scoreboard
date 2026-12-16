@@ -5,13 +5,16 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from omni.cards.base import CardId, CardKind, CardPriority, DedupeKey, DisplayTiming, LayoutSupport, ScoreboardCard
-from omni.cards.football import LiveFootballCardPayload
+from omni.cards.football import LiveFootballCardPayload, StripPanel
 from omni.core.enum import DisplayPriority, GameStatus, League, PanelProfile
 from omni.core.ids import LeagueScopedId, SourceRef
 from omni.core.time import DurationSeconds
 from omni.domain.baseball import WinProbability
+from omni.domain.basketball import BySide
 from omni.domain.contest import TeamGame
 from omni.domain.football import FootballGameState, PlaySummary
+from omni.domain.football_box import FootballBox
+from omni.domain.football_records import FootballRecord
 from omni.domain.teams import Team
 from omni.providers.nfl_teams import NflTeamRegistry
 
@@ -44,6 +47,9 @@ def live_football_card(
     win_probability: WinProbability | None = None,
     game: TeamGame | None = None,
     break_ends_at: datetime | None = None,
+    box: FootballBox | None = None,
+    panel: StripPanel | None = None,
+    records: BySide[FootballRecord | None] | None = None,
 ) -> ScoreboardCard[LiveFootballCardPayload]:
     return ScoreboardCard(
         id=CardId("nfl-g1:live"),
@@ -54,6 +60,12 @@ def live_football_card(
         layout_support=LayoutSupport(profiles=frozenset(ALL_PROFILES)),
         dedupe_key=DedupeKey("nfl-g1:live"),
         payload=LiveFootballCardPayload(
-            state=state, last_play=last_play, win_probability=win_probability, break_ends_at=break_ends_at
+            state=state,
+            last_play=last_play,
+            win_probability=win_probability,
+            break_ends_at=break_ends_at,
+            box=box,
+            panel=panel,
+            records=records,
         ),
     )

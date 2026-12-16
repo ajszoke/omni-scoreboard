@@ -234,7 +234,7 @@ class _Pass:
     ends: list[tuple[CardId, GameEnd]] = field(default_factory=list)
     corrections: list[CardId] = field(default_factory=list)
     held: set[LeagueScopedId] = field(default_factory=set)
-    releases: list[tuple[LeagueScopedId, datetime]] = field(default_factory=list)
+    releases: list[tuple[LeagueScopedId, MonotonicTime]] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     upcoming: set[LeagueScopedId] = field(default_factory=set)  # games whose pregame card is kept up this pass
@@ -614,7 +614,7 @@ class LiveBasketballPipeline:
             release = live.states.next_eligible(at)
             if release is not None:
                 out.held.add(game.id)  # a newer state is still inside the TV delay
-                out.releases.append((game.id, at.project(release)))
+                out.releases.append((game.id, release))
         lines = live.lines.latest_eligible(at)
         if lines is not None:
             live.shown_lines = lines
@@ -722,7 +722,7 @@ class LiveBasketballPipeline:
         shown = final.shown
         if shown is None:
             out.held.add(game.id)
-            out.releases.append((game.id, at.project(final.reveal)))
+            out.releases.append((game.id, final.reveal))
             return
         ended = GameEnd(final.seen, EndBasis.FIRST_SEEN)
         available = at.project(final.reveal)
