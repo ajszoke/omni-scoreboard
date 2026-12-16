@@ -254,12 +254,51 @@ def test_a_changed_line_starts_over_and_a_replaced_scroll_leaves_a_beat_of_nothi
     assert _drawn(_LANE, "NO", 8.8, clock) == (0, "NO")  # a short line swaps at once
 
 
-def test_a_line_keeps_its_place_however_long_its_lane_goes_undrawn() -> None:
+def _without(seconds: float, clock: LaneClock, *, presentation: str = "card", commit: bool = True) -> None:
+    """A frame of ``presentation`` at ``seconds`` that draws no line in `_LANE`: another panel took its place."""
+    frame = clock.frame(presentation, MonotonicTime(seconds))
+    draw_text_lane(RecordingCanvas(64, 16), _OTHER, "SOMETHING ELSE ALTOGETHER", _WHITE, now=NOW, clock=frame)
+    if commit:
+        frame.commit()
+
+
+_OTHER = TextLane(x=0, y=8, width=20, font="4x6")
+
+
+def test_a_line_runs_on_while_every_frame_taken_draws_it() -> None:
     clock = LaneClock()
-    _drawn(_LANE, _LONG, 0.0, clock)
-    resumed = _drawn(_LANE, _LONG, 30.0, clock)  # 30 s in: 90 px along its second trip out
+    for tenth in range(300):  # 30 s, every frame the same line
+        _drawn(_LANE, _LONG, tenth / 10, clock)
+    running = _drawn(_LANE, _LONG, 30.0, clock)  # 30 s in: 90 px along its second trip out
+    assert running is not None and running[1] == "OWS "
+
+
+def test_a_line_whose_lane_a_frame_taken_left_undrawn_starts_again_at_its_head() -> None:
+    clock = LaneClock()
+    for tenth in range(50):  # the line scrolls 5 s
+        _drawn(_LANE, _LONG, tenth / 10, clock)
+    _without(5.0, clock)  # a panel without it goes up
     head = _drawn(_LANE, _LONG, 30.0, LaneClock())
-    assert resumed is not None and head is not None and resumed != head and resumed[1] == "OWS "
+    back = [_drawn(_LANE, _LONG, 30.0 + tenth / 10, clock) for tenth in range(30)]
+    assert head is not None and head[0] == 0 and _LONG.startswith(head[1])
+    assert back[:20] == [head] * 20  # back at its head, and held there its full 2 s
+    assert back[-1] != head  # then on its way
+
+
+def test_a_frame_never_taken_without_a_line_leaves_its_run_unbroken() -> None:
+    clock = LaneClock()
+    for tenth in range(50):
+        _drawn(_LANE, _LONG, tenth / 10, clock)
+    _without(5.0, clock, commit=False)  # drawn without it, but the display never took the frame
+    assert _drawn(_LANE, _LONG, 5.1, clock) == _drawn(_LANE, _LONG, 5.1, _running(5.1))
+
+
+def _running(until: float) -> LaneClock:
+    """A clock whose `_LANE` has shown `_LONG` in every frame from 0 s, at 10 fps, to just before ``until``."""
+    clock = LaneClock()
+    for tenth in range(round(until * 10)):
+        _drawn(_LANE, _LONG, tenth / 10, clock)
+    return clock
 
 
 def test_a_new_presentation_starts_every_line_at_its_head() -> None:
