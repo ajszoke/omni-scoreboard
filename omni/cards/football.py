@@ -1,8 +1,8 @@
 """Football card payloads; the teams come from the card's contest.
 
 A pregame card (`FootballPregamePayload`) names when the game is scheduled to kick off, and by whose schedule, with
-the clubs' regular-season records when they can be verified. The records are for the card alone: the board's policy
-never reads them.
+the clubs' regular-season records when they can be verified; a final's card carries them with its result counted in
+(`LiveFootballCardPayload.records`). The records are for the cards alone: the board's policy never reads them.
 
 A caption names the play-feed entry it is (`StagedCaption`), with the bounds it airs within on the monotonic clock, so
 whatever draws a card can tell one entry from another, and when one may first go up. A final can name the entry that
@@ -23,9 +23,10 @@ from omni.core.clock import MonotonicTime
 from omni.core.enum import StrEnumMixin
 from omni.core.ids import SourceRef
 from omni.domain.baseball import WinProbability
+from omni.domain.basketball import BySide
 from omni.domain.football import FootballGameState, FootballInterval, PlaySummary
 from omni.domain.football_box import FootballBox
-from omni.domain.football_records import RegularSeasonRecords
+from omni.domain.football_records import FootballRecord, RegularSeasonRecords
 
 __all__ = [
     "FootballPregameCard",
@@ -95,7 +96,9 @@ class LiveFootballCardPayload:
     """What a live football card shows: the game's state, the last play, and the win meter.
 
     ``box`` is the game's numbers as the plays vouch for them, and ``panel`` the one the strip shows while no caption
-    is up; it must be one of `strip_panels`. None shows nothing there but what's next at a break.
+    is up; it must be one of `strip_panels`. None shows nothing there but what's next at a break. ``records`` are a
+    final's: each club's regular-season record with the game's result in (`RegularSeasonRecords.after`), a side None
+    when it can't be verified, or None with no records at all.
     """
 
     state: FootballGameState
@@ -106,10 +109,13 @@ class LiveFootballCardPayload:
     decided_by: PlayRef | None = None  # a final: the entry that decided it, once known
     box: FootballBox | None = None
     panel: StripPanel | None = None
+    records: BySide[FootballRecord | None] | None = None
 
     def __post_init__(self) -> None:
         if self.panel is not None and self.panel not in strip_panels(self.state, self.box):
             raise ValueError(f"the strip can't show its {self.panel.value} panel beside this state and box")
+        if self.records is not None and self.state.interval is not FootballInterval.FINAL:
+            raise ValueError("a card carries the clubs' records only at the final")
 
 
 LiveFootballCard = ScoreboardCard[LiveFootballCardPayload]

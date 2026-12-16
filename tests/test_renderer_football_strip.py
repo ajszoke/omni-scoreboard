@@ -35,7 +35,7 @@ from omni.renderers.pillow_canvas import PillowCanvas
 from omni.renderers.player_lines import STATS_TEAL
 from omni.renderers.text_lane import LaneClock, Marquee
 from tests.football_fixtures import ALL_PROFILES, T, live_football_card
-from tests.test_renderer_live_football import LOGOS, STATES, _assert_matches_golden
+from tests.test_renderer_live_football import FINAL_RECORDS, LOGOS, STATES, _assert_matches_golden
 
 A, H = HomeAway.AWAY, HomeAway.HOME
 QUAD = PanelProfile.QUAD_128X64
@@ -148,9 +148,11 @@ _BREAKS = {
 @pytest.mark.parametrize("panel", _PANELS)
 @pytest.mark.parametrize("moment", list(_BREAKS))
 def test_golden_the_final_and_regulation_s_end_turn_through_the_same_panels(moment: str, panel: StripPanel) -> None:
-    """The final keeps its score and its loser dimmed above; its line score dims the loser's row too."""
+    """The final keeps its score, its clubs' records and its loser dimmed above; its line score dims the loser's row
+    too."""
     state, numbers, meter = _BREAKS[moment]
-    card = live_football_card(state, win_probability=meter, box=numbers, panel=panel)
+    records = FINAL_RECORDS if state.interval is FootballInterval.FINAL else None
+    card = live_football_card(state, win_probability=meter, box=numbers, panel=panel, records=records)
     _assert_matches_golden(_render(card), f"live_football_{moment}_{panel.value}_quad_128x64.png")
 
 

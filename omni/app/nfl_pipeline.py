@@ -73,15 +73,17 @@ the game for its phase:
   post-game window (30 minutes, as baseball's). Its strip turns through the same panels, the line score first, as
   NBA's final starts with its line score: one a turn of its own (`NflCardPolicy.final_strip_turn`, 8 s), so each time
   the final comes back it shows the next. The field keeps the final score and the winner's treatment, and a deciding
-  play's caption, when the drain brings one, takes the strip as any caption does. It names the game's live card as the one it replaces, so a board
-  showing that card hands off rather than cutting it, and finals air in the order their games ended (by when the
-  feed first said so). It names the play that decided it, when that play was offered (`decided_by`, and its own card
-  to air first). Until it reveals, the live card carries on from the states already in the delay. A later final
-  answer with a different result is a new observation, held through the delay from its own receipt, and then
-  corrects the card in place, within the card's own window; a final whose window is over stays gone. While the
-  schedule calls a game final and its feed doesn't yet, the live card carries on, and goes stale `confirm_within`
-  after the schedule first said so. A host's gap drops a final not yet shown, which then reveals only from an
-  answer after it (`interrupted`).
+  play's caption, when the drain brings one, takes the strip as any caption does. With a records source, it carries
+  each club's regular-season record with the game's result counted in (`RegularSeasonRecords.after`), as NBA's final
+  does: counted from the source when it reveals, and recounted with the result a correction brings. It names the
+  game's live card as the one it replaces, so a board showing that card hands off rather than cutting it, and finals
+  air in the order their games ended (by when the feed first said so). It names the play that decided it, when that
+  play was offered (`decided_by`, and its own card to air first). Until it reveals, the live card carries on from the
+  states already in the delay. A later final answer with a different result is a new observation, held through the
+  delay from its own receipt, and then corrects the card in place, within the card's own window; a final whose
+  window is over stays gone. While the schedule calls a game final and its feed doesn't yet, the live card carries
+  on, and goes stale `confirm_within` after the schedule first said so. A host's gap drops a final not yet shown,
+  which then reveals only from an answer after it (`interrupted`).
   - **The drain.** The feed is read for a while after the final, for late plays and fixes. A play it brings that
     decided the game (`InterruptClass.DECISIVE_LATE_WINNER`, read against the last live state) updates the revealed
     final once, as its caption and the play that decided it; one that can't (the final's window is over, or it
@@ -112,7 +114,7 @@ released state only (`omni.app.policy_facts`):
 - **each game carded live:** its leverage (the labeled proxy) from the newest state to have cleared the delay, whether
   its card is current, and the break and action evidence the detectors (`omni.events.nfl_breaks`) found in each
   answer, held through the delay with that answer's state. A stoppage row shows on one look only, so it's remembered
-  until a later snap supersedes it. Its records are unknown: the pregame card's are for the card alone.
+  until a later snap supersedes it. Its records are unknown: the pregame and final cards' are for the cards alone.
 - **its red-zone measurement**, given a model to measure with (`omni.app.nfl_red_zone.RedZoneLens`, for
   `omni-board-policy/5` in shadow): the newest released state, its release generation (a count of the game's released
   states, so a repeat of the same one isn't new action), the second half's receiver its answer carried, and the
@@ -197,11 +199,12 @@ from omni.core.enum import DisplayPriority, GameStatus, PanelProfile, StrEnumMix
 from omni.core.ids import LeagueScopedId
 from omni.core.time import DurationSeconds
 from omni.domain.baseball import WinProbability
+from omni.domain.basketball import BySide
 from omni.domain.contest import TeamGame
 from omni.domain.football import FootballGameState
 from omni.domain.football_basis import FieldBasis
 from omni.domain.football_box import FootballBox
-from omni.domain.football_records import RegularSeasonRecords
+from omni.domain.football_records import FootballRecord, RegularSeasonRecords
 from omni.events.football import FootballEvent, FootballEventKind
 from omni.events.nfl_breaks import nfl_break_evidence, nfl_latest_action
 from omni.models.states import HalfReceiver
@@ -419,6 +422,7 @@ class _Final:
     caption: _Caption | None = None  # a deciding play the drain brought, captioning the card
     decided: bool = False  # it names the play that decided it
     strip: StripRotation = field(default_factory=StripRotation)  # its strip's panels while no caption is up
+    records: RegularSeasonRecords | None = None  # the clubs' records before it, counted when it reveals
 
 
 @dataclass(frozen=True, slots=True)
@@ -978,6 +982,7 @@ class LiveFootballPipeline:
         decided = decisive[-1] if decisive else None
         ended = GameEnd(final.seen, EndBasis.FIRST_SEEN)
         available = at.project(final.reveal)
+        final.records = self._records.records(game, at.utc) if self._records is not None else None
         card = ScoreboardCard(
             id=CardId(f"{game.id}:final"),
             kind=CardKind.FINAL,
@@ -996,6 +1001,7 @@ class LiveFootballPipeline:
                 decided_by=decided.play if decided else None,
                 box=shown.value.box,
                 panel=_strip_panel(final.strip, shown.value, at),
+                records=_after(final.records, shown.value.state),
             ),
             replaces=DedupeKey(live.card) if live.card is not None else None,
             ended=ended,
@@ -1066,7 +1072,11 @@ class LiveFootballPipeline:
         result = newest.value
         if _result(result.state) != _result(shown):
             payload = replace(
-                card.payload, state=result.state, box=result.box, panel=_strip_panel(final.strip, result, at)
+                card.payload,
+                state=result.state,
+                box=result.box,
+                panel=_strip_panel(final.strip, result, at),
+                records=_after(final.records, result.state),
             )
             self._queue.ingest(replace(card, payload=payload), at)
             out.corrections.append(card.id)
@@ -1526,6 +1536,11 @@ def _strip_panel(strip: StripRotation, shown: _Field, at: ClockReading) -> Strip
     """The panel a card's strip shows beside ``shown`` as of ``at``: live, at a break or at the final, one rule picks
     the panels (`strip_panels`) and one rotation times them."""
     return strip.panel(at.monotonic, strip_panels(shown.state, shown.box))
+
+
+def _after(records: RegularSeasonRecords | None, state: FootballGameState) -> BySide[FootballRecord | None] | None:
+    """A final's records with its result counted in; None with none counted."""
+    return records.after(state.away_score, state.home_score) if records is not None else None
 
 
 def _field_of(state: FootballGameState) -> tuple[object, ...]:

@@ -1,8 +1,8 @@
 """The NFL card's break words and final where the NBA card's are, so the board cuts between the leagues cleanly.
 
 Each test draws an NBA card and an NFL card at the same moment of their games and compares what each draws where the
-two share it: the words' every draw call (place, text, face and color), and at the final the scores, the single's
-codes and the tiles. Equal calls draw equal pixels.
+two share it: the words' every draw call (place, text, face and color), and at the final the scores, each club's code
+and record, and the tiles. Equal calls draw equal pixels.
 """
 
 from __future__ import annotations
@@ -16,8 +16,10 @@ import pytest
 from omni.cards.base import ScoreboardCard
 from omni.cards.basketball import BasketballGameCardPayload
 from omni.core.enum import HomeAway, PanelProfile
-from omni.domain.basketball import BasketballPhase
+from omni.domain.baseball import WinLossRecord
+from omni.domain.basketball import BasketballPhase, BySide
 from omni.domain.football import FootballGameState, FootballInterval, TeamChallenges, TeamTimeouts
+from omni.domain.football_records import FootballRecord
 from omni.panels.geometry import geometry_for
 from omni.renderers.canvas import DrawOp, RecordingCanvas
 from omni.renderers.context import RenderContext
@@ -154,12 +156,40 @@ def test_a_break_s_tiles_sit_in_nba_s_rows(profile: PanelProfile) -> None:
     assert [(op.x, op.y) for op in _nfl(FootballInterval.HALFTIME, 2, profile).images()] == nba
 
 
-def test_the_single_s_final_names_each_side_where_nba_s_code_goes() -> None:
-    def codes(canvas: RecordingCanvas) -> list[tuple[int, int, str, object]]:
-        return [(op.x, op.y, op.font, op.color) for op in canvas.texts() if op.text.isalpha() and op.x < 44]
+# Each club's record with the final's result in, the same on both cards: the away club's 10-5, the home club's 9-6.
+_RECORDS = ((10, 5), (9, 6))
 
-    nba = codes(_nba(BasketballPhase.FINAL, 4, SINGLE))
-    assert len(nba) == 2 and codes(_nfl(FootballInterval.FINAL, 4, SINGLE)) == nba
+
+def _names(canvas: RecordingCanvas) -> list[tuple[int, int, str, str, object]]:
+    """A final's codes and records: each code's place, face and color (the clubs differ), and each record's text too.
+    Both sit in the team rows left of the score column, and are the only letters or dashes there."""
+    return [
+        (op.x, op.y, "" if op.text.isalpha() else op.text, op.font, op.color)
+        for op in sorted(canvas.texts(), key=lambda op: (op.y, op.x))
+        if op.x < 44 and op.y < 40 and (op.text.isalpha() or "-" in op.text)
+    ]
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+@pytest.mark.parametrize("scores", [(27, 24), (17, 31), (101, 99)], ids=["away-wins", "home-wins", "three-digit"])
+def test_the_final_names_each_club_over_its_record_as_nba_s(profile: PanelProfile, scores: tuple[int, int]) -> None:
+    nba = _names(
+        _nba(
+            BasketballPhase.FINAL,
+            4,
+            profile,
+            scores=scores,
+            records=tuple(WinLossRecord(wins=w, losses=l) for w, l in _RECORDS),
+        )
+    )
+    records = BySide(*(FootballRecord(wins=w, losses=l) for w, l in _RECORDS))
+    assert len(nba) == 4 and _names(_nfl(FootballInterval.FINAL, 4, profile, scores=scores, records=records)) == nba
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+def test_a_final_with_no_record_known_names_each_club_alone_as_nba_s(profile: PanelProfile) -> None:
+    nba = _names(_nba(BasketballPhase.FINAL, 4, profile))
+    assert len(nba) == 2 and _names(_nfl(FootballInterval.FINAL, 4, profile)) == nba
 
 
 @pytest.mark.parametrize("profile", ALL_PROFILES)

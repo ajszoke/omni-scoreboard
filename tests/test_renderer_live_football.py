@@ -16,6 +16,7 @@ from omni.core.enum import GameStatus, HomeAway, League, PanelProfile
 from omni.core.ids import LeagueScopedId, SourceRef
 from omni.domain.contest import GolfTournament
 from omni.domain.baseball import WinProbability
+from omni.domain.basketball import BySide
 from omni.domain.football import (
     FootballGameState,
     FootballInterval,
@@ -25,6 +26,7 @@ from omni.domain.football import (
     TeamChallenges,
     TeamTimeouts,
 )
+from omni.domain.football_records import FootballRecord
 from omni.panels.geometry import geometry_for
 from omni.providers.nfl_teams import NFL_TEAMS
 from omni.renderers.canvas import DrawOp, RecordingCanvas
@@ -32,6 +34,7 @@ from omni.renderers.context import RenderContext
 from omni.renderers.font import rasterize
 from omni.renderers.image import LogoStore
 from omni.renderers.live_football import _BALL as BALL
+from omni.renderers.live_football import _DIM_YELLOW as DIM_YELLOW
 from omni.renderers.live_football import _LOSER as LOSER
 from omni.renderers.live_football import _RED as RED
 from omni.renderers.live_football import _WHITE as WHITE
@@ -192,6 +195,12 @@ STATES = {
 }
 
 
+# The final's clubs' records with its result in: PIT's win over CIN, 27-24.
+FINAL_RECORDS: BySide[FootballRecord | None] = BySide(
+    FootballRecord(wins=10, losses=5), FootballRecord(wins=9, losses=6)
+)
+
+
 def _assert_matches_golden(image: Image.Image, name: str) -> None:
     path = GOLDEN_DIR / name
     if os.environ.get("OMNI_REGEN_GOLDEN"):
@@ -209,7 +218,8 @@ def test_golden_image_per_state_and_profile(state_name: str, profile: PanelProfi
     state, play, win = STATES[state_name]
     width, height = geometry_for(profile).size
     canvas = PillowCanvas(width, height)
-    card = live_football_card(state, last_play=play, win_probability=win)
+    records = FINAL_RECORDS if state.interval is FootballInterval.FINAL else None
+    card = live_football_card(state, last_play=play, win_probability=win, records=records)
     LiveFootballRenderer().render(card, RenderContext(profile=profile, now=T, logos=LOGOS), canvas)
     _assert_matches_golden(canvas.image(), f"live_football_{state_name}_{profile.to_json_value()}.png")
 
@@ -466,10 +476,46 @@ def test_a_final_fills_the_winners_meter_and_dims_the_loser(profile: PanelProfil
 
 
 @pytest.mark.parametrize("profile", ALL_PROFILES)
+def test_a_final_names_each_club_over_its_record_the_loser_dimmed(profile: PanelProfile) -> None:
+    state, _, _ = STATES["final"]  # PIT 27, CIN 24
+    drawn = {op.text: op for op in _ops(state, profile, records=FINAL_RECORDS).texts()}
+    codes, records = (drawn["PIT"], drawn["CIN"]), (drawn["10-5"], drawn["9-6"])
+    assert [op.color for op in codes] == [WHITE, LOSER] and [op.color for op in records] == [YELLOW, DIM_YELLOW]
+    for code, record in zip(codes, records):  # the record under its club's code, flush with it
+        assert record.x == code.x and record.y > code.y
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+def test_a_final_whose_record_isn_t_known_names_its_club_alone_in_the_same_place(profile: PanelProfile) -> None:
+    state, _, _ = STATES["final"]
+    known = _ops(state, profile, records=FINAL_RECORDS).texts()
+    half = _ops(state, profile, records=BySide(FINAL_RECORDS.away, None)).texts()
+    none = _ops(state, profile).texts()
+    assert [op for op in half if op.text != "10-5"] == [op for op in none] == [op for op in known if "-" not in op.text]
+    assert "10-5" in {op.text for op in half}
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+def test_a_final_s_bar_names_its_club_where_a_tile_s_does(profile: PanelProfile) -> None:
+    state, _, _ = STATES["final"]
+    width, height = geometry_for(profile).size
+    places, images = [], []
+    for logos in (LOGOS, None):  # tiles, then the bare color bars no tile store leaves
+        canvas = RecordingCanvas(width, height)
+        card = live_football_card(state, records=FINAL_RECORDS)
+        LiveFootballRenderer().render(card, RenderContext(profile=profile, now=T, logos=logos), canvas)
+        places.append([(op.x, op.y, op.text) for op in canvas.texts() if op.text in ("PIT", "CIN", "10-5", "9-6")])
+        images.append(len(canvas.images()))
+    assert len(places[0]) == 4 and places[0] == places[1]  # and no second code where a live card's bar puts one
+    assert images[1] == 0  # the bars
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
 def test_a_tie_dims_neither_side_and_splits_the_meter(profile: PanelProfile) -> None:
     tie = FootballGameState(period=5, clock_seconds=0, away_score=20, home_score=20, interval=FootballInterval.FINAL)
-    canvas = _ops(tie, profile)
-    assert {op.color for op in canvas.texts() if op.text == "20"} == {WHITE}
+    canvas = _ops(tie, profile, records=BySide(FootballRecord(wins=9, losses=5, ties=1), FINAL_RECORDS.home))
+    assert {op.color for op in canvas.texts() if op.text in ("20", "PIT", "CIN")} == {WHITE}
+    assert {op.color for op in canvas.texts() if "-" in op.text} == {YELLOW}
     assert canvas.rects() == _ops(tie, profile, win_probability=WinProbability(home=50.0, away=50.0)).rects()
 
 

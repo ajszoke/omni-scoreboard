@@ -32,6 +32,7 @@ from omni.domain.football import FootballGameState, FootballInterval, PlaySummar
 from omni.domain.football_basis import FieldBasis, KickoffReason, LineBasis, LineGap, PlaysBasis
 from omni.domain.basketball import BySide
 from omni.domain.football_box import FootballBox, PlayerGameLine, TeamGameStats
+from omni.domain.football_records import FootballRecord, RegularSeasonRecords
 from omni.events.football import EntryLabel, FootballEvent, FootballEventKind
 from omni.models.states import HalfReceiver
 from omni.preferences.favorites import Favorites
@@ -166,8 +167,20 @@ class FakeNflFeeds:
         return arrived[-1] if arrived else None
 
 
+class FakeRecords:
+    """A records source that says ``said`` for any game, and notes when it was asked."""
+
+    def __init__(self, said: RegularSeasonRecords | None) -> None:
+        self.said = said
+        self.asked: list[datetime] = []
+
+    def records(self, game: TeamGame, as_of: datetime) -> RegularSeasonRecords | None:
+        self.asked.append(as_of)
+        return self.said
+
+
 class Board:
-    """The pipeline, its feeds and its queue on a fake clock that starts at ``T``."""
+    """The pipeline, its feeds and its queue on a fake clock that starts at ``T``, with a records source if given."""
 
     def __init__(
         self,
@@ -176,6 +189,7 @@ class Board:
         lag: int = LAG,
         policy: NflCardPolicy = NflCardPolicy(),
         red_zone: RedZoneLens | None = None,
+        records: FakeRecords | None = None,
     ) -> None:
         self.clock = FakeClock(T)
         self.feeds = FakeNflFeeds()
@@ -187,6 +201,7 @@ class Board:
             favorites=favorites,
             policy=policy,
             red_zone=red_zone,
+            records=records,
         )
 
     @property
@@ -639,6 +654,41 @@ def test_finals_are_ordered_by_when_their_games_ended() -> None:
     view = board.queue.publish()
     pick = board.queue.peek(board.now, PanelProfile.QUAD_128X64, view=view)
     assert pick is not None and pick.card.id == CardId("nfl:nflmeta:403:final")  # the game that ended first
+
+
+_WEEK_13 = RegularSeasonRecords(
+    away=FootballRecord(wins=6, losses=5),
+    home=FootballRecord(wins=8, losses=3),
+    season=2026,
+    through_week=12,
+    snapshot="r",
+    game_week=13,
+)
+
+
+def test_a_final_carries_each_club_s_record_with_its_result_and_a_correction_counts_the_new_one() -> None:
+    source = FakeRecords(_WEEK_13)
+    board = Board(records=source)
+    _live_at_45(board)
+    assert board.payload(GAME).records is None and source.asked == []  # a live card carries none
+    board.answer(GAME, FINAL_STATE, phase=NflPhase.POST)  # PIT 17, CIN 10
+    board.at(105, GAME)
+    records = board.payload(GAME, "final").records
+    assert records == BySide(FootballRecord(wins=7, losses=5), FootballRecord(wins=8, losses=4))
+    assert source.asked == [board.now.utc]  # counted once, when it revealed
+    board.answer(GAME, drive(13, 17, period=4, interval=FootballInterval.FINAL), phase=NflPhase.POST)
+    board.at(150, GAME)
+    corrected = board.payload(GAME, "final").records
+    assert corrected == BySide(FootballRecord(wins=6, losses=6), FootballRecord(wins=9, losses=3))
+    assert len(source.asked) == 1
+
+
+def test_a_final_with_no_records_source_or_none_counted_carries_none() -> None:
+    for board in (Board(), Board(records=FakeRecords(None))):
+        _live_at_45(board)
+        board.answer(GAME, FINAL_STATE, phase=NflPhase.POST)
+        board.at(105, GAME)
+        assert board.payload(GAME, "final").records is None
 
 
 def test_a_later_final_answer_with_a_different_result_corrects_the_card_after_its_own_delay() -> None:

@@ -38,11 +38,13 @@ A break's label and the final's sit where the NBA card's do, in its faces and it
 between the two leagues' cards without the words moving: on the quad centered right of NBA's score column,
 ``FINAL`` in the bold face and a period's suffix raised; on the stack along NBA's clock line, the team rows
 taking NBA's rows so the home tile ends a row above it; on the single in NBA's module, the final a big ``F``
-(over its overtime, ``OT``). The final takes NBA's score column as well, on every profile: the scores in NBA's
-face and place, and on the single the abbreviation where NBA's code goes. A final shows no timeouts,
-challenges or ball, since the game is over. COMPROMISE: at a break the scores keep their live places, as the
-ball and the allowances beside them still can show; and on the single, a label with what's next under it keeps
-the column's top two lines, as NBA's rows would sit on what's next.
+(over its overtime, ``OT``). The final takes the rest of NBA's final's rows as well, on every profile: each
+club's code beside its mark over its regular-season record with the game's result in (the payload's
+``records``; the code alone when the record isn't known), the loser's code dimmed and its record a dimmer gold,
+and the scores in NBA's face and place. A final shows no timeouts, challenges or ball, since the game is over.
+COMPROMISE: at a break the scores keep their live places, as the ball and the allowances beside them still can
+show; and on the single, a label with what's next under it keeps the column's top two lines, as NBA's rows would
+sit on what's next.
 
 No one has the ball over halftime or before overtime, so no football shows. In its place the card says
 what's next, in white under the label: who receives the second half's kickoff (``CAR RECEIVES`` over
@@ -78,6 +80,7 @@ from omni.domain.football import (
     PlayTone,
     SetPiece,
 )
+from omni.domain.teams import Team
 from omni.renderers import alternation
 from omni.renderers.canvas import Canvas
 from omni.renderers.font import rasterize
@@ -97,6 +100,7 @@ _WHITE = RGBColor(255, 255, 255)
 _YELLOW = RGBColor(255, 215, 0)  # the same state yellow the baseball card uses
 _RED = RGBColor(255, 50, 50)  # the legacy board's turnover red
 _LOSER = RGBColor(110, 110, 110)  # a final's loser, dimmed as on the baseball final but still legible
+_DIM_YELLOW = RGBColor(110, 92, 0)  # NBA's: a final's losing record
 _GREEN = RGBColor(60, 220, 90)
 _DIM = RGBColor(60, 60, 60)
 _BALL = RGBColor(255, 120, 0)  # the legacy possession marker's orange
@@ -175,8 +179,6 @@ _SINGLE_WORDS_LEFT = 44  # NBA's module, right of its scores
 _SINGLE_FINAL_Y = 10  # NBA's big F, alone
 _SINGLE_FINAL_SCORE_ROW = 1  # NBA's: the final's score cell a row into its lane
 _SINGLE_FINAL_SCORE_RIGHT = 42  # NBA's score column's right edge
-_SINGLE_FINAL_CODE_X = 5  # NBA's code, in its face: a size down beside a three-digit score
-_SINGLE_FINAL_CODE = {False: ("6x10", 1), True: ("5x7", 3)}
 
 _AMP_GAP = 1  # air either side of the down's ampersand
 _STACK_RUN_GAP = 4  # between the stack's down and its spot
@@ -479,6 +481,40 @@ def _single_words(canvas: Canvas, state: FootballGameState, words: _BreakWords) 
     draw_centered(canvas, left, right, y, after, _YELLOW, _SMALL_FONT if fits else _TINY_FONT)
 
 
+@dataclass(frozen=True, slots=True)
+class _Names:
+    """Where a final's code and record go, as NBA's final sets them: the lane's left edge, and each line's face and
+    cell row below its team row's top; the code a size down (``small_code``) beside a three-digit score."""
+
+    x: int
+    code: tuple[str, int]
+    small_code: tuple[str, int]
+    record: tuple[str, int]
+
+
+_FINAL_NAMES = {
+    PanelProfile.QUAD_128X64: _Names(23, ("6x10", 1), ("6x10", 1), ("5x7", 11)),
+    PanelProfile.STACK_64X64: _Names(24, ("6x10", 4), ("5x7", 6), ("4x6", 14)),
+    PanelProfile.SINGLE_64X32: _Names(5, ("6x10", 1), ("5x7", 3), ("5x7", 10)),
+}
+
+
+def _final_names(
+    canvas: Canvas, payload: LiveFootballCardPayload, side: HomeAway, team: Team, top: int, profile: PanelProfile
+) -> None:
+    """A final's code over its record, beside the mark, as NBA's final draws them: the loser's code dimmed, as its
+    score is, and its record a dimmer gold. The code stands alone when the record isn't known."""
+    state, names = payload.state, _FINAL_NAMES[profile]
+    winner = _winner(state)
+    lost = winner is not None and side is not winner
+    font, row = names.small_code if max(state.away_score, state.home_score) >= 100 else names.code
+    canvas.text(names.x, top + row, team.abbreviation, _LOSER if lost else _WHITE, font=font)
+    record = payload.records[side] if payload.records is not None else None
+    if record is not None:
+        font, row = names.record
+        canvas.text(names.x, top + row, str(record), _DIM_YELLOW if lost else _YELLOW, font=font)
+
+
 # The profiles whose card draws the play strip; the others make the documented compromise without one.
 STRIP_PROFILES = frozenset({PanelProfile.QUAD_128X64})
 NO_STRIP_NOTE = "stack and single: no play strip, so no captions, matchups or stat panels (plays are logged, not shown)"
@@ -529,12 +565,13 @@ class LiveFootballRenderer:
             draw_treated_mark(canvas, context, team, mark)
             lane_x = _QUAD_TILE_LANE_X
             color = _side_color(state, side)
+            if final:  # NBA's names and score column; the game's over, so no allowances or ball
+                _final_names(canvas, payload, side, team, top, PanelProfile.QUAD_128X64)
+                draw_right_aligned(canvas, _QUAD_FINAL_SCORE_RIGHT, top + 1, str(score), color, RHE_BIG_FONT)
+                continue
             if not mark.is_tile:  # a bare color bar can't name the club, so the abbreviation stays
                 canvas.text(_BAR_ABBR_X, top + 5, team.abbreviation, color, font=_SCORE_FONT)
                 lane_x = _QUAD_BAR_LANE_X
-            if final:  # NBA's score column; the game's over, so no allowances or ball
-                draw_right_aligned(canvas, _QUAD_FINAL_SCORE_RIGHT, top + 1, str(score), color, RHE_BIG_FONT)
-                continue
             self._allowances(canvas, state, side, x=lane_x, row_top=top, row_height=_QUAD_ROW_HEIGHT)
             draw_right_aligned(canvas, _QUAD_SCORE_RIGHT, top + 1, str(score), color, RHE_BIG_FONT)
             if state.possession is side:
@@ -613,11 +650,14 @@ class LiveFootballRenderer:
         for side, team, mark, top, score in rows:
             draw_treated_mark(canvas, context, team, mark)
             color = _side_color(state, side)
-            if not mark.is_tile:
-                canvas.text(_STACK_ABBR_X, top + 5, team.abbreviation, color, font=_SCORE_FONT)
-            if state.interval is FootballInterval.FINAL:  # NBA's scores; the game's over, so no allowances or ball
+            if (
+                state.interval is FootballInterval.FINAL
+            ):  # NBA's names and scores; the game's over: no allowances or ball
+                _final_names(canvas, payload, side, team, top, PanelProfile.STACK_64X64)
                 draw_right_aligned(canvas, 64, top + 1, str(score), color, _STACK_FINAL_SCORE_FONT)
                 continue
+            if not mark.is_tile:
+                canvas.text(_STACK_ABBR_X, top + 5, team.abbreviation, color, font=_SCORE_FONT)
             self._allowances(canvas, state, side, x=25, row_top=top, row_height=_QUAD_ROW_HEIGHT)
             draw_centered(canvas, _STACK_SCORE_LEFT, _STACK_SCORE_RIGHT, top + 1, str(score), color, RHE_BIG_FONT)
             if state.possession is side:
@@ -685,13 +725,11 @@ class LiveFootballRenderer:
             (HomeAway.AWAY, game.away, treatment.away, 0, state.away_score),
             (HomeAway.HOME, game.home, treatment.home, _SINGLE_ROW_HEIGHT, state.home_score),
         )
-        three_digits = max(state.away_score, state.home_score) >= 100
         for side, team, mark, top, score in rows:
             draw_treated_mark(canvas, context, team, mark)  # never a tile here: a 20px tile can't fit a 16px row
-            if state.interval is FootballInterval.FINAL:  # NBA's code and score; the game's over: no dots or ball
-                code_font, code_row = _SINGLE_FINAL_CODE[three_digits]
+            if state.interval is FootballInterval.FINAL:  # NBA's names and score; the game's over: no dots or ball
+                _final_names(canvas, payload, side, team, top, PanelProfile.SINGLE_64X32)
                 color = _side_color(state, side)
-                canvas.text(_SINGLE_FINAL_CODE_X, top + code_row, team.abbreviation, color, font=code_font)
                 score_top = top + _SINGLE_FINAL_SCORE_ROW
                 draw_right_aligned(canvas, _SINGLE_FINAL_SCORE_RIGHT, score_top, str(score), color, _SCORE_FONT)
                 continue

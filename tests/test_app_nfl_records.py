@@ -134,7 +134,12 @@ def test_week_13_s_records_count_every_final_through_week_12_a_tie_for_both_club
     book = _book()
     revision = book.snapshot.revision
     assert book.records(nfl_game("CAR", "MIN", CAR_MIN), SUNDAY) == RegularSeasonRecords(
-        away=R(wins=6, losses=5), home=R(wins=8, losses=3), season=2026, through_week=12, snapshot=revision
+        away=R(wins=6, losses=5),
+        home=R(wins=8, losses=3),
+        season=2026,
+        through_week=12,
+        snapshot=revision,
+        game_week=13,
     )
     tied = book.records(nfl_game("SF", "NYG", SF_NYG), SUNDAY)
     assert tied is not None and (tied.away, tied.home) == (R(wins=10, losses=1), R(wins=7, losses=3, ties=1))
@@ -217,7 +222,12 @@ def test_a_postponed_game_left_in_an_earlier_week_makes_only_its_clubs_records_u
     book = ScheduleBook(games)
     records = book.records(nfl_game("DEN", "LAC", _W1 + 3 * _WEEK), _W1 + 3 * _WEEK - timedelta(hours=2))
     assert records == RegularSeasonRecords(
-        away=None, home=R(wins=1, losses=1, ties=1), season=2026, through_week=3, snapshot="made-by-hand"
+        away=None,
+        home=R(wins=1, losses=1, ties=1),
+        season=2026,
+        through_week=3,
+        snapshot="made-by-hand",
+        game_week=4,
     )
     assert book.records(nfl_game("KC", "DEN", _W1 + 4 * _WEEK), _W1 + 4 * _WEEK) is None  # neither is known
     held = book.records(nfl_game("KC", "LV", _W1 + 3 * _WEEK), _W1 + 3 * _WEEK - timedelta(hours=2))
@@ -264,6 +274,48 @@ def test_records_are_never_negative_and_name_a_week_and_a_snapshot() -> None:
         RegularSeasonRecords(away=None, home=None, season=2026, through_week=0, snapshot="r")
     with pytest.raises(ValueError, match="snapshot"):
         RegularSeasonRecords(away=None, home=None, season=2026, through_week=1, snapshot="")
+    with pytest.raises(ValueError, match="before the game's own"):
+        RegularSeasonRecords(away=None, home=None, season=2026, through_week=12, snapshot="r", game_week=12)
+
+
+# --- after the game: the final's records -----------------------------------------------------------------------------
+
+_WEEK_13 = RegularSeasonRecords(
+    away=R(wins=6, losses=5), home=R(wins=8, losses=3), season=2026, through_week=12, snapshot="r", game_week=13
+)
+
+
+@pytest.mark.parametrize(
+    ("score", "after"),
+    [
+        ((27, 24), (R(wins=7, losses=5), R(wins=8, losses=4))),
+        ((17, 31), (R(wins=6, losses=6), R(wins=9, losses=3))),
+        ((20, 20), (R(wins=6, losses=5, ties=1), R(wins=8, losses=3, ties=1))),
+    ],
+    ids=["away-wins", "home-wins", "tie"],
+)
+def test_a_regular_season_final_counts_its_result_into_each_club_s_record(
+    score: tuple[int, int], after: tuple[FootballRecord, FootballRecord]
+) -> None:
+    records = _WEEK_13.after(*score)
+    assert (records.away, records.home) == after
+
+
+def test_a_club_whose_record_is_unknown_stays_unknown_after_the_game() -> None:
+    records = dataclasses.replace(_WEEK_13, away=None).after(27, 24)
+    assert (records.away, records.home) == (None, R(wins=8, losses=4))
+
+
+def test_records_short_of_the_week_before_the_game_s_show_neither_club_after_it() -> None:
+    # Week 12 unsettled held the count at week 11: a club's week-12 game may be missing, so the result can't go in.
+    records = dataclasses.replace(_WEEK_13, through_week=11).after(27, 24)
+    assert (records.away, records.home) == (None, None)
+
+
+def test_a_postseason_final_leaves_the_regular_season_s_records_as_they_were() -> None:
+    playoff = dataclasses.replace(_WEEK_13, through_week=18, game_week=None)
+    records = playoff.after(27, 24)
+    assert (records.away, records.home) == (R(wins=6, losses=5), R(wins=8, losses=3))
 
 
 # --- on the board ----------------------------------------------------------------------------------------------------

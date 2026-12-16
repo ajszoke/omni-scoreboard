@@ -6,6 +6,7 @@ a frame carried one, in which of the card's turns on the board.
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import timedelta
 
 import pytest
@@ -17,6 +18,7 @@ from omni.core.enum import HomeAway
 from omni.domain.basketball import BySide
 from omni.domain.football import FootballGameState, FootballInterval
 from omni.domain.football_box import FootballBox, PlayerGameLine, TeamGameStats
+from omni.domain.football_records import FootballRecord
 
 NEXT, LINE, TEAMS, PASSERS, RECENT = StripPanel
 ALL = (LINE, TEAMS, PASSERS, RECENT)
@@ -165,3 +167,15 @@ def test_a_card_can_t_carry_a_panel_its_numbers_don_t_vouch_for() -> None:
     assert LiveFootballCardPayload(state=state, box=FULL, panel=PASSERS).panel is PASSERS
     with pytest.raises(ValueError, match="passers"):
         LiveFootballCardPayload(state=state, box=FootballBox(recent=(_LINE,)), panel=PASSERS)
+
+
+# --- the final's records ---------------------------------------------------------------------------------------------
+
+
+def test_only_a_final_s_card_carries_the_clubs_records() -> None:
+    records = BySide(FootballRecord(wins=7, losses=5), None)
+    final = FootballGameState(period=4, clock_seconds=0, away_score=17, home_score=10, interval=FootballInterval.FINAL)
+    assert LiveFootballCardPayload(state=final, records=records).records == records
+    for interval in (None, FootballInterval.HALFTIME, FootballInterval.END_OF_QUARTER):
+        with pytest.raises(ValueError, match="only at the final"):
+            LiveFootballCardPayload(state=dataclasses.replace(final, interval=interval), records=records)
