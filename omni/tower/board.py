@@ -62,8 +62,8 @@ its limit or never answered, or a game's feed has stopped answering and its card
 whose data is past its age airs marked *stale*.
 
 A card's availability and expiry are UTC instants, which the queue pins to the monotonic clock when it takes
-the card in (`CardWindow`). The board judges them on those pins, and runs dwell and slots on the monotonic
-clock too, so a step of the wall clock moves none of them.
+the card in (`CardWindow`). The board judges them on those pins, and runs dwell and slots and a held frame's wait
+on the monotonic clock too, so a step of the wall clock moves none of them.
 
 The session runs on the frame thread, but for `publish`, which the decision thread calls once a refresh is
 done; the queue is thread-safe, and the input it publishes is replaced whole.
@@ -81,7 +81,7 @@ with `decisions`, for the trace.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import timedelta
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Union
 
@@ -136,22 +136,49 @@ class FrameKind(StrEnumMixin, str, Enum):
 class BoardFrame:
     """An explicit frame and why it's up.
 
-    A held frame also says how the wait is going: from when the board began waiting until the first held
-    card is due to clear the delay, if that's known.
+    A held frame also says how the wait is going: from when the board began waiting until the first held card is due
+    to clear the delay, if that's known. It times the wait on the monotonic clock, so a step of the wall clock can't
+    move its bar, and its bar never drops back within one wait (`rescheduled`): when the due instant moves later, the
+    bar keeps the fill it has (``filled``, from a new ``started``) and fills the rest toward the new one.
     """
 
     kind: FrameKind
     reason: str
-    started: datetime | None = None  # a held frame: when the board began waiting
-    until: datetime | None = None  # a held frame: when the first held card is due to clear the delay
+    started: MonotonicTime | None = None  # a held frame: the wait's start, or when its due instant last moved later
+    until: MonotonicTime | None = None  # a held frame: when the first held card is due to clear the delay
+    filled: float = 0.0  # a held frame: how full its bar was at ``started``
 
-    def progress(self, now: datetime) -> float | None:
-        """How far through its wait a held frame is at ``now``, from 0 to 1; None when that isn't known."""
-        if self.started is None or self.until is None:
+    def progress(self, now: MonotonicTime) -> float | None:
+        """How full a held frame's bar is at ``now``, from 0 to 1; None for a frame that isn't timing a wait. With
+        no due instant known, the bar holds the fill it has."""
+        if self.started is None:
             return None
-        if self.until <= self.started:
+        return self._fill(self.started, now)
+
+    def rescheduled(self, until: MonotonicTime | None, at: MonotonicTime) -> BoardFrame:
+        """This held frame with its first held card due at ``until`` (None: not known), as of ``at``.
+
+        A frame not yet timing a wait starts one at ``at``. A due instant later than before, or one no longer known,
+        keeps the fill the bar has at ``at`` and fills the rest toward the new one; an earlier one, or one newly
+        known, only moves the end, so the bar may jump forward. Either way it never drops back.
+        """
+        started = self.started
+        if started is None:
+            return replace(self, started=at, until=until, filled=0.0)
+        if self.until is not None and (until is None or until > self.until):
+            return replace(self, started=at, until=until, filled=self._fill(started, at))
+        return replace(self, until=until)
+
+    def _fill(self, started: MonotonicTime, now: MonotonicTime) -> float:
+        until = self.until
+        if until is None:
+            return self.filled
+        if until <= started:
             return 1.0
-        return min(max((now - self.started) / (self.until - self.started), 0.0), 1.0)
+        run = now.since(started) / until.since(started)
+        if run >= 1.0:
+            return 1.0  # exactly full at the due instant, whatever the float sum below would round to
+        return self.filled + (1.0 - self.filled) * max(run, 0.0)
 
 
 class SourceHealth(StrEnumMixin, str, Enum):
@@ -169,7 +196,7 @@ class BoardHealth:
     source: SourceHealth = SourceHealth.FRESH
     reason: str = ""  # why the source is stale or offline
     held: int = 0  # games with nothing on the board yet because their card is inside the TV delay
-    held_until: datetime | None = None  # when the first of those games' cards is due to clear the delay
+    held_until: MonotonicTime | None = None  # when the first of those games' cards is due to clear the delay
     unfed: int = 0  # games with nothing on the board because their feed has stopped answering
 
 
@@ -578,15 +605,17 @@ class BoardSession:
             latest=window.latest_start,
         )
 
-    def _waiting_since(self, at: ClockReading) -> datetime:
-        """When the held frame up began waiting; now, if none is up."""
+    def _held(self, health: BoardHealth, at: ClockReading) -> BoardFrame:
+        """The held frame for ``health`` at ``at``: the wait the held frame up is timing, carried on toward the first
+        held card's due instant, or a wait that begins now."""
+        frame = BoardFrame(FrameKind.HELD, f"{_games(health.held)} in the TV delay")
         on = self._on_air
         if on is not None and on.pick is None:
-            frame = on.segment.frames[0]
-            assert isinstance(frame, BoardFrame)
-            if frame.kind is FrameKind.HELD and frame.started is not None:
-                return frame.started
-        return at.utc
+            current = on.segment.frames[0]
+            assert isinstance(current, BoardFrame)
+            if current.kind is FrameKind.HELD:
+                frame = replace(current, reason=frame.reason)
+        return frame.rescheduled(health.held_until, at.monotonic)
 
     def _air_frame(self, frame: BoardFrame, at: ClockReading) -> None:
         on = self._on_air
@@ -639,9 +668,7 @@ class BoardSession:
         if health.unfed:
             return BoardFrame(FrameKind.OFFLINE, f"no feed for {_games(health.unfed)}")
         if health.held:
-            return BoardFrame(
-                FrameKind.HELD, f"{_games(health.held)} in the TV delay", self._waiting_since(at), health.held_until
-            )
+            return self._held(health, at)
         return BoardFrame(FrameKind.IDLE, "nothing eligible")
 
     # --- policy 3: the director decides, the board keeps the card contract -----------------------------------

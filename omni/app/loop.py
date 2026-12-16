@@ -462,6 +462,7 @@ class AppLoop:
         context = RenderContext(
             profile=self._sink.profile,
             now=at.utc,
+            monotonic=at.monotonic,
             logos=self._logos,
             timezone=self._display_timezone,
             marquee=Marquee(style=self._marquee, clock=lanes),

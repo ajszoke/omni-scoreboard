@@ -24,6 +24,8 @@ from omni.domain.contest import TeamGame
 from omni.events.baseball import BaseballGameEvent, LiveBaseballFeed
 from omni.providers.base import ProviderError, ProviderUpdate
 from omni.providers.mlb_statsapi import MlbStatsApiProvider
+from omni.renderers.canvas import RecordingCanvas
+from omni.tower.board import FrameKind
 from tests.test_app_loop import _REG, SOURCE, T, _game, _state
 from tests.test_app_pipeline import _event
 
@@ -44,9 +46,8 @@ class _Rig:
         self.games = {game.id.raw: game for game in games}
         self.answers: dict[str, LiveBaseballFeed] = {}
         self.failing: set[str] = set()
-        self.loop: AppLoop = build_loop(
-            self, self.feed, RecordingDisplaySink(PanelProfile.QUAD_128X64), broadcast_lag=LAG
-        )
+        self.sink = RecordingDisplaySink(PanelProfile.QUAD_128X64)
+        self.loop: AppLoop = build_loop(self, self.feed, self.sink, broadcast_lag=LAG)
 
     def refresh(self, now: datetime) -> ProviderUpdate:
         return ProviderUpdate(source=SOURCE, observed_at=now, contests=tuple(self.games.values()))
@@ -285,3 +286,30 @@ def test_a_late_play_received_while_the_wall_clock_is_suspect_waits_the_full_del
     rig.at(21)
     rig.answer("g1", at=30, away=1, events=(_event("g1:ab:1", source_time=T - 20 * S),))
     assert _released_and_aired(rig, "mlb:mlb_statsapi:g1:bigplay:g1:ab:1", start=30, until=80) == (aired, aired)
+
+
+@pytest.mark.parametrize("step", [-3, 3])
+def test_a_wall_step_while_the_board_waits_out_the_delay_never_moves_its_bar_back(step: int) -> None:
+    # The board starts with a game on and nothing of it clear of the delay yet, so it shows the held frame, its bar
+    # filling toward 45, when the game's first state clears. Two thirds of the way, the wall clock is stepped, as a
+    # host that keeps correcting its clock does; a refresh follows within seconds. Neither moves the bar back.
+    clock = FakeClock(T)
+    rig = _Rig(clock, _game("g1"))
+    rig.answer("g1", at=0)
+    rig.at(0)
+    fills = []
+    for quarter in range(45 * 4 + 1):  # four frames a second
+        rig._run_to(quarter / 4)
+        if quarter == 30 * 4:
+            clock.jump(step * S)
+        assert rig.loop.paint(clock.read()).frame is FrameKind.HELD
+        canvas = rig.sink.frames[-1]
+        assert isinstance(canvas, RecordingCanvas)
+        track, *fill = canvas.rects()
+        fills.append(sum(rect.w for rect in fill))
+        if quarter % 20 == 0:  # a refresh every 5 s
+            rig.loop.refresh(clock.read())
+    assert fills == sorted(fills)  # never back: not at the step, nor at the refresh after it
+    assert fills[30 * 4 - 1] <= fills[30 * 4] == 48  # two thirds full at two thirds of the way, stepped or not
+    assert fills[-2] < track.w == fills[-1]  # full at the due instant, not before
+    assert rig.loop.paint(clock.read()).shown is not None  # and the game's card takes the board

@@ -17,8 +17,12 @@ from omni.core.ids import LeagueScopedId, SourceRef
 from omni.core.time import DurationSeconds
 from omni.domain.baseball import BaseballBaseState, BaseballCount, BaseballGameState, InningPhase
 from omni.domain.contest import TeamGame
+from omni.panels.geometry import geometry_for
 from omni.providers.mlb_teams import MlbTeamRegistry
 from omni.queue.scheduler import InterleavedCardQueue, SelectionReason
+from omni.renderers.board_frame import BoardFrameRenderer
+from omni.renderers.canvas import RecordingCanvas
+from omni.renderers.context import RenderContext
 from omni.tower.board import (
     BoardCue,
     BoardFrame,
@@ -323,7 +327,7 @@ def test_with_nothing_to_show_the_board_says_why() -> None:
     board = _board()
     assert board.cue(_at(0)).payload == BoardFrame(FrameKind.IDLE, "nothing eligible")
     board.publish(BoardHealth(held=2))
-    waiting_since = T0 + timedelta(seconds=1)  # no end known yet: its bar shows an empty track
+    waiting_since = MonotonicTime(1)  # no end known yet: its bar shows an empty track
     assert board.cue(_at(1)).payload == BoardFrame(FrameKind.HELD, "2 games in the TV delay", waiting_since)
     board.publish(BoardHealth(held=1))
     assert board.cue(_at(2)).payload == BoardFrame(FrameKind.HELD, "a game in the TV delay", waiting_since)
@@ -336,12 +340,90 @@ def test_a_frame_with_a_new_reason_is_revised_in_place() -> None:
     board = _board()
     board.publish(BoardHealth(held=1))
     first = _air(board, 0)
-    board.publish(BoardHealth(held=2, held_until=T0 + timedelta(seconds=45)))
+    board.publish(BoardHealth(held=2, held_until=MonotonicTime(45)))
     revised = board.cue(_at(1))
     assert revised.occurrence == first.occurrence and revised.segment.revision == 1
     assert [change.kind for change in board.changes()] == [ChangeKind.UP]
     # The wait it shows runs from when the board began waiting, whatever has changed since.
-    assert revised.payload == BoardFrame(FrameKind.HELD, "2 games in the TV delay", T0, T0 + timedelta(seconds=45))
+    assert revised.payload == BoardFrame(FrameKind.HELD, "2 games in the TV delay", MonotonicTime(0), MonotonicTime(45))
+    assert board.cue(_at(2)).segment.revision == 1  # the same wait, still due at 45: nothing to revise
+
+
+def _held(seconds: float, *, wall: float = 0.0) -> ClockReading:
+    """``seconds`` on the monotonic clock, its wall clock stepped ``wall`` seconds off ``_at``'s."""
+    reading = _at(seconds)
+    return ClockReading(reading.utc + timedelta(seconds=wall), reading.monotonic)
+
+
+def _bar(board: BoardSession, at: ClockReading) -> int:
+    """How many of the quad's 72 bar columns the held frame cued at ``at`` fills, drawn as the loop draws it: with the
+    same reading, its UTC to label the clock and its monotonic time to time the wait."""
+    frame = board.cue(at).payload
+    assert isinstance(frame, BoardFrame) and frame.kind is FrameKind.HELD
+    canvas = RecordingCanvas(*geometry_for(QUAD).size)
+    BoardFrameRenderer().render(frame, RenderContext(profile=QUAD, now=at.utc, monotonic=at.monotonic), canvas)
+    track, *fill = canvas.rects()
+    assert track.w == 72
+    return sum(rect.w for rect in fill)
+
+
+@pytest.mark.parametrize("step", [-7.0, 7.0])
+def test_a_wall_step_mid_wait_moves_the_held_bar_neither_way(step: float) -> None:
+    board = _board()
+    board.publish(BoardHealth(held=1, held_until=MonotonicTime(18)))
+    wall = 0.0
+    bars = []
+    for tenth in range(0, 181):  # ten frames a second through an 18 s wait
+        seconds = tenth / 10
+        if seconds == 12:  # two thirds through, the wall clock is stepped
+            wall = step
+        if tenth % 10 == 0:
+            board.publish(board.health)  # a refresh each second: the due instant stands, whatever the wall clock did
+        bars.append(_bar(board, _held(seconds, wall=wall)))
+    assert bars == sorted(bars)  # never back, at the step or the refresh after it
+    assert bars[120] == 48 and bars[121] == 48  # two thirds: the step moved nothing
+    assert bars[-1] == 72 and bars[-2] < 72  # full at the due instant, not before
+
+
+def test_a_due_instant_that_moves_later_keeps_the_fill_and_fills_the_rest_toward_it() -> None:
+    board = _board()
+    board.publish(BoardHealth(held=1, held_until=MonotonicTime(20)))
+    assert _bar(board, _at(0)) == 0
+    assert _bar(board, _at(10)) == 36  # halfway
+    board.publish(BoardHealth(held=1, held_until=MonotonicTime(30)))  # the state it waited for was superseded
+    bars = [_bar(board, _at(seconds)) for seconds in range(10, 31)]
+    assert bars == sorted(bars) and bars[0] == 36  # it holds half rather than dropping to a third
+    assert bars[10] == 54 and bars[-2] < 72 and bars[-1] == 72  # and fills the other half by the new due instant
+
+
+def test_a_due_instant_that_moves_earlier_may_jump_the_bar_forward() -> None:
+    board = _board()
+    board.publish(BoardHealth(held=1, held_until=MonotonicTime(30)))
+    assert _bar(board, _at(0)) == 0
+    assert _bar(board, _at(10)) == 24  # a third
+    board.publish(BoardHealth(held=2, held_until=MonotonicTime(20)))  # a second game, due sooner
+    bars = [_bar(board, _at(seconds)) for seconds in range(10, 21)]
+    assert bars == sorted(bars) and bars[0] == 36  # halfway through the shorter wait at once
+    assert bars[-2] < 72 and bars[-1] == 72
+
+
+def test_a_due_instant_no_longer_known_holds_the_fill_until_one_is() -> None:
+    board = _board()
+    board.publish(BoardHealth(held=1, held_until=MonotonicTime(20)))
+    assert [_bar(board, _at(seconds)) for seconds in (0, 10)] == [0, 36]
+    board.publish(BoardHealth(held=1))  # held, but when it clears isn't known
+    assert [_bar(board, _at(seconds)) for seconds in (10, 15, 20, 25)] == [36] * 4
+    # Known again: the rest runs from when it began to hold (half full at 10, full at 35), so it may jump forward.
+    board.publish(BoardHealth(held=1, held_until=MonotonicTime(35)))
+    assert [_bar(board, _at(seconds)) for seconds in (25, 30, 34, 35)] == [57, 64, 70, 72]
+
+
+def test_a_full_bar_whose_due_instant_moves_later_stays_full() -> None:
+    board = _board()
+    board.publish(BoardHealth(held=1, held_until=MonotonicTime(20)))
+    assert [_bar(board, _at(seconds)) for seconds in (0, 21)] == [0, 72]  # due, but its card isn't in yet
+    board.publish(BoardHealth(held=1, held_until=MonotonicTime(40)))
+    assert _bar(board, _at(22)) == 72 and _bar(board, _at(39)) == 72
 
 
 def test_a_frame_gives_way_to_a_card_at_once() -> None:

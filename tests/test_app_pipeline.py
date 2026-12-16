@@ -1098,10 +1098,10 @@ def test_a_final_waits_for_its_plays_and_airs_after_its_walk_off() -> None:
     walk_off = _walk_off("g1:ab:99", source_time=T + timedelta(seconds=5))
     fetch.set_events("g1", (walk_off,))
     first_final = pipe.refresh([_game("g1", GameStatus.FINAL)], at=_at(T + timedelta(seconds=10)), fetch_feed=fetch)
-    assert first_final.releases == ((_id("g1"), T + timedelta(seconds=33)),)  # its result's reveal
+    assert first_final.releases == ((_id("g1"), _at(T + timedelta(seconds=33)).monotonic),)  # its result's reveal
     held = pipe.refresh([_game("g1", GameStatus.FINAL)], at=_at(T + timedelta(seconds=33)), fetch_feed=fetch)
     assert held.finals == () and _id("g1") in held.held  # the result could show, but its walk-off can't yet
-    assert held.releases == ((_id("g1"), T + timedelta(seconds=40)),)  # then the walk-off clears
+    assert held.releases == ((_id("g1"), _at(T + timedelta(seconds=40)).monotonic),)  # then the walk-off clears
     assert pipe.next_deadline(_at(T + timedelta(seconds=33))) == _at(T + timedelta(seconds=40)).monotonic
     res = pipe.refresh([_game("g1", GameStatus.FINAL)], at=_at(T + timedelta(seconds=40)), fetch_feed=fetch)
     assert len(res.big_plays) == 1 and [card.raw for card in res.finals] == ["mlb:mlb_statsapi:g1:final"]
@@ -1187,7 +1187,7 @@ def test_the_next_deadline_is_the_soonest_release() -> None:
     fetch.set("g1", _state())
     res = pipe.refresh([_game("g1")], at=_at(T), fetch_feed=fetch)
     assert pipe.next_deadline(_at(T)) == _at(T + timedelta(seconds=30)).monotonic  # its state clears the delay
-    assert res.releases == ((_id("g1"), T + timedelta(seconds=30)),)  # and the held game says when
+    assert res.releases == ((_id("g1"), _at(T + timedelta(seconds=30)).monotonic),)  # and the held game says when
 
 
 def _seconds(seconds: float) -> ClockReading:

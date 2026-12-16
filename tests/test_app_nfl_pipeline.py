@@ -262,7 +262,7 @@ def test_a_live_state_is_carded_once_it_clears_the_nfl_delay_and_not_before() ->
     board.answer(GAME, KICKOFF)
     first = board.refresh(GAME)
     assert board.card(GAME) is None
-    assert first.held == (GAME.id,) and first.releases == ((GAME.id, T + timedelta(seconds=LAG)),)
+    assert first.held == (GAME.id,) and first.releases == ((GAME.id, MonotonicTime(LAG)),)
     assert _seconds(board.pipeline.next_deadline(board.now)) == LAG
     assert board.at(44.9, GAME).ingested == () and board.card(GAME) is None
     released = board.at(45, GAME)
@@ -419,7 +419,7 @@ def test_a_final_reveals_from_the_feed_s_own_answer_after_the_delay_and_replaces
     board.answer(GAME, FINAL_STATE, phase=NflPhase.POST)
     held = board.refresh(GAME)
     assert board.card(GAME, "final") is None and held.held == (GAME.id,)
-    assert held.releases == ((GAME.id, T + timedelta(seconds=105)),)
+    assert held.releases == ((GAME.id, MonotonicTime(105)),)
     assert board.at(104.9, GAME).finals == () and board.card(GAME) is not None  # the live card holds meanwhile
     revealed = board.at(105, GAME)
     ended = GameEnd(T + timedelta(seconds=60), EndBasis.FIRST_SEEN)
