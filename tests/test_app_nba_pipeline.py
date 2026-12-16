@@ -995,6 +995,23 @@ def test_an_observed_run_rides_the_card_once_its_samples_clear_the_delay_and_goe
     assert board.card().payload.run is None  # type: ignore[union-attr]
 
 
+def test_an_answer_keeps_the_run_on_the_card_one_turn_as_the_interval_it_is() -> None:
+    board = _Board(lines=False)
+    _home_run(board)  # the last read arrives at 10 s
+    board.refresh(5 * S)
+    board.slate(_scored(12, 14, 5650))  # 15 s: the away side answers
+    board.refresh(25 * S)
+    assert board.card().payload.run == ScoringRun(team=H, scored=6, allowed=0, span_seconds=30)  # type: ignore[union-attr]
+    board.refresh(5 * S)  # 45 s: the answer clears, beside the score it moves
+    payload = board.card().payload  # type: ignore[union-attr]
+    assert payload.state.away.score == 12
+    assert payload.run == ScoringRun(team=H, scored=6, allowed=2, span_seconds=35)
+    board.refresh(11 * S)
+    assert board.card().payload.run is not None  # type: ignore[union-attr]
+    board.refresh(S)  # one 12 s turn
+    assert board.card().payload.run is None  # type: ignore[union-attr]
+
+
 def test_a_host_s_gap_ends_the_run_on_the_card() -> None:
     board = _Board(lines=False)
     _home_run(board)

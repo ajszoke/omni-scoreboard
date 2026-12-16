@@ -1091,6 +1091,16 @@ def test_a_run_takes_the_stacks_panel_from_the_line_score_but_never_from_a_capti
     assert _bottom(_live(run=run, bottom=timeout)) == ["POR: TIMEOUT", "3 LEFT"]
 
 
+@pytest.mark.parametrize("profile", PROFILES)
+def test_an_answered_run_reads_as_the_interval_it_is_on_the_quad_and_the_stack_and_the_single_shows_no_run(
+    profile: PanelProfile,
+) -> None:
+    run = ScoringRun(team=HomeAway.HOME, scored=7, allowed=2, span_seconds=95)
+    texts = _texts(_live(run=run), profile)
+    shown = {"MIN 7-2", "LAST 1:35"} & set(texts)
+    assert shown == (set() if profile is SINGLE else {"MIN 7-2", "LAST 1:35"})
+
+
 def test_a_finals_best_player_line_takes_as_many_numbers_as_fit() -> None:
     quiet = player("J.Doe", 4, 4, 5, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1)  # a steal is too few to mention
     best = BestPlayers(players=BySide(None, quiet))

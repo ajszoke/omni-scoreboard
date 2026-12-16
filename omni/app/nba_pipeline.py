@@ -29,10 +29,12 @@ each once and in arrival order, through the game's own `BasketballFeedDeriver`, 
   - A game's first lines read is the deriver's baseline; the reads taken while its card is stale (an outage) are a
     catch-up, and none of their captions or timeouts is staged.
   - **The observed run** (`omni.events.basketball_run`): every slate state of the game, fed to its run tracker in
-    order as it clears the delay, so a run never leads the score beside it. The card carries the run on as of the
-    pass: on with 6 points from two observed deltas while the other side's score stands, off 24 released seconds
-    after its newest delta, at once when it ends, and while the game is late and close (the close-game alert has
-    more use there). A host's gap ends it.
+    order as it clears the delay. The card carries the run on as of the pass, read against the score it shows, so a
+    run never leads the score beside it: on with 6 points from two observed deltas while the other side's score
+    stands, recomputed from every sample, off 24 released seconds after its newest delta, and while the game is late
+    and close (the close-game alert has more use there). An answer keeps it on one 12 s turn as the interval it is
+    (``MIN 7-2``); three scoring changes since it went on decide it afresh; any other end takes it off at once. A
+    host's gap ends it.
 - **final**: a result comes only from a slate read that itself says the game is over. The first is held for the TV delay
   from its receipt; then a `FINAL` card, the same frame in its final state, with its own bottom panel rotating as at any
   break from the line score (`omni.app.nba_panel`), each club's best player from the newest released lines, and records
@@ -222,7 +224,6 @@ class _Live:
     shown: Held[BasketballGameState] | None = None  # the newest state to have cleared the delay
     shown_lines: Held[LinesRead] | None = None  # the newest players' lines to have cleared it
     recent_lines: list[Held[LinesRead]] = field(default_factory=list)  # those released lately, oldest first
-    run_shown: ScoringRun | None = None  # the run on the card at the last pass
     shown_fouls: TeamFouls | None = None  # the foul count released with them
     open: set[tuple[HomeAway, MonotonicTime]] = field(default_factory=set)  # released timeouts not over
     halftime: datetime | None = None  # when the halftime on the card was first read
@@ -671,11 +672,9 @@ class LiveBasketballPipeline:
             live.panel.blank(at.monotonic)
         bottom = live.panel.bottom(at.monotonic, view)
         score = live.hold.show(at.monotonic, state, live.panel.up(), live.panel.behind(view), view)
-        run = live.run.run(at.monotonic) if state.phase is BasketballPhase.LIVE else None
+        run = live.run.run(at.monotonic, score.scores) if state.phase is BasketballPhase.LIVE else None
         if score.held:  # the card as of the caption on screen: a stat panel from the lines before the plays held
             bottom = live.panel.drawn(replace(view, lines=self._lines_before(live, score.held)))
-            run = live.run_shown  # and the run as it was, so it never leads the score beside it
-        live.run_shown = run
         payload = BasketballGameCardPayload(
             state=self._as_shown(state, score.scores),
             records=self._records(game),
