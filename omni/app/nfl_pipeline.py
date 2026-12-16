@@ -420,7 +420,7 @@ class _Pass:
     corrections: list[CardId] = field(default_factory=list)
     fields: list[tuple[CardId, FieldBasis]] = field(default_factory=list)
     held: set[LeagueScopedId] = field(default_factory=set)
-    releases: list[tuple[LeagueScopedId, datetime]] = field(default_factory=list)
+    releases: list[tuple[LeagueScopedId, MonotonicTime]] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     carding: set[LeagueScopedId] = field(default_factory=set)  # games whose live card is kept up this pass
@@ -794,7 +794,7 @@ class LiveFootballPipeline:
             release = live.states.next_eligible(at)
             if release is not None:
                 out.held.add(game.id)  # a newer state is still inside the TV delay
-                out.releases.append((game.id, at.project(release)))
+                out.releases.append((game.id, release))
         shown = live.shown
         if shown is None:
             return
@@ -935,7 +935,7 @@ class LiveFootballPipeline:
         shown = final.answers.latest_eligible(at)
         if shown is None:
             out.held.add(game.id)
-            out.releases.append((game.id, at.project(final.reveal)))
+            out.releases.append((game.id, final.reveal))
             return
         decisive = [card for card in live.cards.values() if card.decisive]
         decided = decisive[-1] if decisive else None
