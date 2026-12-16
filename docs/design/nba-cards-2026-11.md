@@ -595,23 +595,31 @@ None: the stack pregame's 6×10 records were accepted as drawn.
 The owner's note: "I've never loved the pregame card layout. Let's try a new one." Only the quad changed. The stack and
 the single are as v6 drew them.
 
-- **Top panel:** the clubs side by side, away at left and home at right, like a boxing card's tale of the tape.
-  - Each tile sits at the board's outer edge, two blank columns in.
-  - Beside it, facing the other club across the middle: the code (6×10, white), the record (5×7, white) and the
-    standing on two lines (`11th West` over `4th NW`, 4×6, teal). The home club's lines are flush right against its
-    tile.
-  - The code and record take the live card's faces. The block is centered on the panel, with its ink on rows 2–29
-    when it has all four lines. Two blank rows part the code, the record and the standing, and one parts the
-    standing's lines.
-- **Lower panel:** the odds (`MIN -265 (-6.5)`, 5×7, green), then the tip on one line.
-  - The label (gold) and the time are in 6×13, then the countdown in 6×10, nine columns on: `TIP 6:00 PM 1h 23m`.
-  - On another day the date and the time: `TIP 11/20 6:00 PM`. Postponed: `PPD 11/17 12:00 PM`, or `PPD TIP TBD`.
-  - Without odds, the tip line is centered alone.
-- **The odds are a size up,** from 4×6 to 5×7 (the owner's follow-up). 5×7's digits keep a blank column between them.
-  The odds now have their own line, so the old compromise is gone: they no longer drop the spread beside a two-digit
-  hour, and `MIN -650 (-12.5)` is 80 px. A line wider than the board would still drop its spread.
-- **Compromise:** the standing drops from 5×7 to 4×6. `15th West` is 45 px in 5×7, and a column beside a tile has 38.
-  As one line, `11th West, 4th NW` is 68 px even in 4×6, wider than a panel, so it has to be two lines.
-- **Offered, not built:** tiles inside, facing each other across the middle, with the words on the outer edges. The
-  sheet showed it beside the built one. Tiles outside won because they put the stats side by side in the middle,
-  where the eye compares them.
+**First pass.**
+- The clubs sat side by side on the top panel, like a boxing card's tale of the tape. Each tile was at the board's
+  outer edge, with the code, record and a two-line 4×6 standing beside it.
+- The odds, a size up from 4×6 to 5×7, sat over the tip on one line on the lower panel.
+- A tiles-inside variant was offered beside it. The owner approved tiles outside.
+
+**As built, with the owner's four changes:**
+- **Records** are in the live card's gold.
+- **The standing** is a size up, 4×6 to 5×7, the next face on the ladder.
+  - `15th West` is 45 px in 5×7, and a column beside a tile has only 38: the away and home lines would meet in the
+    middle.
+  - So the standing runs under the tile instead, from its outer edge, where it has the half's width. `15th West` and
+    `15th East` leave 38 blank columns between them.
+  - The tiles moved up to the board's top corners (rows 0–19, as the live card's), with the code over the record
+    beside each, centered on the tile's rows. The standing's two lines sit two blank rows under the tile, on rows
+    22–27 and 29–34.
+- **The odds and the tip** moved down under the standing: ink on rows 40–45 and 50–58, four blank rows apart as
+  before.
+- **The tip** still shows the listed time and counts down to it, then `SOON` until the game goes live.
+
+**Compromises:**
+- The standing's second line crosses the seam between the top panels and the lower ones. The odds and the time on the
+  old card crossed it too.
+- The odds sit five blank rows under the standing, not eight. Keeping eight would leave the tip two rows from the
+  board's bottom edge, one under a colon's tail.
+- As one line, `11th West, 4th NW` would be 85 px in 5×7, wider than a panel, so the standing stays two lines.
+- The odds keep their spread at any real line: `MIN -650 (-12.5)` is 80 px. A line wider than the board would still
+  drop it.

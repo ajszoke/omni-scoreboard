@@ -7,15 +7,15 @@ inside a minute), or on another day the date and the time (``11/20`` and ``6:00 
 three-pixel space, a pixel narrower than the faces' own. The countdown runs off the render clock, so one card
 stays right as it ticks.
 
-- quad_128x64 : the clubs side by side on the top panel, away at left and home at right, a tale of the tape: each
-  club's tile at the board's outer edge, and beside it, facing the other club's across the middle, its code
-  (6x10, white), its record (5x7, white) and its standing on two lines (``11th West`` over ``4th NW``, 4x6, teal),
-  the home club's lines set flush right against its tile. The lower panel has the odds row (``MIN -265 (-6.5)``,
-  5x7, green) over the tip in one line: the label (gold) and what it's about in 6x13, then the countdown, or the
-  time after a date, a size down in 6x10 (``TIP 6:00 PM 1h 23m``, ``PPD 11/17 12:00 PM``, ``PPD TIP TBD``).
-  COMPROMISE: the standing is 4x6, a size under the 5x7 it had when it ran the width of the board: ``15th West``
-  needs 45 px in 5x7, and a column beside a tile has 38. Odds wider than the board, which no real line is, would
-  drop their spread.
+- quad_128x64 : the clubs side by side across the top, away at left and home at right, a tale of the tape: each
+  club's tile in the board's top corner; beside it, facing the other club's across the middle, its code (6x10,
+  white) over its record (5x7, gold); and under the tile, its standing on two lines (``11th West`` over ``4th NW``,
+  5x7, teal) from the tile's outer edge, the home club's set flush right. Under the clubs, the odds row
+  (``MIN -265 (-6.5)``, 5x7, green) over the tip in one line: the label (gold) and what it's about in 6x13, then the
+  countdown, or the time after a date, a size down in 6x10 (``TIP 6:00 PM 1h 23m``, ``PPD 11/17 12:00 PM``,
+  ``PPD TIP TBD``). COMPROMISE: the standing's second line crosses the seam between the top panels and the lower
+  ones; and the odds sit five blank rows under the standing, not the eight they had under a 4x6 one, so the tip keeps
+  five over the board's bottom edge. Odds wider than the board, which no real line is, would drop their spread.
 - stack_64x64 : tiles, each club's code (white) over its record (teal), both in 6x10, the odds row between; then
   the tip in two lines: the label and what it's about in 5x7 (``TIP 6:00 PM``), the countdown or the time
   under it in 4x6. COMPROMISE: no standings; odds too wide for the board drop their spread.
@@ -171,14 +171,13 @@ class _Pregame:
 
 # --- quad 128x64 ------------------------------------------------------------------------------------------
 
-_Q_PANEL = 32  # a panel's rows: the clubs on the top panel, the odds and the tip on the lower
-_Q_WIDTH = 128
-_Q_TILE_TOP = 6  # a tile's 20 rows centered on the top panel
-_Q_CODE, _Q_RECORD, _Q_STANDING = "6x10", "5x7", "4x6"
+_Q_HEIGHT, _Q_WIDTH = 64, 128
+_Q_TILE_TOP = 0  # the tiles flush with the board's top, as the live card's are
+_Q_CODE, _Q_RECORD, _Q_STANDING = "6x10", "5x7", "5x7"
 _Q_ODDS = "5x7"
 _Q_TIP_UPPER, _Q_TIP_LOWER = "6x13", "6x10"  # the tip's label and what it's about; the countdown, a size down
 _Q_TIP_GAP = 9  # a space and a half before the countdown, so it reads apart from the time
-_Q_GROUP_GAP = 2  # blank rows between a column's code, record and standing
+_Q_GROUP_GAP = 2  # blank rows between the code and the record, and between a tile and the standing under it
 _Q_LINE_GAP = 1  # blank rows between the standing's two lines
 _Q_ODDS_GAP = 4  # blank rows between the odds and the tip
 _Q_MARGIN = 2  # blank columns the odds keep from each edge of the board
@@ -186,30 +185,23 @@ _Q_MARGIN = 2  # blank columns the odds keep from each edge of the board
 
 @dataclass(frozen=True, slots=True)
 class _Column:
-    """Where a club's column sits on the top panel: its tile's left edge, and the column its lines' ink starts at,
-    or ends at for the mirrored club at right."""
+    """Where a club's column sits: its tile's left edge; the column its code and record's ink starts at beside the
+    tile, or ends at for the mirrored club at right; and the column its standing's ink starts or ends at, under the
+    tile."""
 
     tile_x: int
     ink_edge: int
+    outer_edge: int
     mirrored: bool
 
 
-# The tiles on the board's outer edges, two blank columns in from each; each club's lines two blank columns from
-# its tile, so the two columns' words face each other across the middle.
+# The tiles in the board's top corners, two blank columns in from each side. Each club's code and record sit two blank
+# columns from its tile, facing the other club's across the middle; its standing runs under the tile from its outer
+# edge, where it has the half's width.
 _Q_COLUMNS = BySide(
-    _Column(tile_x=2, ink_edge=24, mirrored=False),
-    _Column(tile_x=_Q_WIDTH - 2 - LOGO_SIZE, ink_edge=103, mirrored=True),
+    _Column(tile_x=2, ink_edge=24, outer_edge=2, mirrored=False),
+    _Column(tile_x=_Q_WIDTH - 2 - LOGO_SIZE, ink_edge=103, outer_edge=_Q_WIDTH - 3, mirrored=True),
 )
-
-
-@dataclass(frozen=True, slots=True)
-class _Line:
-    """One line of a club's column: its text, face and color, and the blank rows above it."""
-
-    text: str
-    font: str
-    color: RGBColor
-    gap: int
 
 
 @functools.lru_cache(maxsize=None)
@@ -219,58 +211,65 @@ def _ink_rows(font: str) -> tuple[int, int]:
     return rows[0], rows[-1] - rows[0] + 1
 
 
-def _quad(canvas: Canvas, context: RenderContext, card: _Pregame) -> None:
-    """The clubs side by side on the top panel, a tale of the tape; the odds over the tip on the lower panel.
+_Q_STANDING_TOP = _Q_TILE_TOP + LOGO_SIZE + _Q_GROUP_GAP  # the standing's first line's ink, under the tile
+_Q_LOWER_TOP = _Q_STANDING_TOP + 2 * _ink_rows(_Q_STANDING)[1] + _Q_LINE_GAP  # the first row under the clubs
 
-    A column's code, record and standing take the live card's faces for the code and record (6x10 over 5x7), and
-    keep two blank rows between them; the standing's two 4x6 lines keep one. With all four lines, the block's ink runs
-    rows 2-29, the tile's 6-25. The odds take 5x7, a size over the 4x6 the odds had beside the tip column: on a line
-    of their own, the longest real line (``MIN -650 (-12.5)``, 80 px) fits whole, and 5x7's digits keep a blank
-    column between them. The tip's 6x13 is the tallest 6-wide face whose digits keep one; its widest line
-    (``TIP 11:59 PM 23h 59m``) is 120 px.
+
+def _quad(canvas: Canvas, context: RenderContext, card: _Pregame) -> None:
+    """The clubs side by side across the top, a tale of the tape; under them, the odds over the tip.
+
+    Beside each tile, the code over the record in the live card's faces (6x10 over 5x7), two blank rows apart, the
+    pair centered on the tile's rows: ink on rows 2-16. Under the tile, two blank rows down, the standing's two 5x7
+    lines, one blank row apart (rows 22-27 and 29-34): ``15th West`` is 45 px, more than the 38 a column beside a tile
+    has, so the standing runs from the tile's outer edge, where it has the half's width. The odds take 5x7, a size
+    over the 4x6 the odds had beside the tip column: on a line of their own, the longest real line
+    (``MIN -650 (-12.5)``, 80 px) fits whole, and 5x7's digits keep a blank column between them. The tip's 6x13 is
+    the tallest 6-wide face whose digits keep one; its widest line (``TIP 11:59 PM 23h 59m``) is 120 px. The odds and
+    the tip are centered on the rows under the standing: ink on rows 40-45 and 50-58.
     """
     game = card.game
     away_x, home_x = _Q_COLUMNS.away.tile_x, _Q_COLUMNS.home.tile_x
     draw_matchup_tiles(canvas, context, game.away, game.home, top=_Q_TILE_TOP, away_x=away_x, home_x=home_x)
     for which in HomeAway:
-        _quad_column(canvas, _quad_lines(card, which), _Q_COLUMNS[which])
+        _quad_club(canvas, card, which, _Q_COLUMNS[which])
     _quad_lower(canvas, card)
 
 
-def _quad_lines(card: _Pregame, which: HomeAway) -> list[_Line]:
-    """A club's column, top down: its code, its record, its conference standing over its division's."""
+def _quad_club(canvas: Canvas, card: _Pregame, which: HomeAway, column: _Column) -> None:
+    """A club's code over its record beside its tile, and its conference standing over its division's under it."""
     record, ranks = card.payload.records[which], card.payload.ranks[which]
-    lines = [_Line(card.team(which).abbreviation, _Q_CODE, _WHITE, 0)]
+    beside = [(card.team(which).abbreviation, _Q_CODE, _WHITE)]
     if record is not None:
-        lines.append(_Line(str(record), _Q_RECORD, _WHITE, _Q_GROUP_GAP))
-    if ranks is not None:
-        for i, part in enumerate(_standing_parts(card.team(which), ranks)):
-            lines.append(_Line(part, _Q_STANDING, _STATS_TEAL, _Q_LINE_GAP if i else _Q_GROUP_GAP))
-    return lines
+        beside.append((str(record), _Q_RECORD, _GOLD))
+    height = sum(_ink_rows(font)[1] for _, font, _ in beside) + _Q_GROUP_GAP * (len(beside) - 1)
+    ink_top = _Q_TILE_TOP + (LOGO_SIZE - height) // 2
+    for text, font, color in beside:
+        _quad_text(canvas, column.ink_edge, ink_top, text, font, color, mirrored=column.mirrored)
+        ink_top += _ink_rows(font)[1] + _Q_GROUP_GAP
+    if ranks is None:
+        return
+    ink_top = _Q_STANDING_TOP
+    for part in _standing_parts(card.team(which), ranks):
+        _quad_text(canvas, column.outer_edge, ink_top, part, _Q_STANDING, _STATS_TEAL, mirrored=column.mirrored)
+        ink_top += _ink_rows(_Q_STANDING)[1] + _Q_LINE_GAP
 
 
-def _quad_column(canvas: Canvas, lines: Sequence[_Line], column: _Column) -> None:
-    """A club's lines, centered as a block on the top panel, each line's ink flush against the column's edge."""
-    height = sum(line.gap + _ink_rows(line.font)[1] for line in lines)
-    ink_top = (_Q_PANEL - height) // 2
-    for line in lines:
-        ink_top += line.gap
-        offset, rows = _ink_rows(line.font)
-        if column.mirrored:
-            x = column.ink_edge - _ink_right(line.font, line.text)
-        else:
-            x = column.ink_edge - _ink_left(line.font, line.text)
-        canvas.text(x, ink_top - offset, line.text, line.color, font=line.font)
-        ink_top += rows
+def _quad_text(
+    canvas: Canvas, edge: int, ink_top: int, text: str, font: str, color: RGBColor, *, mirrored: bool
+) -> None:
+    """``text`` with its ink's top on row ``ink_top``, its ink starting at column ``edge``, or ending there when
+    ``mirrored``."""
+    x = edge - (_ink_right(font, text) if mirrored else _ink_left(font, text))
+    canvas.text(x, ink_top - _ink_rows(font)[0], text, color, font=font)
 
 
 def _quad_lower(canvas: Canvas, card: _Pregame) -> None:
-    """The odds over the tip, each centered across the board, the pair centered on the lower panel."""
+    """The odds over the tip, each centered across the board, the pair centered on the rows under the clubs."""
     line = card.payload.line
     odds_rows = _ink_rows(_Q_ODDS)[1]
     tip_rows = _ink_rows(_Q_TIP_UPPER)[1]
     height = tip_rows if line is None else odds_rows + _Q_ODDS_GAP + tip_rows
-    ink_top = _Q_PANEL + (_Q_PANEL - height) // 2
+    ink_top = _Q_LOWER_TOP + (_Q_HEIGHT - _Q_LOWER_TOP - height) // 2
     if line is not None:
         odds = _odds_text(card.game, line)
         if text_width(odds, _Q_ODDS) > _Q_WIDTH - 2 * _Q_MARGIN:
