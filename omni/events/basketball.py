@@ -48,6 +48,7 @@ __all__ = [
     "TechnicalFoul",
     "TimeoutTaken",
     "Turnover",
+    "points_scored",
     "scoring_side",
 ]
 
@@ -521,3 +522,16 @@ def scoring_side(caption: BasketballCaption) -> HomeAway | None:
     if isinstance(caption, TechnicalFoul):
         return other_side(caption.side) if caption.made else None
     return None
+
+
+def points_scored(caption: BasketballCaption) -> int:
+    """The points a caption's play put on the board for its `scoring_side`: a basket's value (an and-one's free throw
+    is its own caption), a trip's made free throws, one for a made free throw or a technical's; 0 for a play that
+    scored nothing."""
+    if isinstance(caption, FieldGoalMade):
+        return caption.value.points
+    if isinstance(caption, FreeThrows):
+        return caption.made
+    if isinstance(caption, FreeThrow | TechnicalFoul):
+        return 1 if caption.made else 0
+    return 0

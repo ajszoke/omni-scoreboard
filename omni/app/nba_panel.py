@@ -295,6 +295,17 @@ class BottomPanelQueue:
         """The caption the panel shows, as of its last `bottom`; None for a stat panel or a blank."""
         return self._slot.caption if self._slot is not None else None
 
+    def behind(self, view: PanelView) -> list[QueuedCaption]:
+        """The captions waiting to go up beside the card as it is, in their order, after the one up: those the next
+        slots would take."""
+        up = self.up()
+        return [caption for caption in self._eligible(view) if caption is not up]
+
+    def drawn(self, view: PanelView) -> BottomPanel:
+        """The panel up, as of its last `bottom`, drawn beside ``view``: a stat panel from its lines."""
+        assert self._slot is not None  # `bottom` always leaves a slot up
+        return self._draw(self._slot, view)
+
     def blank(self, now: MonotonicTime) -> None:
         """The caption up went stale (`omni.app.nba_score_hold`): it comes off at once, and the panel stays blank to the
         next half boundary. Only a caption a confirmed frame started is up; one still waiting for a frame is left to

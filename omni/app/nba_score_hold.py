@@ -1,4 +1,5 @@
-"""A side's score held green once it rises, and the play its rise makes stale: NBA's live card.
+"""A side's score held green once it rises, stepping up with its scoring captions, and the play its rise makes
+stale: NBA's live card.
 
 The slate's score often clears the delay a read or two before the players' lines tell the play behind it, so the
 board greens a side's score from the moment the score it shows rises, whether or not the caption is ready. The rules
@@ -15,12 +16,19 @@ are one policy's (`ScoreHoldPolicy`), applied each pass by the game's `ScoreHold
 - **A bound** when no scoring caption comes: `ScoreHoldPolicy.with_captions` (60 s, the latest a routine caption may
   start after its release) while play is on and the players' lines are read; otherwise, on the slate alone or at a
   break, which show no caption, `ScoreHoldPolicy.without_captions` (one 12 s turn).
+- **The score steps with its captions.** While a side is held, the points of its scoring plays still waiting behind
+  the caption up stay off its score, the latest first (`ScoreHoldPolicy.kept`): the card shows the score as of the
+  caption on screen, and each later scoring caption steps it up as it takes the panel. An and-one reads 12 beside
+  ``2PT FG + FOUL``, then 13 beside its free throw. The held-back points show at the latest when the hold ends (a
+  play after it, the other side scoring, the bound, or its scoring caption coming down), and never take the score
+  below one the card already showed, nor past the current period's points, so the line score can follow it.
 
 The renderer greens a side while its scoring caption is up besides; the hold is what carries the green before it.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -28,9 +36,9 @@ from omni.app.nba_panel import PanelView, QueuedCaption
 from omni.core.clock import MonotonicTime
 from omni.core.enum import HomeAway
 from omni.domain.basketball import BasketballGameState, BySide
-from omni.events.basketball import scoring_side
+from omni.events.basketball import points_scored, scoring_side
 
-__all__ = ["ScoreHold", "ScoreHoldPolicy", "ScoreRise"]
+__all__ = ["ScoreHold", "ScoreHoldPolicy", "ScoreRise", "ShownScore"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +78,31 @@ class ScoreHoldPolicy:
         not one that scored for the side."""
         return up.seen > rose and not self.carries(up, side)
 
+    @staticmethod
+    def kept(side: HomeAway, behind: Sequence[QueuedCaption], room: int) -> tuple[QueuedCaption, ...]:
+        """The scoring plays for ``side`` waiting ``behind`` the caption up whose points stay off its score: the latest
+        first, as many as ``room`` (the points the card hasn't shown, within the period's) holds whole."""
+        kept: list[QueuedCaption] = []
+        for caption in reversed(behind):
+            if scoring_side(caption.caption) is not side:
+                continue
+            points = points_scored(caption.caption)
+            if points > room:
+                break
+            kept.append(caption)
+            room -= points
+        return tuple(reversed(kept))
+
+
+@dataclass(frozen=True, slots=True)
+class ShownScore:
+    """What the card shows of the score this pass: each side's score, which are green, and the scoring plays waiting
+    whose points those scores keep back (none once every point shows)."""
+
+    scores: BySide[int]
+    green: BySide[bool]
+    held: tuple[QueuedCaption, ...] = ()
+
 
 @dataclass(slots=True)
 class _Hold:
@@ -89,6 +122,7 @@ class ScoreHold:
         self._scores: BySide[int] | None = None
         self._arrived: MonotonicTime | None = None
         self._holds: dict[HomeAway, _Hold] = {}
+        self._showing: BySide[int] | None = None  # the scores the card showed at the last pass
 
     @property
     def policy(self) -> ScoreHoldPolicy:
@@ -112,11 +146,37 @@ class ScoreHold:
             self._holds[side] = _Hold(began=now, rose=arrived)
         return ScoreRise(rose, arrived)
 
-    def greens(self, now: MonotonicTime, up: QueuedCaption | None, view: PanelView) -> BySide[bool]:
-        """Which sides' scores are green as of ``now``, with ``up`` the caption the panel shows (None for none): each
-        hold runs through the side's scoring caption, and ends at a play after it or at the bound."""
+    def show(
+        self,
+        now: MonotonicTime,
+        state: BasketballGameState,
+        up: QueuedCaption | None,
+        behind: Sequence[QueuedCaption],
+        view: PanelView,
+    ) -> ShownScore:
+        """The score the card shows as of ``now`` beside ``state``, with ``up`` the caption the panel shows (None for
+        none) and ``behind`` those waiting after it: each hold runs through the side's scoring caption, and ends at a
+        play after it or at the bound; while it lasts, its side's score keeps back the points of its scoring plays
+        still waiting (`ScoreHoldPolicy.kept`)."""
         self._holds = {side: hold for side, hold in self._holds.items() if not self._over(side, hold, now, up, view)}
-        return BySide(HomeAway.AWAY in self._holds, HomeAway.HOME in self._holds)
+        held: list[QueuedCaption] = []
+        scores: list[int] = []
+        for side in HomeAway:
+            points = state.side(side)
+            score = points.score
+            showing = self._showing[side] if self._showing is not None else score
+            if side in self._holds and showing < score:
+                period = points.periods[-1] if points.periods else score
+                kept = self._policy.kept(side, behind, min(score - showing, period))
+                held += kept
+                score -= sum(points_scored(caption.caption) for caption in kept)
+            scores.append(score)
+        self._showing = BySide(*scores)
+        return ShownScore(
+            scores=self._showing,
+            green=BySide(HomeAway.AWAY in self._holds, HomeAway.HOME in self._holds),
+            held=tuple(held),
+        )
 
     def next_change(self, view: PanelView) -> MonotonicTime | None:
         """When a hold next ends by itself: the bound of the first not yet carried by its scoring caption."""
@@ -125,7 +185,7 @@ class ScoreHold:
 
     def reset(self) -> None:
         """A host's gap: the scores before it are history, and so is any hold."""
-        self._scores, self._arrived, self._holds = None, None, {}
+        self._scores, self._arrived, self._holds, self._showing = None, None, {}, None
 
     def _over(self, side: HomeAway, hold: _Hold, now: MonotonicTime, up: QueuedCaption | None, view: PanelView) -> bool:
         if hold.carrier is not None:

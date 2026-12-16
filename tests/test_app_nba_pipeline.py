@@ -25,7 +25,8 @@ from omni.cards.basketball import (
     TeamBoxPanel,
 )
 from omni.core.clock import ClockReading, FakeClock, MonotonicTime
-from omni.core.enum import DisplayPriority, GameStatus, HomeAway, League, SeasonStage
+from omni.core.colors import RGBColor
+from omni.core.enum import DisplayPriority, GameStatus, HomeAway, League, PanelProfile, SeasonStage
 from omni.core.ids import LeagueScopedId
 from omni.core.time import DurationSeconds
 from omni.domain.baseball import WinLossRecord, WinProbability
@@ -44,6 +45,7 @@ from omni.domain.basketball_reads import LinesRead, PlayerKey, RosterLine, Slate
 from omni.domain.breaks import BreakKind
 from omni.domain.contest import TeamGame
 from omni.events.basketball import FieldGoalMade, FreeThrow, ShotValue, TimeoutTaken, scoring_side
+from omni.panels.geometry import geometry_for
 from omni.policy.leverage import ModelStatus
 from omni.preferences.favorites import Favorites
 from omni.providers.balldontlie import BALLDONTLIE_SOURCE, CupStage, FeedStatus, Pregame, SlateGame
@@ -51,6 +53,11 @@ from omni.providers.nba_standings import GameResult
 from omni.providers.nba_teams import NbaTeamRegistry
 from omni.queue.delay_policy import DelayPolicy
 from omni.queue.scheduler import InterleavedCardQueue
+from omni.renderers.canvas import RecordingCanvas
+from omni.renderers.context import RenderContext
+from omni.renderers.live_basketball import _GREEN as GREEN
+from omni.renderers.live_basketball import _WHITE as WHITE
+from omni.renderers.live_basketball import LiveBasketballRenderer
 from omni.tower.interruption import Interruption, InterruptionReason
 from tests.basketball_fixtures import player
 
@@ -374,11 +381,17 @@ def test_on_the_slate_alone_the_panel_has_no_captions_and_shows_the_line_score()
 # --- live: a risen score's green, and the play it makes stale ----------------------------------------------------
 
 
-def _watch(board: _Board, seconds: int, captions: list[Any] | None = None) -> list[tuple[float, str, bool]]:
+_Watched = tuple[float, str, bool, int]  # when, the panel (a caption by its play's kind), the side's green and score
+
+
+def _watch(
+    board: _Board, seconds: int, captions: list[Any] | None = None, side: HomeAway = A, cards: list[Any] | None = None
+) -> list[_Watched]:
     """The card on the board for ``seconds``, a refresh and a confirmed frame each second: each change of its panel
-    (a caption by its play's kind) or of the away score's green, as the renderer draws it (`just_scored`, or a scoring
-    caption up for the side). Each caption that goes up is added to ``captions``."""
-    changes: list[tuple[float, str, bool]] = []
+    (a caption by its play's kind), or of ``side``'s green, as the renderer draws it (`just_scored`, or a scoring
+    caption up for the side), or of its score. Each caption that goes up is added to ``captions``, and each frame's
+    card to ``cards``. No score the card shows ever goes down."""
+    changes: list[_Watched] = []
     for _ in range(seconds):
         board.refresh(S)
         board.show()
@@ -387,15 +400,31 @@ def _watch(board: _Board, seconds: int, captions: list[Any] | None = None) -> li
         payload: BasketballGameCardPayload = card.payload
         bottom = payload.bottom
         word = type(bottom.caption if isinstance(bottom, CaptionPanel) else bottom).__name__
-        green = payload.just_scored.away or (isinstance(bottom, CaptionPanel) and scoring_side(bottom.caption) is A)
-        if not changes or changes[-1][1:] != (word, green):
-            changes.append(((board.clock.now() - T0).total_seconds(), word, green))
+        green = payload.just_scored[side] or (isinstance(bottom, CaptionPanel) and scoring_side(bottom.caption) is side)
+        score = payload.state.side(side).score
+        assert sum(payload.state.side(side).periods) == score  # the line score with the numeral
+        if changes:
+            assert score >= changes[-1][3]
+        if not changes or changes[-1][1:] != (word, green, score):
+            changes.append(((board.clock.now() - T0).total_seconds(), word, green, score))
         if captions is not None and isinstance(bottom, CaptionPanel) and bottom.caption not in captions:
             captions.append(bottom.caption)
+        if cards is not None:
+            cards.append(card)
     return changes
 
 
-def test_an_and_one_read_score_first_then_the_foul_and_basket_shows_one_caption_its_score_green_from_the_rise() -> None:
+def _numerals(card: ScoreboardCard[Any], profile: PanelProfile) -> dict[str, RGBColor | None]:
+    """The two scores as ``profile`` draws ``card``, each with its color."""
+    payload: BasketballGameCardPayload = card.payload
+    scores = {str(payload.state.away.score), str(payload.state.home.score)}
+    width, height = geometry_for(profile).size
+    canvas = RecordingCanvas(width, height)
+    LiveBasketballRenderer().render(card, RenderContext(profile=profile, now=T0), canvas)
+    return {op.text: op.color for op in canvas.texts() if op.text in scores}
+
+
+def test_an_and_one_read_score_first_then_the_foul_and_basket_shows_one_caption_its_score_stepping_with_it() -> None:
     board = _Board()
     _under_way(board)  # up at 31 s
     board.slate(_state(scores=(12, 8)))  # 31 s: the slate's score first
@@ -407,19 +436,55 @@ def test_an_and_one_read_score_first_then_the_foul_and_basket_shows_one_caption_
     board.players((1, A, player("A.Shooter", 0, 1, 2, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0)))  # 41 s: its free throw
     board.slate(_state(scores=(13, 8)))
     captions: list[Any] = []
-    assert _watch(board, 48, captions)[1:] == [
-        (43, "TeamBoxPanel", False),
-        (55, "PlayerLinesPanel", False),
-        (61, "PlayerLinesPanel", True),  # the score clears the delay: green at once, the play not yet told
-        (67, "LineScorePanel", True),  # the basket and foul held for the shooter's next change: no foul caption
-        (73, "FieldGoalMade", True),  # one caption; then its free throw, a run of two
-        (79, "FreeThrow", True),
-        (85, "TeamBoxPanel", False),
+    cards: list[Any] = []
+    assert _watch(board, 48, captions, cards=cards)[1:] == [
+        (43, "TeamBoxPanel", False, 10),
+        (55, "PlayerLinesPanel", False, 10),
+        (61, "PlayerLinesPanel", True, 12),  # the score clears the delay: green at once, the play not yet told
+        (67, "LineScorePanel", True, 12),  # the basket and foul held for the shooter's next change: no foul caption
+        (73, "FieldGoalMade", True, 12),  # 13 cleared at 71 s, its free throw's point kept back: 12 beside the and-one
+        (79, "FreeThrow", True, 13),  # then 13 beside its free throw, a run of two
+        (85, "TeamBoxPanel", False, 13),
     ]
     assert captions == [
         FieldGoalMade(side=A, shooter="A.Shooter", value=ShotValue.TWO, fouler="H.Home"),
         FreeThrow(side=A, shooter="A.Shooter", place=1, made=True, game_made=1, game_attempted=1),
     ]
+    and_one, free_throw = cards[73 - 43 + 1], cards[79 - 43 + 1]  # the frames at 73 s and 79 s
+    for profile in PanelProfile:
+        assert _numerals(and_one, profile) == {"12": GREEN, "8": WHITE}
+        assert _numerals(free_throw, profile) == {"13": GREEN, "8": WHITE}
+
+
+def test_two_quick_baskets_step_the_score_a_stat_panel_and_the_run_waiting_with_it() -> None:
+    def threes(made: int) -> PlayerLine:
+        return player("H.Home", 0, made, made, made, made, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+
+    def assists(made: int) -> PlayerLine:
+        return player("H.Helper", 0, 0, 0, 0, 0, 0, 0, 0, 0, made, 0, 0, 0, 0)
+
+    board = _Board()
+    board.slate(_scored(10, 8, 6000))
+    board.players((1, A, _line("A.Away", 0)), (2, H, threes(0)), (3, H, assists(0)))
+    board.refresh(31 * S)
+    board.show()
+    board.players((2, H, threes(1)), (3, H, assists(1)))  # 31 s: an assisted 3, told at once, with its slate
+    board.slate(_scored(10, 11, 5850))
+    board.run(5)
+    board.players((2, H, threes(2)), (3, H, assists(2)))  # 36 s: another
+    board.slate(_scored(10, 14, 5700))
+    cards: list[Any] = []
+    assert _watch(board, 50, side=H, cards=cards)[2:] == [
+        (55, "PlayerLinesPanel", False, 8),
+        (61, "PlayerLinesPanel", True, 8),  # 11 cleared with its caption waiting: 8, green, to the half's end
+        (67, "FieldGoalMade", True, 11),
+        (73, "FieldGoalMade", True, 14),  # a run of two, each stepping the score as it goes up
+        (79, "LineScorePanel", False, 14),
+    ]
+    held = cards[61 - 37 + 1].payload
+    assert held.bottom.players.home == threes(0) and held.run is None  # the lines before the plays held back
+    assert cards[67 - 37 + 1].payload.run is None  # 14 cleared at 66 s: the 6-0 run waits with its points
+    assert cards[73 - 37 + 1].payload.run == ScoringRun(team=H, scored=6, allowed=0, span_seconds=30)
 
 
 def test_a_play_up_when_the_score_rises_comes_off_and_the_green_holds_through_the_basket_behind_it() -> None:
@@ -436,11 +501,11 @@ def test_a_play_up_when_the_score_rises_comes_off_and_the_green_holds_through_th
     board.players()  # 50 s: none: told
     board.slate(_state(scores=(12, 8)))
     assert _watch(board, 50)[2:] == [
-        (67, "PersonalFoul", False),
-        (70, "BlankPanel", True),  # the rise: green, and the foul it makes stale off at once
-        (73, "LineScorePanel", True),  # the half's end: nothing waiting yet
-        (85, "FieldGoalMade", True),
-        (97, "TeamBoxPanel", False),  # the basket came down: so does the green
+        (67, "PersonalFoul", False, 10),
+        (70, "BlankPanel", True, 12),  # the rise: green, and the foul it makes stale off at once
+        (73, "LineScorePanel", True, 12),  # the half's end: nothing waiting yet
+        (85, "FieldGoalMade", True, 12),  # shown before its caption came: it stays on
+        (97, "TeamBoxPanel", False, 12),  # the basket came down: so does the green
     ]
 
 
@@ -453,7 +518,7 @@ def test_on_the_slate_alone_a_risen_score_holds_green_one_turn_and_the_board_wak
     board.refresh(30 * S)
     board.show()
     assert board.pipeline.next_deadline(board.clock.read()) == MonotonicTime(73.0)
-    assert _watch(board, 13) == [(62, "LineScorePanel", True), (73, "LineScorePanel", False)]
+    assert _watch(board, 13) == [(62, "LineScorePanel", True, 12), (73, "LineScorePanel", False, 12)]
 
 
 # --- live: each team's fouls this period ------------------------------------------------------------------------

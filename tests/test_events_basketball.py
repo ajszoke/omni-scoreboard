@@ -25,6 +25,7 @@ from omni.events.basketball import (
     TechnicalFoul,
     TimeoutTaken,
     Turnover,
+    points_scored,
     scoring_side,
 )
 
@@ -107,6 +108,23 @@ def test_an_and_one_features_its_scorer_then_its_fouler_its_assister_named_in_th
 )
 def test_a_caption_scores_for_the_side_whose_points_it_tells(caption: BasketballCaption, side: HomeAway | None) -> None:
     assert scoring_side(caption) is side
+
+
+@pytest.mark.parametrize(
+    "caption, points",
+    [
+        (FieldGoalMade(side=H, shooter="A.Edwards", value=ShotValue.TWO, fouler="D.Clingan"), 2),
+        (FieldGoalMade(side=H, shooter="A.Edwards", value=ShotValue.THREE), 3),
+        (FreeThrows(side=A, shooter="S.Sharpe", made=2, attempted=3, game_made=2, game_attempted=3), 2),
+        (FreeThrow(side=H, shooter="A.Edwards", place=1, made=True, game_made=1, game_attempted=1), 1),
+        (FreeThrow(side=H, shooter="A.Edwards", place=1, made=False, game_made=0, game_attempted=1), 0),
+        (TechnicalFoul(side=A, shooter="A.Edwards", made=True, game_made=1, game_attempted=1), 1),
+        (PersonalFoul(side=A, player="D.Clingan", count=2), 0),
+    ],
+    ids=lambda value: type(value).__name__ if not isinstance(value, int) else str(value),
+)
+def test_a_caption_puts_its_plays_points_on_the_board(caption: BasketballCaption, points: int) -> None:
+    assert points_scored(caption) == points
 
 
 @pytest.mark.parametrize(
