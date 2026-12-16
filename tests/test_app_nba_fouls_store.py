@@ -5,6 +5,7 @@ could still be taken up; an unreadable file is ignored."""
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -201,12 +202,13 @@ def test_what_the_last_run_left_is_handed_over_once_and_kept_only_while_it_could
     assert keeper.take(_id(1)) is None  # once
     assert keeper.take(_id(9)) is None  # nothing left for it
     keeper.keep({_id(1): _kept()}, clock.read())  # handed back as it was taken, until a lines read takes it up
-    mtime = store.path.stat().st_mtime_ns
     assert store.load() == {_id(1): _kept(), _id(2): _kept(), _id(3): _kept()}  # the others wait to be taken
+    # Back-date the file, so a rewrite shows even when it lands in the same filesystem tick as the last one.
+    os.utime(store.path, ns=(0, 0))
     clock.advance(SAVE_EVERY)
     keeper.keep({_id(1): _kept(T0 + 60 * S)}, clock.read())
     assert store.load() == {_id(1): _kept(T0 + 60 * S), _id(2): _kept(), _id(3): _kept()}
-    assert store.path.stat().st_mtime_ns != mtime
+    assert store.path.stat().st_mtime_ns != 0
     assert keeper.take(_id(3)) == _kept()
     clock.advance(RESUME_WITHIN)  # the others are too old to take up now
     keeper.keep({_id(1): _kept(T0 + 60 * S), _id(3): _kept(T0 + RESUME_WITHIN)}, clock.read())
