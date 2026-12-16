@@ -36,7 +36,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
   - **The pregame card** (review round 10): on all three profiles, from 90 minutes before kickoff until kickoff, a window the card carries so the queue keeps to it under any policy. Each club's W-L-T is counted from nflverse's schedule (CC BY 4.0), read at most daily, and is for the card alone.
 - **NBA** (BALLDONTLIE ALL-STAR on the user's board):
   - **Cards:** v6, on all three profiles (#121), with the 2026-11-28 batch (#140):
-    - **Lanes:** in play, each team's lane shows its code and record for 3 s, then its fouls this period and timeouts left for 3 s (`4×FLS`, `9+`). The fouls are boxed in red while the other side is in the bonus. At every break and at a final the lanes hold the code and record.
+    - **Lanes:** in play, each team's lane shows its code and record for 3 s, then its fouls this period and timeouts left for 3 s (`4×FLS`, `9+`). The fouls are boxed in red while the other side is in the bonus. A team with no timeouts left has its `0×TOL` faded to dim gold. At every break and at a final the lanes hold the code and record.
     - **The period** reads in words (`3rd`, `OT`; `END` over `1st`). `--nba-period pips` keeps the pips.
     - **An observed run** (`MIN 7-0` over `LAST 1:28`) comes from a tracker over the released slate (`omni/events/basketball_run.py`). It's hidden late in a close game.
     - **Captions** lead with the team's code. A play held a whole turn shows its players' stat lines in its second half. Turnovers and steals caption as filler.

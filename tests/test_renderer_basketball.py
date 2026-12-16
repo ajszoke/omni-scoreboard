@@ -66,6 +66,7 @@ from omni.renderers.font import rasterize
 from omni.renderers.image import LogoStore
 from omni.renderers import live_basketball
 from omni.renderers.live_basketball import _BLACK as BLACK
+from omni.renderers.live_basketball import _DIM_GOLD as DIM_GOLD
 from omni.renderers.live_basketball import _GOLD as GOLD
 from omni.renderers.live_basketball import _GREEN as GREEN
 from omni.renderers.live_basketball import _RED as RED
@@ -346,6 +347,26 @@ def test_once_play_resumes_the_lanes_turn_to_their_counts_again(
     texts, boxed = _lanes_drawn(resumed, profile, 4.0)
     assert {text for text in texts if text.endswith(("FLS", "TOL"))} and boxed
     assert {"POR", "MIN", "6-8", "9-5"} <= _lanes_drawn(resumed, profile, 7.0)[0]
+
+
+_TIMEOUTS_LINE = {QUAD: "{}×TOL", STACK: "{}TOL", SINGLE: "{}TOL"}
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_team_with_no_timeouts_left_has_them_faded_to_the_final_losers_dim_gold_and_any_other_count_gold(
+    profile: PanelProfile,
+) -> None:
+    for left in range(8):
+        for which in HomeAway:
+            counts = (left, 7 - left) if which is HomeAway.AWAY else (7 - left, left)
+            payload = live(
+                side(58, counts[0], False, (26, 25, 7)), side(68, counts[1], False, (26, 33, 9)), 3, 3670, home_win=None
+            )
+            drawn = dict(_joined(_ops(payload, profile, up=4.0).texts()))
+            line = drawn[_TIMEOUTS_LINE[profile].format(left)]  # drawn whole in one color: count, sign and label
+            assert line.color == (DIM_GOLD if left == 0 else GOLD), (left, which)
+    unknown = live(side(58, None, False, (26, 25, 7)), _Q3[1], 3, 3670, home_win=None)
+    assert dict(_joined(_ops(unknown, profile, up=4.0).texts()))[_TIMEOUTS_LINE[profile].format("-")].color == GOLD
 
 
 _DASHES = {QUAD: ("-×TOL", "-×FLS"), STACK: ("-TOL", "- FLS"), SINGLE: ("-TOL", "-FLS")}

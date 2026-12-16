@@ -6,13 +6,14 @@ room, a panel under them, a blank row between where a divider was (`_DIVIDER`, o
 
 A turn on the board is 12 s, in two 6 s halves (`turn_half`), which time the bottom panel's halves. Each team's lane
 turns twice as fast (`lane_phase`): 3 s naming the team, its code (white) over its record (gold), then 3 s of its
-counts, its fouls this period (``4×FLS``, white) and its timeouts left (``4×TOL``, gold). A count of nine or more reads
-``9+FLS`` (8 is the highest plain count), the plus a small even cross raised to the 9's top; a count not known reads a
-dash, ``-×FLS`` (the fouls without the players' lines). While a team's fouls have the other side in the bonus (the
-feed's flag on that side), its fouls are inverted: black on a red box. Both clocks follow how long the card has been on
-the board, never the payload. The lanes turn to their counts only while play is on: at a break (a period's end, the
-half, the end of regulation, an overtime's) the teams stay named all turn, as at a final, whatever the panel shows, and
-their counts come back with play. A period's fouls start over with the next one anyway.
+counts, its fouls this period (``4×FLS``, white) and its timeouts left (``4×TOL``, gold; dim gold once none are left,
+``0×TOL``, as a final's losing record is dimmed). A count of nine or more reads ``9+FLS`` (8 is the highest plain
+count), the plus a small even cross raised to the 9's top; a count not known reads a dash, ``-×FLS`` (the fouls without
+the players' lines). While a team's fouls have the other side in the bonus (the feed's flag on that side), its fouls are
+inverted: black on a red box. Both clocks follow how long the card has been on the board, never the payload. The lanes
+turn to their counts only while play is on: at a break (a period's end, the half, the end of regulation, an overtime's)
+the teams stay named all turn, as at a final, whatever the panel shows, and their counts come back with play. A period's
+fouls start over with the next one anyway.
 
 The period under way is named in the card's period style (`PeriodStyle`, from the render context): in words by
 default, ``1st`` to ``4th`` with the suffix raised (its ink's top on the number's), then ``OT``, ``2OT``; or as four
@@ -144,7 +145,7 @@ __all__ = ["LanePhase", "LiveBasketballRenderer", "TurnHalf", "caption_half", "l
 _BLACK = RGBColor(0, 0, 0)
 _WHITE = RGBColor(255, 255, 255)
 _GOLD = RGBColor(255, 215, 0)  # the house state color: clocks, periods, pips, records, timeouts
-_DIM_GOLD = RGBColor(110, 92, 0)  # an unbegun quarter's pip ring, and a final's losing record
+_DIM_GOLD = RGBColor(110, 92, 0)  # an unbegun quarter's pip ring, a final's losing record, and no timeouts left
 _SECONDARY = RGBColor(180, 180, 180)
 _LOSER = RGBColor(110, 110, 110)
 # The rule between the team rows and the bottom panel: off, its row left blank and the panel's lines where they were.
@@ -398,6 +399,11 @@ class _Signs:
     """What a board sets between a count and its label: the times sign."""
 
     times: _Run
+
+
+def _timeouts_color(card: _Card, which: HomeAway) -> RGBColor:
+    """A team's timeouts left in gold, faded to dim gold once it has none: a count not known stays gold."""
+    return _DIM_GOLD if card.state.side(which).timeouts == 0 else _GOLD
 
 
 def _count_line(
@@ -843,7 +849,7 @@ def _quad_counts(canvas: Canvas, card: _Card, which: HomeAway, top: int) -> None
     fouls = _count_line(card.payload.fouls[which], _FOULS, _Q_COUNTS_FONT, _Q_SIGNS)
     _draw_fouls(canvas, card, which, _Q_LANE_X, top + fouls_row, fouls)
     timeouts = _count_line(card.state.side(which).timeouts, _TIMEOUTS_LEFT, _Q_COUNTS_FONT, _Q_SIGNS)
-    _draw_line(canvas, _Q_LANE_X, top + timeouts_row, timeouts, _GOLD)
+    _draw_line(canvas, _Q_LANE_X, top + timeouts_row, timeouts, _timeouts_color(card, which))
 
 
 def _quad_module(canvas: Canvas, context: RenderContext, card: _Card) -> None:
@@ -1073,7 +1079,7 @@ def _small_counts(
     of their ``9+`` ``plus_drop`` rows lower than the 9's top."""
     (timeouts_font, timeouts_row), (fouls_font, fouls_row) = places
     timeouts = _count_line(card.state.side(which).timeouts, _TIMEOUTS_LEFT, timeouts_font)
-    _draw_line(canvas, x, top + timeouts_row, timeouts, _GOLD)
+    _draw_line(canvas, x, top + timeouts_row, timeouts, _timeouts_color(card, which))
     fouls = _count_line(card.payload.fouls[which], _FOULS, fouls_font, gap=gap, plus_drop=plus_drop)
     _draw_fouls(canvas, card, which, x, top + fouls_row, fouls)
 
