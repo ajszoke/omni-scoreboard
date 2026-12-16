@@ -30,7 +30,14 @@ from omni.renderers.context import RenderContext
 from omni.renderers.logo_clash import resolve_logo_variants
 from omni.renderers.visual_treatment import MarkTreatment, resolve_bar_colors
 
-__all__ = ["LOGO_SIZE", "draw_team_mark", "draw_matchup_marks", "draw_single_bars", "draw_treated_mark"]
+__all__ = [
+    "LOGO_SIZE",
+    "draw_team_mark",
+    "draw_matchup_marks",
+    "draw_matchup_tiles",
+    "draw_single_bars",
+    "draw_treated_mark",
+]
 
 LOGO_SIZE = 20  # the committed tiles are 20x20
 
@@ -113,6 +120,25 @@ def draw_matchup_marks(
     away_x = draw_team_mark(canvas, context, away, row_top=away_top, bar_color=away_bar, variant=variants.away)
     home_x = draw_team_mark(canvas, context, home, row_top=home_top, bar_color=home_bar, variant=variants.home)
     return away_x, home_x
+
+
+def draw_matchup_tiles(
+    canvas: Canvas, context: RenderContext, away: Team, home: Team, *, top: int, away_x: int, home_x: int
+) -> None:
+    """Draw both teams' tiles side by side on one row, at the left edges given, flipping one to its alt on a clash.
+
+    The tiles' places are fixed whatever draws there, so the text beside them doesn't move: a team whose tile doesn't
+    resolve paints its clash-resolved bar color over the tile's square instead.
+    """
+    variants = resolve_logo_variants(away, home)
+    bars = resolve_bar_colors(away, home, policy=context.contrast)
+    for team, x, variant, bar in ((away, away_x, variants.away, bars[0]), (home, home_x, variants.home, bars[1])):
+        asset = team.logo_alt if variant is LogoVariant.ALT and team.logo_alt is not None else team.logo
+        logo = context.logos.resolve(asset) if context.logos is not None else None
+        if logo is not None:
+            canvas.draw_image(x, top, logo)
+        else:
+            canvas.fill_rect(x, top, LOGO_SIZE, LOGO_SIZE, bar)
 
 
 def draw_single_bars(canvas: Canvas, context: RenderContext, away: Team, home: Team) -> None:

@@ -10,7 +10,8 @@ _A record of how the NBA cards were designed, kept for its reasoning. **It isn't
 - **2026-11-19: v6 locked.**
 - **Built as N1 (#121),** pixel-identical to v6.
 - **Changed since:** NBA on the shared board (#128); the 11-28 batch (#140): lanes with fouls and timeouts left, the
-  period in words, the observed run, captions with players' stat lines, and half spaces; division labels (#141).
+  period in words, the observed run, captions with players' stat lines, and half spaces; division labels (#141); the
+  quad pregame, side by side (2026-12-15, the last section).
 - **The sheets** each pass refers to aren't in the repo. Only the words are kept here.
 
 ## The first study (round 8)
@@ -588,3 +589,29 @@ would need a row above that slot, so nothing else grows.
 #### Open questions
 
 None: the stack pregame's 6×10 records were accepted as drawn.
+
+## The quad pregame, side by side (2026-12-15)
+
+The owner's note: "I've never loved the pregame card layout. Let's try a new one." Only the quad changed. The stack and
+the single are as v6 drew them.
+
+- **Top panel:** the clubs side by side, away at left and home at right, like a boxing card's tale of the tape.
+  - Each tile sits at the board's outer edge, two blank columns in.
+  - Beside it, facing the other club across the middle: the code (6×10, white), the record (5×7, white) and the
+    standing on two lines (`11th West` over `4th NW`, 4×6, teal). The home club's lines are flush right against its
+    tile.
+  - The code and record take the live card's faces. The block is centered on the panel, with its ink on rows 2–29
+    when it has all four lines. Two blank rows part the code, the record and the standing, and one parts the
+    standing's lines.
+- **Lower panel:** the odds (`MIN -265 (-6.5)`, 5×7, green), then the tip on one line.
+  - The label (gold) and the time are in 6×13, then the countdown in 6×10, nine columns on: `TIP 6:00 PM 1h 23m`.
+  - On another day the date and the time: `TIP 11/20 6:00 PM`. Postponed: `PPD 11/17 12:00 PM`, or `PPD TIP TBD`.
+  - Without odds, the tip line is centered alone.
+- **The odds are a size up,** from 4×6 to 5×7 (the owner's follow-up). 5×7's digits keep a blank column between them.
+  The odds now have their own line, so the old compromise is gone: they no longer drop the spread beside a two-digit
+  hour, and `MIN -650 (-12.5)` is 80 px. A line wider than the board would still drop its spread.
+- **Compromise:** the standing drops from 5×7 to 4×6. `15th West` is 45 px in 5×7, and a column beside a tile has 38.
+  As one line, `11th West, 4th NW` is 68 px even in 4×6, wider than a panel, so it has to be two lines.
+- **Offered, not built:** tiles inside, facing each other across the middle, with the words on the outer edges. The
+  sheet showed it beside the built one. Tiles outside won because they put the stats side by side in the middle,
+  where the eye compares them.
