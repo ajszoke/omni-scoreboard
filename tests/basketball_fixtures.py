@@ -616,6 +616,60 @@ _ORL_BOS_RANKS = BySide[StandingRanks | None](
 )
 _ORL_BOS = BySide[WinLossRecord | None](_ORL, _BOS)
 _PREGAME_TIP = _utc("2026-11-17T01:00:00Z")
+_BEFORE_TIP = timedelta(hours=1, minutes=23)
+
+
+def _quad_pregame(key: str, now: datetime, *, away: str = "POR", home: str = "MIN", **changes: Any) -> Specimen:
+    """A quad-only pregame: POR at MIN at 6:00 PM with odds, records and standings, but for ``changes``."""
+    values: dict[str, Any] = {
+        "phase": BasketballPhase.SCHEDULED,
+        "tip": _PREGAME_TIP,
+        "records": BySide(_POR, _MIN),
+        "ranks": BySide[StandingRanks | None](
+            StandingRanks(conference=11, division=4), StandingRanks(conference=5, division=2)
+        ),
+        "line": FavoriteLine(favorite=H, moneyline=-265, spread=-6.5),
+    }
+    payload = BasketballPregameCardPayload(**{**values, **changes})
+    return Specimen(key, pregame_card(payload, away=away, home=home), now, profiles=frozenset({QUAD}), moments=_ONE)
+
+
+# The quad's pregame at its edges: the tip inside a minute; on another day; no odds; the longest line against the
+# widest time, a noon tip; the widest records a season reaches; and the longest standings, beside three-digit records.
+_NOON_TIP = _utc("2026-11-17T19:00:00Z")
+_QUAD_PREGAMES = (
+    _quad_pregame("pregame-soon", _PREGAME_TIP - timedelta(seconds=30)),
+    _quad_pregame("pregame-another-day", _PREGAME_TIP - _BEFORE_TIP, tip=_utc("2026-11-21T01:00:00Z")),
+    _quad_pregame("pregame-no-odds", _PREGAME_TIP - _BEFORE_TIP, line=None),
+    _quad_pregame(
+        "pregame-long-odds",
+        _NOON_TIP - _BEFORE_TIP,
+        tip=_NOON_TIP,
+        line=FavoriteLine(favorite=H, moneyline=-650, spread=-12.5),
+    ),
+    _quad_pregame(
+        "pregame-wide-records",
+        _PREGAME_TIP - _BEFORE_TIP,
+        away="DEN",
+        home="LAL",
+        records=BySide(_DEN_LATE, _LAL_LATE),
+        ranks=BySide[StandingRanks | None](
+            StandingRanks(conference=6, division=3), StandingRanks(conference=4, division=2)
+        ),
+        line=FavoriteLine(favorite=H, moneyline=-150, spread=-3.5),
+    ),
+    _quad_pregame(
+        "pregame-long-standings",
+        _PREGAME_TIP - _BEFORE_TIP,
+        away="SAC",
+        home="WAS",
+        records=BySide(WinLossRecord(wins=3, losses=12), WinLossRecord(wins=2, losses=13)),
+        ranks=BySide[StandingRanks | None](
+            StandingRanks(conference=15, division=5), StandingRanks(conference=15, division=5)
+        ),
+        line=FavoriteLine(favorite=A, moneyline=-120, spread=-1.5),
+    ),
+)
 
 SPECIMENS: tuple[Specimen, ...] = (
     Specimen(
@@ -679,6 +733,7 @@ SPECIMENS: tuple[Specimen, ...] = (
         _utc("2026-11-16T23:37:00Z"),
         moments=_ONE,
     ),
+    *_QUAD_PREGAMES,
     Specimen("live-line-score", game_card(_LINE_SCORE), T),
     # The detail scrolls on the stack, so its second half is drawn where the line is back at its head: 31 s in,
     # the second half of the card's third turn.
