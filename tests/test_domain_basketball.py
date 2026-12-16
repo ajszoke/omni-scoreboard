@@ -9,6 +9,7 @@ import pytest
 
 from omni.core.enum import HomeAway
 from omni.domain.basketball import (
+    FOUL_LIMIT,
     BasketballGameState,
     BasketballPhase,
     BasketballSide,
@@ -350,29 +351,64 @@ def test_the_duel_orders_players_by_the_size_of_their_plus_minus_then_game_score
     assert by_plus_minus_size(given) == (swung, better, worse, longer, shorter, unknown, twin)  # then as given
 
 
-def test_a_team_box_sums_its_players() -> None:
+def test_a_team_box_sums_its_players_both_lines() -> None:
     lines = (
         player("A", 3, 3, 5, 2, 3, 0, 0, 1, 3, 1, 2, 1, 0, 2),
         player("B", -4, 6, 12, 2, 5, 2, 2, 1, 5, 4, 1, 0, 2, 2),
+        player("C", -1, 1, 4, 0, 1, 3, 5, 2, 1, 0, 0, 2, 1, FOUL_LIMIT),  # fouled out: still the team's
     )
     assert TeamBox.of(lines) == TeamBox(
-        fg_pct=53, threes_made=4, threes_attempted=8, rebounds=10, assists=5, turnovers=2
+        fg_pct=48,
+        threes_made=4,
+        threes_attempted=9,
+        rebounds=13,
+        assists=5,
+        turnovers=3,
+        ft_made=5,
+        ft_attempted=7,
+        offensive_rebounds=4,
+        steals=3,
+        blocks=3,
+        fouls=4 + FOUL_LIMIT,
     )
     assert TeamBox.of(()).fg_pct == 0  # no shot tried yet
 
 
-@pytest.mark.parametrize("changes", [{"fg_pct": 101}, {"fg_pct": -1}, {"rebounds": -1}, {"threes_made": 21}], ids=str)
+_BOX: dict[str, Any] = {
+    "fg_pct": 44,
+    "threes_made": 8,
+    "threes_attempted": 20,
+    "rebounds": 25,
+    "assists": 13,
+    "turnovers": 8,
+    "ft_made": 6,
+    "ft_attempted": 9,
+    "offensive_rebounds": 6,
+    "steals": 5,
+    "blocks": 3,
+    "fouls": 12,
+}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"fg_pct": 101},
+        {"fg_pct": -1},
+        {"rebounds": -1},
+        {"threes_made": 21},
+        {"ft_made": 10},
+        {"offensive_rebounds": 26},
+        {"steals": -1},
+        {"blocks": -1},
+        {"fouls": -1},
+    ],
+    ids=str,
+)
 def test_a_team_box_refuses_impossible_numbers(changes: dict[str, Any]) -> None:
-    values: dict[str, Any] = {
-        "fg_pct": 44,
-        "threes_made": 8,
-        "threes_attempted": 20,
-        "rebounds": 25,
-        "assists": 13,
-        "turnovers": 8,
-    }
+    TeamBox(**_BOX)  # the numbers it starts from stand
     with pytest.raises(ValueError):
-        TeamBox(**{**values, **changes})
+        TeamBox(**{**_BOX, **changes})
 
 
 def test_a_call_change_names_its_player() -> None:

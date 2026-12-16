@@ -390,7 +390,9 @@ def best_player(lines: Iterable[PlayerLine]) -> PlayerLine | None:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TeamBox:
-    """A team's box-score line: field-goal percentage, threes made and tried, rebounds, assists, turnovers."""
+    """A team's box score, in two lines. The first: field-goal percentage, threes made and tried, rebounds, assists,
+    turnovers. The second: free throws made and tried, offensive rebounds, steals, blocks, and personal fouls, the
+    game's so far (not the period's, which the team rows count)."""
 
     fg_pct: int
     threes_made: int
@@ -398,18 +400,38 @@ class TeamBox:
     rebounds: int
     assists: int
     turnovers: int
+    ft_made: int
+    ft_attempted: int
+    offensive_rebounds: int
+    steals: int
+    blocks: int
+    fouls: int
 
     def __post_init__(self) -> None:
         if not 0 <= self.fg_pct <= 100:
             raise ValueError("a percentage is 0..100")
-        if min(self.threes_made, self.rebounds, self.assists, self.turnovers) < 0:
+        counts = (
+            self.threes_made,
+            self.rebounds,
+            self.assists,
+            self.turnovers,
+            self.ft_made,
+            self.offensive_rebounds,
+            self.steals,
+            self.blocks,
+            self.fouls,
+        )
+        if min(counts) < 0:
             raise ValueError("a box-score count can't be negative")
-        if self.threes_made > self.threes_attempted:
+        if self.threes_made > self.threes_attempted or self.ft_made > self.ft_attempted:
             raise ValueError("makes can't outnumber attempts")
+        if self.offensive_rebounds > self.rebounds:
+            raise ValueError("offensive rebounds are rebounds: they can't outnumber them")
 
     @classmethod
     def of(cls, lines: Sequence[PlayerLine]) -> TeamBox:
-        """The team's line, summed from its players'; a team that hasn't tried a shot shoots 0%."""
+        """The team's box, summed from every player's line, one who has fouled out included; a team that hasn't
+        tried a shot shoots 0%."""
         attempted = sum(line.fg_attempted for line in lines)
         made = sum(line.fg_made for line in lines)
         return cls(
@@ -419,6 +441,12 @@ class TeamBox:
             rebounds=sum(line.rebounds for line in lines),
             assists=sum(line.assists for line in lines),
             turnovers=sum(line.turnovers for line in lines),
+            ft_made=sum(line.ft_made for line in lines),
+            ft_attempted=sum(line.ft_attempted for line in lines),
+            offensive_rebounds=sum(line.offensive_rebounds for line in lines),
+            steals=sum(line.steals for line in lines),
+            blocks=sum(line.blocks for line in lines),
+            fouls=sum(line.fouls for line in lines),
         )
 
 

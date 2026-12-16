@@ -55,8 +55,10 @@ reaches its second half; one in a run is gone at its first half's end.
   sits under the period, ``MIN 7-0`` over how long it has run, ``LAST 1:28``, with two blank rows above it and above
   row 40; a break shows its words instead (``END`` over ``1st``, ``HALF`` over ``12:35``, ``FINAL`` over ``2OT``).
   In the panel: the line score by default (the period under way, or just finished, gold; no period gold at the half
-  or a final); a caption, NFL's way, a headline in the event's tone over a white detail line; the two teams' box-score
-  lines; or one player a team, away over home, the duel's rank in each team's order by the size of the plus-minus
+  or a final); a caption, NFL's way, a headline in the event's tone over a white detail line; the two teams' box score,
+  a line a turn, its labels gray over white numbers: ``FG% 3PT REB AST TO``, then ``PF FT OREB STL BLK`` (the game's
+  fouls, not the period's), the second in the first's shape, a count then a made-att pair to the same right edges; or
+  one player a team, away over home, the duel's rank in each team's order by the size of the plus-minus
   (`by_plus_minus_size`), the minutes and the stats scrolling when they overflow (``J.Grant +8 31 MIN 4 STL 9 PTS 4/10 2
   AST``). A play's caption held a whole turn shows its players in its second half, each by name, plus-minus and stats,
   sized to fit: the headline over the one player (``D.Clingan -6 4 PF 1 TO``), or the main player over the second, each
@@ -69,22 +71,23 @@ reaches its second half; one in a run is gone at its first half's end.
   with two-digit scores and 5x7 from 100; the record is 4x6 at any score, under the code with two blank rows below the
   score's ink. Under row 50: the line score as two rows (``Q1`` over ``Q2``, the first half's total ``H1`` over
   ``Q3``, ``Q3`` over ``Q4``, the last two periods in overtime); a caption, its rulings split across the halves; a run
-  (``MIN 7-0`` over ``LAST 1:28``); FG% and rebounds; one player a half, away first, rotating on at a break as on the
-  quad; and at a final, in the line score's place, the winner's best player, then the loser's; in either, a name too
-  long for its line with its plus-minus scrolls left of it, the plus-minus held at the right edge. A play's caption held
+  (``MIN 7-0`` over ``LAST 1:28``); FG% over rebounds, then the fouls over the free throws, a slash in each made-att
+  pair (``PF 25-35`` over ``FT 35/44 30/39``); one player a half, away first, rotating on at a break as on the quad;
+  and at a final, in the line score's place, the winner's best player, then the loser's; in either, a name too long for
+  its line with its plus-minus scrolls left of it, the plus-minus held at the right edge. A play's caption held
   a whole turn shows its players in its second half: the headline over the one player's plus-minus and stats for its
   part, or the main player over the second, each by name, plus-minus and the one stat that tells its part, led by its
   club's code in the quad's colors where both lines have room for one. COMPROMISE: with a 1xx score, the record passes
-  under the score's first two columns; the box score keeps FG% and rebounds, and a player's line, held still, its
-  minutes and as many of its stats as fit, the points without their shooting (``31 MIN 4 STL``). COMPROMISE: the counts
-  stack the other way up, the timeouts left on the code's rows (5x7, 4x6 from 100) over the fouls in 4x6 where the
-  record sits, since only the line under the score has the width for ``9+FLS`` boxed; and neither has the ×, the fouls
-  parted from their label by two blank columns instead (``4 FLS``), as the 5x7 ``4 TOL`` is by its own glyphs. From 100
-  the timeouts left drop to 4x6 against their label (``4TOL``): two blank columns there would leave one before a 1xx
-  score's ink. COMPROMISE: a play's one player goes unnamed in its second half, and a pair leaves out the headline and
-  all but one stat each. COMPROMISE: a pair's codes take the room of a plus-minus, and where either line hasn't room for
-  its code, neither line shows one: the names take their clubs' colors instead (``N.Reid`` green over ``D.Clingan``
-  red).
+  under the score's first two columns; the box score keeps FG% and rebounds, its second line the fouls and the free
+  throws, and a player's line, held still, its minutes and as many of its stats as fit, the points without their
+  shooting (``31 MIN 4 STL``). COMPROMISE: the counts stack the other way up, the timeouts left on the code's rows (5x7,
+  4x6 from 100) over the fouls in 4x6 where the record sits, since only the line under the score has the width for
+  ``9+FLS`` boxed; and neither has the ×, the fouls parted from their label by two blank columns instead (``4 FLS``), as
+  the 5x7 ``4 TOL`` is by its own glyphs. From 100 the timeouts left drop to 4x6 against their label (``4TOL``): two
+  blank columns there would leave one before a 1xx score's ink. COMPROMISE: a play's one player goes unnamed in its
+  second half, and a pair leaves out the headline and all but one stat each. COMPROMISE: a pair's codes take the room of
+  a plus-minus, and where either line hasn't room for its code, neither line shows one: the names take their clubs'
+  colors instead (``N.Reid`` green over ``D.Clingan`` red).
 - single_64x32: 16-row team rows with color bars. The code is 6x10 with two-digit scores and 5x7 from 100, over
   a 5x7 record that may run beneath a three-digit score. The 6x10 scores end at x42; right of them, the clock
   (4x6) over the period, ``T/O`` over the team's code while a timeout lasts, a break's words, or a big ``F`` at a
@@ -109,6 +112,7 @@ from omni.cards.base import ScoreboardCard
 from omni.cards.basketball import (
     BasketballGameCardPayload,
     BlankPanel,
+    BoxLine,
     CaptionPanel,
     LineScorePanel,
     PlayerLinesPanel,
@@ -124,6 +128,7 @@ from omni.domain.basketball import (
     BoxStat,
     BySide,
     PlayerLine,
+    TeamBox,
     by_impact,
     period_label,
     period_ordinal,
@@ -812,7 +817,14 @@ _Q_WORDS_Y = (5, 21)
 _Q_WORDS_FONTS = ("8x13", "5x7")  # a break's period, and its suffix
 _Q_DIVIDER_Y = 40
 _Q_LINE_CENTERS = (30, 45, 60, 75, 90, 105, 120)  # the line score's columns: Q1-Q4 and three overtimes
-_Q_BOX_COLUMNS = (("FG%", 44), ("3PT", 72), ("REB", 90), ("AST", 108), ("TO", 126))  # label, right edge
+# The team box's two lines, each column's label and right edge. The second keeps the first's shape, a count then a
+# made-att pair to the same right edges, so the panel turning from one to the other changes the labels and numbers in
+# place. OREB, a letter wider than REB, sets its last three a column or two right of the first's, which keeps five or
+# six blank columns between its labels.
+_Q_BOX_COLUMNS = {
+    BoxLine.FIRST: (("FG%", 44), ("3PT", 72), ("REB", 90), ("AST", 108), ("TO", 126)),
+    BoxLine.SECOND: (("PF", 44), ("FT", 72), ("OREB", 92), ("STL", 109), ("BLK", 126)),
+}
 _Q_NAME_X = 18
 _Q_STATS_LEAST = 30  # the width a player row keeps for its stats, however long the name before them
 
@@ -967,21 +979,24 @@ def _quad_caption_row(
 
 
 def _quad_box(canvas: Canvas, card: _Card, panel: TeamBoxPanel) -> None:
-    """The two teams' box-score lines as a table, laid out like the line score; ``TO`` is the turnovers'."""
-    for label, right in _Q_BOX_COLUMNS:
+    """One of the two teams' box-score lines as a table, laid out like the line score; ``TO`` is the turnovers',
+    ``PF`` the personal fouls."""
+    columns = _Q_BOX_COLUMNS[panel.line]
+    for label, right in columns:
         draw_right_aligned(canvas, right, 42, label, _SECONDARY, "4x6")
     for which, y in ((HomeAway.AWAY, 49), (HomeAway.HOME, 56)):
-        box = panel.box[which]
         canvas.text(4, y, card.team(which).abbreviation, _WHITE, font="4x6")
-        values = (
-            str(box.fg_pct),
-            f"{box.threes_made}-{box.threes_attempted}",
-            str(box.rebounds),
-            str(box.assists),
-            str(box.turnovers),
-        )
-        for (_, right), value in zip(_Q_BOX_COLUMNS, values):
+        for (_, right), value in zip(columns, _box_values(panel.box[which], panel.line)):
             draw_right_aligned(canvas, right, y, value, _WHITE, "4x6")
+
+
+def _box_values(box: TeamBox, line: BoxLine) -> tuple[str, ...]:
+    """A team's numbers on one of the box's lines, in its columns' order, a made-att pair as ``8-20``."""
+    if line is BoxLine.FIRST:
+        threes = f"{box.threes_made}-{box.threes_attempted}"
+        return str(box.fg_pct), threes, str(box.rebounds), str(box.assists), str(box.turnovers)
+    free_throws = f"{box.ft_made}-{box.ft_attempted}"
+    return str(box.fouls), free_throws, str(box.offensive_rebounds), str(box.steals), str(box.blocks)
 
 
 def _quad_player_lines(canvas: Canvas, context: RenderContext, card: _Card, panel: PlayerLinesPanel) -> None:
@@ -1138,9 +1153,7 @@ def _stack_bottom(canvas: Canvas, context: RenderContext, card: _Card) -> None:
         draw_centered(canvas, 0, 64, first, run[0], _WHITE, "4x6")
         draw_centered(canvas, 0, 64, second, run[1], _SECONDARY, "4x6")
     elif isinstance(bottom, TeamBoxPanel):
-        away, home = bottom.box.away, bottom.box.home
-        lines = (("FG%", f"{away.fg_pct}-{home.fg_pct}"), ("REB", f"{away.rebounds}-{home.rebounds}"))
-        for (label, values), y in zip(lines, _S_LINES_Y):
+        for (label, values), y in zip(_stack_box(bottom), _S_LINES_Y):
             _stack_labeled(canvas, y, label, _SECONDARY, values)
     elif isinstance(bottom, PlayerLinesPanel):
         # One player a half, away first, as the tiles above sit: the name and plus-minus, then the stats.
@@ -1150,6 +1163,17 @@ def _stack_bottom(canvas: Canvas, context: RenderContext, card: _Card) -> None:
             draw_centered(canvas, 0, 64, second, _stack_player_stats(line), _STATS_TEAL, "4x6")
     else:
         _stack_line_score(canvas, card)
+
+
+def _stack_box(panel: TeamBoxPanel) -> tuple[tuple[str, str], tuple[str, str]]:
+    """The two of a box line's stats the stack keeps, each (label, away and home): FG% over rebounds, or the fouls over
+    the free throws. A made-att pair takes a slash, ``24/31``, and a space parts the teams' pairs, where every other
+    line's hyphen parts the teams."""
+    away, home = panel.box.away, panel.box.home
+    if panel.line is BoxLine.FIRST:
+        return ("FG%", f"{away.fg_pct}-{home.fg_pct}"), ("REB", f"{away.rebounds}-{home.rebounds}")
+    free_throws = f"{away.ft_made}/{away.ft_attempted} {home.ft_made}/{home.ft_attempted}"
+    return ("PF", f"{away.fouls}-{home.fouls}"), ("FT", free_throws)
 
 
 def _stack_player_stats(line: PlayerLine) -> str:

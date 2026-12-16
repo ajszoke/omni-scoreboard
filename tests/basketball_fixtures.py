@@ -28,6 +28,7 @@ from omni.cards.basketball import (
     BestPlayers,
     BlankPanel,
     BottomPanel,
+    BoxLine,
     CaptionPanel,
     LineScorePanel,
     PlayerLinesPanel,
@@ -318,6 +319,26 @@ GSW_FINAL = (
     _P("B.Podziemski", -2, 5, 11, 2, 5, 2, 2, 1, 5, 3, 1, 0, 1, 2),
     _P("J.Kuminga", -1, 7, 14, 1, 3, 2, 4, 2, 4, 1, 0, 1, 2, 3),
     _P("M.Moody", 3, 6, 10, 4, 7, 2, 2, 0, 3, 1, 1, 0, 0, 2),
+)
+# POR at MIN in overtime, a foul-heavy game: the box score's second line at its widest, two-digit free throws made
+# and tried on both sides (35-44 and 30-39), POR's 25 fouls and MIN's 35.
+POR_OT = (
+    _P("S.Sharpe", -3, 9, 21, 3, 9, 12, 14, 2, 4, 3, 2, 0, 3, 5),
+    _P("D.Avdija", 2, 7, 15, 2, 5, 9, 11, 1, 6, 6, 1, 0, 2, 4),
+    _P("D.Clingan", 4, 5, 8, 0, 0, 6, 8, 4, 9, 1, 0, 3, 1, 5),
+    _P("J.Grant", -1, 4, 11, 2, 6, 4, 5, 0, 3, 1, 2, 0, 1, 4),
+    _P("T.Camara", 1, 3, 7, 2, 4, 2, 3, 1, 4, 2, 1, 1, 1, 3),
+    _P("J.Holiday", -3, 2, 9, 1, 4, 2, 3, 2, 2, 5, 1, 1, 2, 4),
+)
+MIN_OT = (
+    _P("A.Edwards", 3, 8, 22, 4, 10, 10, 13, 3, 5, 4, 2, 1, 3, 5),
+    _P("J.Randle", -1, 6, 15, 1, 4, 7, 9, 2, 6, 5, 2, 1, 2, 5),
+    _P("R.Gobert", 5, 5, 7, 0, 0, 5, 6, 2, 9, 1, 1, 0, 1, 5),
+    _P("J.McDaniels", 2, 4, 9, 1, 3, 4, 5, 2, 3, 2, 1, 0, 1, 5),
+    _P("N.Reid", -2, 4, 9, 2, 5, 2, 3, 1, 2, 1, 1, 1, 1, 4),
+    _P("M.Conley", 4, 3, 8, 3, 6, 2, 2, 1, 2, 6, 1, 0, 0, 4),
+    _P("D.DiVincenzo", -1, 2, 6, 2, 5, 0, 1, 1, 2, 1, 1, 1, 1, 4),
+    _P("J.Clark", 0, 0, 2, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 3),
 )
 
 
@@ -768,6 +789,29 @@ SPECIMENS: tuple[Specimen, ...] = (
     *(_queue(i) for i in range(1, 5)),
     Specimen("live-timeout", _timeout(caption(TimeoutTaken(side=A, left=4))), _TO_NOW),
     Specimen("live-box-score", _timeout(TeamBoxPanel.of(POR_Q3, MIN_Q3)), _TO_NOW, profiles=_NO_SINGLE),
+    # The box score's second line, its next turn: the fouls, free throws, offensive rebounds, steals and blocks.
+    Specimen(
+        "live-box-score-2", _timeout(TeamBoxPanel.of(POR_Q3, MIN_Q3, BoxLine.SECOND)), _TO_NOW, profiles=_NO_SINGLE
+    ),
+    # Its widest: two-digit free throws made and tried on both sides, under three-digit scores in overtime.
+    Specimen(
+        "overtime-box-score-2",
+        game_card(
+            live(
+                side(105, 2, False, (*_LATE_PERIODS[0], 7)),
+                side(107, 1, True, (*_LATE_PERIODS[1], 9)),
+                5,
+                1360,
+                home_win=71.0,
+                records=_POR_MIN,
+                bottom=TeamBoxPanel.of(POR_OT, MIN_OT, BoxLine.SECOND),
+                fouls=(4, 2),
+            )
+        ),
+        _utc("2026-11-17T03:52:00Z"),
+        profiles=_NO_SINGLE,
+        moments=_ONE,
+    ),
     # The player lines scroll: their first half at the head, their second 11.5 s in, where a long line holds at its
     # tail and a shorter one has already started over from its head.
     Specimen(
@@ -1099,6 +1143,17 @@ SPECIMENS: tuple[Specimen, ...] = (
     Specimen(
         "final-box-score",
         game_card(replace(_with_best(_FINAL, POR_FINAL, MIN_FINAL), bottom=TeamBoxPanel.of(POR_FINAL, MIN_FINAL))),
+        _utc("2026-11-17T03:56:15Z"),
+        profiles=_NO_SINGLE,
+        moments=_ONE,
+    ),
+    Specimen(
+        "final-box-score-2",
+        game_card(
+            replace(
+                _with_best(_FINAL, POR_FINAL, MIN_FINAL), bottom=TeamBoxPanel.of(POR_FINAL, MIN_FINAL, BoxLine.SECOND)
+            )
+        ),
         _utc("2026-11-17T03:56:15Z"),
         profiles=_NO_SINGLE,
         moments=_ONE,

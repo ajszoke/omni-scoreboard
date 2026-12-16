@@ -26,6 +26,7 @@ from omni.app.nba_panel import (
 from omni.cards.basketball import (
     BlankPanel,
     BottomPanel,
+    BoxLine,
     CaptionPanel,
     LineScorePanel,
     PlayerLinesPanel,
@@ -129,7 +130,9 @@ def _word(bottom: BottomPanel) -> str:
         return f"players {bottom.rank}"
     if isinstance(bottom, BlankPanel):
         return "blank"
-    return "line score" if isinstance(bottom, LineScorePanel) else "team box"
+    if isinstance(bottom, TeamBoxPanel):
+        return "team box" if bottom.line is BoxLine.FIRST else "team box 2"
+    return "line score"
 
 
 # --- the rotation ------------------------------------------------------------------------------------------------
@@ -138,27 +141,29 @@ def _word(bottom: BottomPanel) -> str:
 def test_with_no_play_waiting_the_rotation_runs_a_turn_each_in_its_order_and_walks_the_players_down() -> None:
     card = _Card()
     card.up()
-    assert card.run(0, 96) == [
+    assert card.run(0, 120) == [
         (0, "line score"),
         (12, "team box"),
-        (24, "players 0"),
-        (36, "line score"),
-        (48, "team box"),
-        (60, "players 1"),
-        (72, "line score"),
-        (84, "team box"),
+        (24, "team box 2"),
+        (36, "players 0"),
+        (48, "line score"),
+        (60, "team box"),
+        (72, "team box 2"),
+        (84, "players 1"),
+        (96, "line score"),
+        (108, "team box"),
     ]
 
 
 def test_the_players_panel_walks_no_deeper_than_its_policy_or_the_longer_roster() -> None:
     card = _Card(BottomPanelQueue(PanelPolicy(player_ranks=2)))
     card.up()
-    ranks = [word for _, word in card.run(0, 12 * 9) if word.startswith("players")]
+    ranks = [word for _, word in card.run(0, 12 * 12) if word.startswith("players")]
     assert ranks == ["players 0", "players 1", "players 0"]
     short = _Card(BottomPanelQueue(PanelPolicy(player_ranks=9)))
     short.up()
     view = PanelView(live=True, timeout=False, lines=BySide(_AWAY, _AWAY[:2]), shown=PLAY.shown)
-    assert [word for _, word in short.run(0, 12 * 15, view) if word.startswith("players")] == [
+    assert [word for _, word in short.run(0, 12 * 20, view) if word.startswith("players")] == [
         "players 0",
         "players 1",
         "players 2",
@@ -190,45 +195,54 @@ def test_the_duel_walks_down_while_no_plus_minus_changes_and_starts_over_once_on
     card = _Card()
     card.up()
     held = _view(LINES, live=live)
-    assert _players(card, 0, 72, held) == ["players 0", "players 1"]  # each showing the next rank, the values held
+    assert _players(card, 0, 96, held) == ["players 0", "players 1"]  # each showing the next rank, the values held
     # Either team's change starts it over at the first, then it walks on from there while the new values hold.
-    assert _players(card, 72, 180, _view(_scored(side), live=live)) == ["players 0", "players 1", "players 2"]
+    assert _players(card, 96, 240, _view(_scored(side), live=live)) == ["players 0", "players 1", "players 2"]
 
 
 def test_a_player_new_to_the_lines_has_no_plus_minus_that_changed() -> None:
     card = _Card()
     card.up()
-    assert _players(card, 0, 72) == ["players 0", "players 1"]
+    assert _players(card, 0, 96) == ["players 0", "players 1"]
     newcomer = dataclasses.replace(_AWAY[0], name="A.Newcomer", plus_minus=0)
-    assert _players(card, 72, 108, _view(BySide((*_AWAY, newcomer), _HOME))) == ["players 2"]
+    assert _players(card, 96, 144, _view(BySide((*_AWAY, newcomer), _HOME))) == ["players 2"]
 
 
 def test_a_change_while_the_duel_is_up_starts_the_next_showing_over() -> None:
     """The values a showing is measured against are the ones it went up with, not the ones it ended on."""
     card = _Card()
     card.up()
-    assert _players(card, 0, 66) == ["players 0", "players 1"]  # the second showing went up at 60, and runs on
-    assert _players(card, 66, 108, _view(_scored(H))) == ["players 1", "players 0"]
+    assert _players(card, 0, 90) == ["players 0", "players 1"]  # the second showing went up at 84, and runs on
+    assert _players(card, 90, 144, _view(_scored(H))) == ["players 1", "players 0"]
 
 
 def test_through_a_timeout_the_stat_panels_rotate_and_without_lines_the_line_score_is_all() -> None:
     timeout = PanelView(live=True, timeout=True, lines=LINES, shown=PLAY.shown)
     card = _Card()
     card.up()
-    assert card.run(0, 48, timeout) == [(0, "team box"), (12, "players 0"), (24, "team box"), (36, "players 1")]
+    assert card.run(0, 72, timeout) == [
+        (0, "team box"),
+        (12, "team box 2"),
+        (24, "players 0"),
+        (36, "team box"),
+        (48, "team box 2"),
+        (60, "players 1"),
+    ]
     slate = PanelView(live=True, timeout=False, lines=None, shown=PLAY.shown)
     alone = _Card()
     alone.up()
     assert alone.run(0, 48, slate) == [(0, "line score")]
 
 
-def test_a_box_score_whose_lines_go_away_mid_turn_shows_the_line_score() -> None:
+@pytest.mark.parametrize("line", list(BoxLine))
+def test_a_box_score_whose_lines_go_away_mid_turn_shows_the_line_score(line: BoxLine) -> None:
     card = _Card()
     card.up()
-    card.run(0, 12)  # the line score's turn
-    assert isinstance(card.frame(T0 + 12 * S), TeamBoxPanel)
+    start = 12 if line is BoxLine.FIRST else 24
+    card.run(0, start)  # the line score's turn, and the first line's before the second
+    assert card.frame(T0 + start * S) == TeamBoxPanel.of(LINES.away, LINES.home, line)
     assert isinstance(
-        card.frame(T0 + 13 * S, PanelView(live=True, timeout=False, lines=None, shown=None)), LineScorePanel
+        card.frame(T0 + (start + 1) * S, PanelView(live=True, timeout=False, lines=None, shown=None)), LineScorePanel
     )
 
 
@@ -398,6 +412,14 @@ def test_a_caption_waits_for_a_slate_read_no_older_than_the_lines_that_told_it()
     assert card.run(18, 25) == [(18, "team box"), (24, "A.Shooter1")]  # first seen waiting at 18 s
 
 
+def test_the_second_box_line_gives_way_to_a_waiting_play_as_the_first_does() -> None:
+    card = _Card()
+    card.up()
+    assert card.run(0, 25) == [(0, "line score"), (12, "team box"), (24, "team box 2")]
+    card.panel.offer(_queued(_basket(1), T0 + 26 * S))
+    assert card.run(25, 49) == [(25, "team box 2"), (30, "A.Shooter1"), (42, "players 0")]  # it had its half
+
+
 # --- a stale play blanked ---------------------------------------------------------------------------------------
 
 
@@ -562,6 +584,7 @@ def test_the_policy_s_bounds_and_the_rotation_s_order() -> None:
     assert policy.bounds(TimeoutTaken(side=A, left=3)) == (120 * S, 150 * S)
     assert [panel.following for panel in StatPanel] == [
         StatPanel.TEAM_BOX,
+        StatPanel.TEAM_BOX_SECOND,
         StatPanel.PLAYER_LINES,
         StatPanel.LINE_SCORE,
     ]
