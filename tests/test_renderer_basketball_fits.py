@@ -327,6 +327,7 @@ def test_the_stacks_narrow_words_fit_its_16_character_lanes_whole_at_both_halves
 # The widest each caption's headline reads: the widest code, the longest words and two-digit counts.
 _HEADLINES = (
     FieldGoalMade(side=A, shooter=_EDWARDS, value=ShotValue.THREE, assister="J.Holiday"),
+    FieldGoalMade(side=A, shooter=_EDWARDS, value=ShotValue.THREE, assister="J.Holiday", fouler="D.Avdija"),
     FreeThrows(side=A, shooter=_EDWARDS, made=2, attempted=2, game_made=18, game_attempted=19),
     FreeThrows(side=A, shooter=_EDWARDS, made=1, attempted=1, game_made=18, game_attempted=19),
     FreeThrows(side=A, shooter=_EDWARDS, made=2, attempted=3, game_made=18, game_attempted=19),
@@ -365,12 +366,19 @@ _SHOOTER = _P("A.George", 9, 9, 20, 0, 0, 15, 18, 0, 1, 0, 0, 0, 0, 0)  # 33 PTS
 _FOULER = _P("A.George", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 0, 0, 0, 6)  # 6 PF 33 PTS
 _STEALER = _P("D.Avdija", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 9, 0, 0, 0)  # 9 STL 33 PTS
 _LOSER = _P("A.George", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 0, 0, 9, 0)  # 9 TO 33 PTS
+_DEFENDER = _P("J.Holiday", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 0, 0, 0, 6)  # 6 PF 33 PTS
 _SECOND_HALVES = (
     CaptionPanel(
         caption=FieldGoalMade(side=A, shooter=_SCORER.name, value=ShotValue.TWO, assister=_ASSISTER.name),
         players=(_SCORER, _ASSISTER),
     ),
     CaptionPanel(caption=Turnover(side=H, player=_LOSER.name, stealer=_STEALER.name), players=(_STEALER, _LOSER)),
+    CaptionPanel(
+        caption=FieldGoalMade(
+            side=A, shooter=_SCORER.name, value=ShotValue.TWO, assister=_ASSISTER.name, fouler=_DEFENDER.name
+        ),
+        players=(_SCORER, _DEFENDER),
+    ),
     CaptionPanel(caption=FieldGoalMade(side=A, shooter=_SCORER.name, value=ShotValue.TWO), players=(_SCORER,)),
     CaptionPanel(
         caption=FreeThrows(side=A, shooter=_SHOOTER.name, made=2, attempted=2, game_made=15, game_attempted=18),

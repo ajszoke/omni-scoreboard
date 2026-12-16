@@ -7,18 +7,19 @@ a call taken back with no challenge signal. Each is a typed event, and its words
 detail and the tone they're drawn in) come from the event, never from free text.
 
 A headline that belongs to a side leads with the code the card draws for it: the scorer's (``MIN: 3-POINT FG
-GOOD``), the shooter's, the fouler's, the stealer's (``MIN: STEAL``) or else the side that lost the ball, the side a
-technical is charged to (``LAL: TECHNICAL``), and the side whose timeout or challenge it was. A call taken back with
-no challenge belongs to no side, and names none.
+GOOD``, or for an and-one ``MIN: 2PT FG + FOUL``), the shooter's, the fouler's, the stealer's (``MIN: STEAL``) or
+else the side that lost the ball, the side a technical is charged to (``LAL: TECHNICAL``), and the side whose
+timeout or challenge it was. A call taken back with no challenge belongs to no side, and names none.
 
 Every headline fits the quad's 6x10 lane (21 characters). One too long for a 16-character lane also comes in fewer
 words for one, and a ruling's full lines don't fit one either, so it comes as a pair of lines for each 6 s half of
 its turn (`CaptionWords.narrow`).
 
 A play features the players it names (`featured`), the main one first, each in the part they played
-(`PlayerRole`): the scorer and then the assister, the shooter, the fouler, the stealer and then the player who lost
-the ball. Held a whole turn, its caption turns to their stat lines for the turn's second half, each showing the
-stats that tell that part. A timeout and a ruling feature no one, so they keep their words all turn.
+(`PlayerRole`): the scorer and then the assister (or, for an and-one, the fouler), the shooter, the fouler, the
+stealer and then the player who lost the ball. Held a whole turn, its caption turns to their stat lines for the
+turn's second half, each showing the stats that tell that part. A timeout and a ruling feature no one, so they keep
+their words all turn.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from enum import Enum
 
 from omni.core.enum import HomeAway, StrEnumMixin
 from omni.domain.basketball import FOUL_LIMIT, TIMEOUTS_PER_GAME, BySide, CallChange, PlayerCallChange
-from omni.domain.football import PlayTone
+from omni.domain.football import PlayTone, other_side
 
 __all__ = [
     "BasketballCaption",
@@ -47,6 +48,7 @@ __all__ = [
     "TechnicalFoul",
     "TimeoutTaken",
     "Turnover",
+    "scoring_side",
 ]
 
 
@@ -90,6 +92,17 @@ def _ordinal(n: int) -> str:
 def _headline(codes: BySide[str], side: HomeAway, words: str) -> str:
     """A side's headline: its code, then the words (``POR: PERSONAL FOUL``)."""
     return f"{codes[side]}: {words}"
+
+
+# The characters a lane holds: the quad's, the board's whole width in 6x10, and the stack's, 16 in 4x6.
+_QUAD_LANE = 21
+_NARROW_LANE = 16
+
+
+def _fitted(codes: BySide[str], side: HomeAway, forms: tuple[str, ...], lane: int) -> str:
+    """A side's headline in the first of ``forms``, longest first, that fits ``lane`` whole; the last if none does."""
+    headlines = [_headline(codes, side, words) for words in forms]
+    return next((headline for headline in headlines if len(headline) <= lane), headlines[-1])
 
 
 def _both_halves(tone: PlayTone, headline: str, narrow: str, detail: str) -> CaptionWords:
@@ -142,30 +155,47 @@ class ShotValue(StrEnumMixin, str, Enum):
 class FieldGoalMade:
     """A made field goal, and the teammate credited with the assist when one is: ``POR: 3-POINT FG GOOD`` over
     ``J.Grant (J.Holiday asst.)``; ``POR: 3PT FG GOOD`` on a 16-character lane. It features the shooter, then the
-    assister."""
+    assister.
+
+    An and-one names its ``fouler``, the other side's player whose shooting foul on the shooter came with the basket.
+    Its headline drops ``GOOD`` for ``+ FOUL``, as football's play with a flag reads ``+ FLAG``, in the longest form
+    the lane fits whole: ``POR: 3-POINT FG + FOUL`` would overflow the quad's lane, so it reads ``POR: 3PT FG + FOUL``
+    there, and ``POR: 3PT + FOUL`` on a 16-character lane. It features the shooter, then the fouler (the assister is
+    named in the detail): the second half's pair sets the basket against the foul it drew, and keeps the fouler's
+    count, which the foul's own caption would have told.
+    """
 
     side: HomeAway
     shooter: str
     value: ShotValue
     assister: str | None = None
+    fouler: str | None = None
 
     def __post_init__(self) -> None:
         _named(self.shooter)
-        if self.assister is not None:
-            _named(self.assister)
+        for other in (self.assister, self.fouler):
+            if other is not None:
+                _named(other)
 
     @property
     def featured(self) -> tuple[FeaturedPlayer, ...]:
         scorer = FeaturedPlayer(self.shooter, PlayerRole.SCORER)
+        if self.fouler is not None:
+            return scorer, FeaturedPlayer(self.fouler, PlayerRole.FOULER)
         return (scorer,) if self.assister is None else (scorer, FeaturedPlayer(self.assister, PlayerRole.ASSISTER))
 
     def words(self, codes: BySide[str]) -> CaptionWords:
         detail = self.shooter if self.assister is None else f"{self.shooter} ({self.assister} asst.)"
         points = self.value.points
+        forms: tuple[str, ...]
+        if self.fouler is None:
+            forms = (f"{points}-POINT FG GOOD", f"{points}PT FG GOOD")
+        else:
+            forms = (f"{points}-POINT FG + FOUL", f"{points}PT FG + FOUL", f"{points}PT + FOUL")
         return _both_halves(
             PlayTone.SCORE,
-            _headline(codes, self.side, f"{points}-POINT FG GOOD"),
-            _headline(codes, self.side, f"{points}PT FG GOOD"),
+            _fitted(codes, self.side, forms, _QUAD_LANE),
+            _fitted(codes, self.side, forms, _NARROW_LANE),
             detail,
         )
 
@@ -476,3 +506,18 @@ BasketballCaption = (
     | CallReversed
 )
 """Anything a basketball card captions: a play, a timeout, or a ruling."""
+
+
+def scoring_side(caption: BasketballCaption) -> HomeAway | None:
+    """The side a caption's play scored for: a made basket's, a trip's or a free throw's that went in, or for a
+    technical whose free throw went in, the side that shot it (not the one charged); None for a play that scored
+    nothing."""
+    if isinstance(caption, FieldGoalMade):
+        return caption.side
+    if isinstance(caption, FreeThrows):
+        return caption.side if caption.made else None
+    if isinstance(caption, FreeThrow):
+        return caption.side if caption.made else None
+    if isinstance(caption, TechnicalFoul):
+        return other_side(caption.side) if caption.made else None
+    return None

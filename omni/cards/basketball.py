@@ -53,6 +53,7 @@ __all__ = [
     "BasketballPregameCard",
     "BasketballPregameCardPayload",
     "BestPlayers",
+    "BlankPanel",
     "BottomPanel",
     "CaptionPanel",
     "LineScorePanel",
@@ -136,7 +137,13 @@ class PlayerLinesPanel:
         return cls(rank=rank, players=BySide(at(away), at(home)))
 
 
-BottomPanel = LineScorePanel | CaptionPanel | TeamBoxPanel | PlayerLinesPanel
+@dataclass(frozen=True, slots=True)
+class BlankPanel:
+    """The panel left blank for the rest of a half: the play it showed went stale against a score that rose
+    (`omni.app.nba_score_hold`)."""
+
+
+BottomPanel = LineScorePanel | CaptionPanel | TeamBoxPanel | PlayerLinesPanel | BlankPanel
 """What the panel under a game card's team rows shows this turn."""
 
 
@@ -154,15 +161,19 @@ class BestPlayers:
 
 _NO_RECORDS: BySide[WinLossRecord | None] = BySide(None, None)
 _NO_FOULS: BySide[int | None] = BySide(None, None)
+_NEITHER = BySide(False, False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BasketballGameCardPayload:
     """A game under way, at a break, or final: its state, each club's record, the win meter, and the bottom panel.
 
-    ``bottom`` is what the panel under the team rows shows this turn; a caption only while play is on. ``run`` is an
-    observed scoring run on while play is on. ``break_ends_at`` is when halftime is expected to end, for its
-    countdown. ``best`` is each team's best player, at a final.
+    ``bottom`` is what the panel under the team rows shows this turn; a caption, or the blank one that clears it, only
+    while play is on. ``run`` is an observed scoring run on while play is on. ``break_ends_at`` is when halftime is
+    expected to end, for its countdown. ``best`` is each team's best player, at a final.
+
+    ``just_scored`` is each side whose score has just risen, held green until its scoring play has shown
+    (`omni.app.nba_score_hold`); the renderer greens a side while its scoring caption is up besides.
 
     ``fouls`` is each team's personal fouls in the period on the card, as the pipeline counted them from the players'
     lines (`omni.app.nba_fouls`); None for a team whose count isn't known (no players' lines, or a period the board
@@ -178,14 +189,15 @@ class BasketballGameCardPayload:
     break_ends_at: datetime | None = None
     best: BestPlayers | None = None
     fouls: BySide[int | None] = _NO_FOULS
+    just_scored: BySide[bool] = _NEITHER
 
     def __post_init__(self) -> None:
         if any(count is not None and count < 0 for count in (self.fouls.away, self.fouls.home)):
             raise ValueError("a team's fouls can't be negative")
         phase = self.state.phase
         live = phase is BasketballPhase.LIVE
-        if isinstance(self.bottom, CaptionPanel) and not live:
-            raise ValueError("a caption shows only while play is on")
+        if isinstance(self.bottom, CaptionPanel | BlankPanel) and not live:
+            raise ValueError("a caption, or the blank that clears one, shows only while play is on")
         if self.run is not None and not live:
             raise ValueError("a run is on only while play is on")
         if self.break_ends_at is not None:

@@ -19,8 +19,9 @@ default, ``1st`` to ``4th`` with the suffix raised (its ink's top on the number'
 quarter pips (filled gold once begun, a dim ring before), then ``OT``. A break's words follow the style: ``END`` over
 ``1st``, or ``END`` over ``Q1`` with the pips.
 
-A scoring play's caption turns its team's score green while the caption is up, on every board. A ruling that
-changed a call (a won challenge, a call taken back) reads in the turnover's red.
+A side's score is green from the moment it rises until its scoring play has shown (`just_scored`, held by the
+pipeline), and while a scoring play's caption is up, on every board. A ruling that changed a call (a won challenge, a
+call taken back) reads in the turnover's red. A blank panel (a stale play cleared) draws nothing.
 
 Every player's stat line parts a number from its label by a thin space, half a space (``26 PTS``, ``6/7 FT``),
 and its stat groups, and its name, by a full one. A caption's players show their plus-minus after the name, in its
@@ -103,6 +104,7 @@ from enum import Enum
 from omni.cards.base import ScoreboardCard
 from omni.cards.basketball import (
     BasketballGameCardPayload,
+    BlankPanel,
     CaptionPanel,
     LineScorePanel,
     PlayerLinesPanel,
@@ -125,7 +127,7 @@ from omni.domain.basketball import (
 from omni.domain.contest import TeamGame
 from omni.domain.football import PlayTone, other_side
 from omni.domain.teams import Team
-from omni.events.basketball import CaptionWords, FieldGoalMade, PlayerRole, TechnicalFoul, Turnover
+from omni.events.basketball import CaptionWords, FieldGoalMade, PlayerRole, Turnover, scoring_side
 from omni.renderers import alternation
 from omni.renderers.canvas import Canvas
 from omni.renderers.context import RenderContext
@@ -243,8 +245,9 @@ class _Card:
         return _LOSER if self.lost(which) else _WHITE
 
     def score_color(self, which: HomeAway) -> RGBColor:
-        """Green for the side a scoring caption on the card scored for; otherwise as the side's text."""
-        return _GREEN if which is _scorer(self) else self.text_color(which)
+        """Green for a side whose score has just risen (held by the pipeline until its play has shown), or that a
+        scoring caption on the card scored for; otherwise as the side's text."""
+        return _GREEN if self.payload.just_scored[which] or which is _scorer(self) else self.text_color(which)
 
     def treatment(self, context: RenderContext, profile: PanelProfile, home_top: int) -> MatchupVisualTreatment:
         return resolve_matchup_treatment(
@@ -279,15 +282,10 @@ def _caption(card: _Card) -> CaptionPanel | None:
 
 
 def _scorer(card: _Card) -> HomeAway | None:
-    """The side whose score the card greens: a scoring play's, or, for a technical whose free throw went in, the
-    shooter's (the side the technical wasn't charged to)."""
+    """The side a scoring caption on the card scored for (`scoring_side`): a scoring play's, or, for a technical
+    whose free throw went in, the shooter's (the side the technical wasn't charged to)."""
     caption = _caption(card)
-    if caption is None:
-        return None
-    event = caption.caption
-    if isinstance(event, TechnicalFoul):
-        return other_side(event.side) if event.made else None
-    return event.side if _words(caption, card).tone is PlayTone.SCORE else None
+    return scoring_side(caption.caption) if caption is not None else None
 
 
 def _names(canvas: Canvas, card: _Card, which: HomeAway, x: int, ys: tuple[int, int], fonts: tuple[str, str]) -> None:
@@ -664,9 +662,11 @@ def _role_stats(line: PlayerLine, role: PlayerRole) -> tuple[str, ...]:
 
 
 def _role_lead(line: PlayerLine, role: PlayerRole) -> str:
-    """The one stat that tells a part, for a line too narrow for more: ``6 AST`` for an assister."""
+    """The one stat that tells a part, for a line too narrow for more: ``6 AST`` for an assister, ``4 PF`` for an
+    and-one's fouler."""
     return {
         PlayerRole.ASSISTER: _stat(line.assists, "AST"),
+        PlayerRole.FOULER: _stat(line.fouls, "PF"),
         PlayerRole.STEALER: _stat(line.steals, "STL"),
         PlayerRole.BALL_LOSER: _stat(line.turnovers, "TO"),
     }.get(role, _stat(line.points, "PTS"))
@@ -751,14 +751,15 @@ class _Pair:
 
 
 def _pair(panel: CaptionPanel) -> _Pair | None:
-    """A caption's two featured players: a basket's scorer and assister, both green, for one club scored; or a
-    steal's stealer, green, and the player who lost the ball, red, on the other club. None for a play with fewer."""
+    """A caption's two featured players: a basket's scorer and assister, both green, for one club scored; a steal's
+    stealer, green, and the player who lost the ball, red, on the other club; or an and-one's scorer, green, and the
+    fouler, red. None for a play with fewer."""
     event = panel.caption
     if not isinstance(event, (FieldGoalMade, Turnover)) or len(panel.players) != 2:
         return None
     (main, main_role), (second, second_role) = panel.roles
-    stolen = isinstance(event, Turnover)
-    second_side, second_color = (other_side(event.side), _RED) if stolen else (event.side, _GREEN)
+    against = isinstance(event, Turnover) or event.fouler is not None  # the second player on the other club
+    second_side, second_color = (other_side(event.side), _RED) if against else (event.side, _GREEN)
     return _Pair(
         _Featured(main, main_role, event.side, _GREEN), _Featured(second, second_role, second_side, second_color)
     )
@@ -832,7 +833,7 @@ def _quad(canvas: Canvas, context: RenderContext, card: _Card) -> None:
         _quad_box(canvas, card, bottom)
     elif isinstance(bottom, PlayerLinesPanel):
         _quad_player_lines(canvas, context, card, bottom)
-    else:
+    elif not isinstance(bottom, BlankPanel):
         _quad_line_score(canvas, card)
 
 
@@ -1108,11 +1109,14 @@ def _stack_bottom(canvas: Canvas, context: RenderContext, card: _Card) -> None:
     """Two small lines in the panel: the caption, a run, or the rotation's panel, a final's line score drawn as
     its best players.
 
-    A caption keeps the panel; otherwise a run on takes it from the stat panels and the line score.
+    A caption keeps the panel, and so does the blank that clears a stale one; otherwise a run on takes it from the
+    stat panels and the line score.
     """
     first, second = _S_LINES_Y
     bottom = card.payload.bottom
     run = _run_lines(card)
+    if isinstance(bottom, BlankPanel):
+        return
     if card.state.phase is BasketballPhase.FINAL and isinstance(bottom, LineScorePanel):
         _stack_best(canvas, context, card)
     elif isinstance(bottom, CaptionPanel):

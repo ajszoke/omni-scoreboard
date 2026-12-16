@@ -43,7 +43,7 @@ from omni.domain.basketball import (
 from omni.domain.basketball_reads import LinesRead, PlayerKey, RosterLine, SlateRead
 from omni.domain.breaks import BreakKind
 from omni.domain.contest import TeamGame
-from omni.events.basketball import FieldGoalMade, ShotValue, TimeoutTaken
+from omni.events.basketball import FieldGoalMade, FreeThrow, ShotValue, TimeoutTaken, scoring_side
 from omni.policy.leverage import ModelStatus
 from omni.preferences.favorites import Favorites
 from omni.providers.balldontlie import BALLDONTLIE_SOURCE, CupStage, FeedStatus, Pregame, SlateGame
@@ -369,6 +369,91 @@ def test_on_the_slate_alone_the_panel_has_no_captions_and_shows_the_line_score()
     board.slate(_state(clock=5800, scores=(12, 8), timeouts=(6, 7)))  # a timeout, told from the slate alone
     assert board.run(90) == [(32, "LineScorePanel")]  # no caption, no stat panel
     assert _fouls(board) == BySide(None, None)  # nor a foul count
+
+
+# --- live: a risen score's green, and the play it makes stale ----------------------------------------------------
+
+
+def _watch(board: _Board, seconds: int, captions: list[Any] | None = None) -> list[tuple[float, str, bool]]:
+    """The card on the board for ``seconds``, a refresh and a confirmed frame each second: each change of its panel
+    (a caption by its play's kind) or of the away score's green, as the renderer draws it (`just_scored`, or a scoring
+    caption up for the side). Each caption that goes up is added to ``captions``."""
+    changes: list[tuple[float, str, bool]] = []
+    for _ in range(seconds):
+        board.refresh(S)
+        board.show()
+        card = board.card()
+        assert card is not None
+        payload: BasketballGameCardPayload = card.payload
+        bottom = payload.bottom
+        word = type(bottom.caption if isinstance(bottom, CaptionPanel) else bottom).__name__
+        green = payload.just_scored.away or (isinstance(bottom, CaptionPanel) and scoring_side(bottom.caption) is A)
+        if not changes or changes[-1][1:] != (word, green):
+            changes.append(((board.clock.now() - T0).total_seconds(), word, green))
+        if captions is not None and isinstance(bottom, CaptionPanel) and bottom.caption not in captions:
+            captions.append(bottom.caption)
+    return changes
+
+
+def test_an_and_one_read_score_first_then_the_foul_and_basket_shows_one_caption_its_score_green_from_the_rise() -> None:
+    board = _Board()
+    _under_way(board)  # up at 31 s
+    board.slate(_state(scores=(12, 8)))  # 31 s: the slate's score first
+    board.run(5)
+    fouler = player("H.Home", 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+    board.players((1, A, _line("A.Shooter", 1)), (2, H, fouler))  # 36 s: the basket and the foul it drew
+    board.slate(_state(scores=(12, 8)))
+    board.run(5)
+    board.players((1, A, player("A.Shooter", 0, 1, 2, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0)))  # 41 s: its free throw
+    board.slate(_state(scores=(13, 8)))
+    captions: list[Any] = []
+    assert _watch(board, 48, captions)[1:] == [
+        (43, "TeamBoxPanel", False),
+        (55, "PlayerLinesPanel", False),
+        (61, "PlayerLinesPanel", True),  # the score clears the delay: green at once, the play not yet told
+        (67, "LineScorePanel", True),  # the basket and foul held for the shooter's next change: no foul caption
+        (73, "FieldGoalMade", True),  # one caption; then its free throw, a run of two
+        (79, "FreeThrow", True),
+        (85, "TeamBoxPanel", False),
+    ]
+    assert captions == [
+        FieldGoalMade(side=A, shooter="A.Shooter", value=ShotValue.TWO, fouler="H.Home"),
+        FreeThrow(side=A, shooter="A.Shooter", place=1, made=True, game_made=1, game_attempted=1),
+    ]
+
+
+def test_a_play_up_when_the_score_rises_comes_off_and_the_green_holds_through_the_basket_behind_it() -> None:
+    board = _Board()
+    _under_way(board)  # up at 31 s
+    board.players((2, H, player("H.Home", 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)))  # 31 s: a foul, told at once
+    board.slate(_state())
+    board.run(9)
+    board.slate(_state(scores=(12, 8)))  # 40 s: the score rises; its play isn't in the lines yet
+    board.run(5)
+    board.players((1, A, _line("A.Shooter", 1)))  # 45 s: the basket, waiting a read for its assist
+    board.slate(_state(scores=(12, 8)))
+    board.run(5)
+    board.players()  # 50 s: none: told
+    board.slate(_state(scores=(12, 8)))
+    assert _watch(board, 50)[2:] == [
+        (67, "PersonalFoul", False),
+        (70, "BlankPanel", True),  # the rise: green, and the foul it makes stale off at once
+        (73, "LineScorePanel", True),  # the half's end: nothing waiting yet
+        (85, "FieldGoalMade", True),
+        (97, "TeamBoxPanel", False),  # the basket came down: so does the green
+    ]
+
+
+def test_on_the_slate_alone_a_risen_score_holds_green_one_turn_and_the_board_wakes_to_end_it() -> None:
+    board = _Board(lines=False)
+    board.slate(_state())
+    board.refresh(31 * S)
+    board.show()
+    board.slate(_state(scores=(12, 8)))  # 31 s
+    board.refresh(30 * S)
+    board.show()
+    assert board.pipeline.next_deadline(board.clock.read()) == MonotonicTime(73.0)
+    assert _watch(board, 13) == [(62, "LineScorePanel", True), (73, "LineScorePanel", False)]
 
 
 # --- live: each team's fouls this period ------------------------------------------------------------------------
@@ -836,8 +921,10 @@ def test_an_observed_run_rides_the_card_once_its_samples_clear_the_delay_and_goe
     board.refresh(S)
     run = ScoringRun(team=H, scored=6, allowed=0, span_seconds=30)
     assert board.card().payload.run == run  # type: ignore[union-attr]
+    assert board.pipeline.next_deadline(board.clock.read()) == MonotonicTime(52.0)  # the home score's green, a turn on
+    board.refresh(12 * S)
     assert board.pipeline.next_deadline(board.clock.read()) == MonotonicTime(64.0)
-    board.refresh(23 * S)
+    board.refresh(11 * S)
     assert board.card().payload.run == run  # type: ignore[union-attr]
     board.refresh(S)
     assert board.card().payload.run is None  # type: ignore[union-attr]

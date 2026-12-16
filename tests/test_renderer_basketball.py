@@ -19,7 +19,15 @@ import pytest
 from PIL import Image
 
 from omni.cards.base import CardKind, ScoreboardCard
-from omni.cards.basketball import BasketballGameCardPayload, BestPlayers, CaptionPanel, PlayerLinesPanel, TeamBoxPanel
+from omni.cards.basketball import (
+    BasketballGameCardPayload,
+    BestPlayers,
+    BlankPanel,
+    CaptionPanel,
+    LineScorePanel,
+    PlayerLinesPanel,
+    TeamBoxPanel,
+)
 from omni.core.clock import MonotonicTime
 from omni.core.colors import RGBColor
 from omni.core.enum import GameStatus, HomeAway, League, PanelProfile
@@ -1164,6 +1172,50 @@ def test_a_made_technical_greens_the_shooters_score_and_a_missed_one_nothing(pro
 
     assert scores(True) == {"58": WHITE, "68": GREEN}
     assert scores(False) == {"58": WHITE, "68": WHITE}
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_side_that_just_scored_has_its_score_green_before_its_caption_whatever_the_panel(
+    profile: PanelProfile,
+) -> None:
+    foul = CaptionPanel(caption=PersonalFoul(side=HomeAway.AWAY, player="J.Grant", count=3))
+    for bottom in (LineScorePanel(), BlankPanel(), foul):
+        for scored, colors in ((BySide(False, True), (WHITE, GREEN)), (BySide(True, False), (GREEN, WHITE))):
+            payload = dataclasses.replace(_live(bottom=bottom), just_scored=scored)
+            assert _scores(payload, profile) == {"58": colors[0], "68": colors[1]}
+    both = dataclasses.replace(_live(), just_scored=BySide(True, True))
+    assert _scores(both, profile) == {"58": GREEN, "68": GREEN}
+
+
+@pytest.mark.parametrize("profile", [QUAD, STACK])
+def test_a_blank_panel_draws_nothing_under_the_team_rows_not_even_a_run(profile: PanelProfile) -> None:
+    run = ScoringRun(team=HomeAway.HOME, scored=7, allowed=0, span_seconds=88)
+    for payload in (_live(bottom=BlankPanel()), _live(bottom=BlankPanel(), run=run)):
+        canvas = _ops(payload, profile)
+        under = [op for op in canvas.ops if op.y >= _DIVIDER_ROW[profile] + 1]
+        assert under == []
+
+
+@pytest.mark.parametrize("profile", [QUAD, STACK])
+def test_an_and_one_s_pair_sets_the_scorer_green_against_the_fouler_red(profile: PanelProfile) -> None:
+    and_one = FieldGoalMade(side=HomeAway.HOME, shooter="A.Edwards", value=ShotValue.TWO, fouler="D.Clingan")
+    edwards = player("A.Edwards", 12, 9, 16, 4, 9, 6, 6, 0, 4, 3, 1, 0, 2, 1)
+    clingan = player("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 1, 4)
+    card = game_card(_live(bottom=CaptionPanel(caption=and_one, players=(edwards, clingan))))
+    width, height = geometry_for(profile).size
+    clock = LaneClock()
+    for second in range(8):  # up from the turn's start, into its second half
+        lanes = clock.frame(_PRESENTATION, _START + timedelta(seconds=second))
+        canvas = RecordingCanvas(width, height)
+        context = RenderContext(profile=profile, now=T, timezone=ZONE, marquee=Marquee(clock=lanes))
+        LiveBasketballRenderer().render(card, context, canvas)
+        lanes.commit()
+    drawn = {op.text: op.color for op in canvas.texts() if op.y >= _DIVIDER_ROW[profile] + 1}
+    if profile is QUAD:
+        assert drawn["MIN"] == GREEN and drawn["POR"] == RED  # the codes lead each line
+    else:
+        assert drawn["A.Edwards"] == GREEN and drawn["D.Clingan"] == RED  # the names take the clubs' colors
+    assert any(_thin("4·PF") in text for text in drawn)  # the fouler's part: his fouls
 
 
 # --- single --------------------------------------------------------------------------------------------------

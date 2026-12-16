@@ -79,6 +79,7 @@ from omni.app.nba_feeds import NbaFeeds, NbaReading
 from omni.app.nba_fouls import FoulTally, TallyState, TeamFouls
 from omni.app.nba_fouls_store import FoulKeeper
 from omni.app.nba_panel import BottomPanelQueue, PanelPolicy, PanelView, QueuedCaption
+from omni.app.nba_score_hold import ScoreHold, ScoreHoldPolicy
 from omni.app.pipeline import STALE_FOR, GameMeter, PipelineResult
 from omni.app.policy_facts import ReleasedBreaks
 from omni.cards.base import CardId, CardKind, CardPriority, DedupeKey, DisplayTiming, EndBasis, GameEnd, ScoreboardCard
@@ -142,6 +143,7 @@ class NbaCardPolicy:
     stale_for: timedelta = STALE_FOR
     panel: PanelPolicy = PanelPolicy()
     run: RunPolicy = RunPolicy()
+    score: ScoreHoldPolicy = ScoreHoldPolicy()
 
 
 class _Holding(Generic[T]):
@@ -197,6 +199,7 @@ class _Live:
     deriver: BasketballFeedDeriver = field(default_factory=BasketballFeedDeriver)
     tally: FoulTally = field(default_factory=FoulTally)  # the deriver's fouls, counted as they're told
     panel: BottomPanelQueue = field(default_factory=BottomPanelQueue)
+    hold: ScoreHold = field(default_factory=ScoreHold)  # each side's risen score, held green
     told: int = 0  # captions staged so far: each one's place
     shown: Held[BasketballGameState] | None = None  # the newest state to have cleared the delay
     shown_lines: Held[LinesRead] | None = None  # the newest players' lines to have cleared it
@@ -350,6 +353,7 @@ class LiveBasketballPipeline:
             ]
             if live.view is not None:
                 instants.append(live.panel.next_change(at.monotonic, live.view))
+                instants.append(live.hold.next_change(live.view))
         for final in self._finals.values():
             instants += [final.answers.next_eligible(at)]
             if final.live is not None:  # revealed: its panel is the final card's
@@ -398,6 +402,7 @@ class LiveBasketballPipeline:
             live.run.outage()
             live.deriver, live.tally, live.shown_fouls = BasketballFeedDeriver(), FoulTally(live.tally.state()), None
             live.panel.reset()
+            live.hold.reset()
             live.open.clear()
             self._woken[game_id] = live.shown
         with self._lock:
@@ -503,6 +508,7 @@ class LiveBasketballPipeline:
                 ScoringRunTracker(self._policy.run),
                 tally=FoulTally(self._kept_fouls.take(game.id) if self._kept_fouls is not None else None),
                 panel=BottomPanelQueue(self._policy.panel),
+                hold=ScoreHold(self._policy.score),
             )
         live.game = game
         catching_up = game.id in self._stale and game.id not in self._answering
@@ -583,6 +589,7 @@ class LiveBasketballPipeline:
                 QueuedCaption(
                     order=live.told,
                     caption=caption,
+                    seen=held.value.told.seen_at,
                     release=held.release,
                     latest_start=held.release + start_within,
                     hard_end=held.release + hard_end,
@@ -637,14 +644,20 @@ class LiveBasketballPipeline:
         live.view = view
         visible = shown.arrival.received
         live.meter.admit(self._feeds.win_probability(game, visible), visible)
+        rise = live.hold.shown(state, visible.monotonic, at.monotonic)
+        up = live.panel.up()
+        if rise is not None and up is not None and live.hold.policy.stale(up, rise):
+            live.panel.blank(at.monotonic)
+        bottom = live.panel.bottom(at.monotonic, view)
         payload = BasketballGameCardPayload(
             state=state,
             records=self._records(game),
             win_probability=live.meter.current(at),
-            bottom=live.panel.bottom(at.monotonic, view),
+            bottom=bottom,
             run=live.run.run(at.monotonic) if state.phase is BasketballPhase.LIVE else None,
             break_ends_at=self._halftime_ends(live.halftime),
             fouls=self._fouls_of(live, state.period),
+            just_scored=live.hold.greens(at.monotonic, live.panel.up(), view),
         )
         key = f"{game.id}:live"
         card = ScoreboardCard(
