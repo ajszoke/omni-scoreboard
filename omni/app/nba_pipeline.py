@@ -14,7 +14,8 @@ each once and in arrival order, through the game's own `BasketballFeedDeriver`, 
   it, aged from its own arrival and dropped `NbaCardPolicy.meter_expiry` past the delay, so it never knows more than
   the score), a halftime counting down to 15 minutes after the first halftime read (on the viewer's clock), and the
   bottom panel (`omni.app.nba_panel`):
-  the play queue and the stat rotation, its stat panels from the newest players' lines to have cleared the delay; and
+  the play queue and the stat rotation, its stat panels from the newest players' lines to have cleared the delay (the
+  duel without a player whose line shows six fouls, until the final); and
   each team's fouls in the period on the card (`omni.app.nba_fouls`), counted from the deriver's personal fouls as each
   lines read is taken in, and released with that read. Each game's count is kept while it's live
   (`omni.app.nba_fouls_store`), so a restart takes it up again from its first lines read, when that read agrees with

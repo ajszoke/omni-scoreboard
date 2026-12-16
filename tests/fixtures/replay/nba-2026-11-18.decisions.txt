@@ -1840,11 +1840,10 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   7072.1  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.293 proxy F 4.00 T 1.000 Q 0.500 | target 81.98% (league 100.00%, 81.98% within) | actual 81.25% | debt +0.72s (league -0.00s) | why: Lakers: favorite
   7084.1  panel   nba:balldontlie:21718141  players #1
   7084.1  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.293 proxy F 4.00 T 1.000 Q 0.500 | target 81.98% (league 100.00%, 81.98% within) | actual 82.35% | debt -1.44s (league -0.00s) | why: Lakers: favorite
-  7085.0  skip    nba:balldontlie:21718137: caption 158 (PersonalFoul) unseen (too late to start)
   7090.1  panel   nba:balldontlie:21718141  FreeThrow
   7096.1  down    nba:balldontlie:21718141:live  (ran its time, 48.0s)
   7096.1  up      nba:balldontlie:21718137:live  (rotation)
-  7096.1  panel   nba:balldontlie:21718137  FreeThrow
+  7096.1  panel   nba:balldontlie:21718137  FoulOut
   7096.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.177 proxy F 1.00 T 1.000 Q 0.500 | target 18.11% (league 100.00%, 18.11% within) | actual 71.73% | debt +5.37s (league -0.00s) | why: Pistons at Pelicans: in rotation
   7108.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   7108.1  up      nba:balldontlie:21718141:live  (rotation)
@@ -1852,6 +1851,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   7108.1  base    nba:balldontlie:21718141:live  (weighted) | G 0.287 proxy F 4.00 T 1.000 Q 0.500 | target 81.89% (league 100.00%, 81.89% within) | actual 78.95% | debt +6.22s (league -0.00s) | why: Lakers: favorite
   7120.1  panel   nba:balldontlie:21718141  FreeThrow
   7120.1  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.279 proxy F 4.00 T 1.000 Q 0.500 | target 82.06% (league 100.00%, 82.06% within) | actual 80.00% | debt +4.05s (league -0.00s) | why: Lakers: favorite
+  7130.0  skip    nba:balldontlie:21718137: caption 159 (FreeThrow) unseen (too late to start)
   7132.1  panel   nba:balldontlie:21718141  team box
   7132.1  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.279 proxy F 4.00 T 1.000 Q 0.500 | target 82.07% (league 100.00%, 82.07% within) | actual 80.95% | debt +1.90s (league -0.00s) | why: Lakers: favorite
   7144.1  panel   nba:balldontlie:21718141  players #1

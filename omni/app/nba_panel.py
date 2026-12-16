@@ -6,8 +6,9 @@ halves and the team rows keep alternating underneath. What it shows, in order:
 
 - **The play queue.** A caption released through the delay waits its turn. One alone holds a whole 12 s turn. While
   two or more wait, they run, each for 6 s, and the run lasts until nothing eligible waits; plays that arrive during
-  it join it. A timeout's caption and a ruling (a won challenge, a call taken back, a technical) hold a whole turn
-  even in a run. A play that holds a whole turn carries its players' lines, for its second half.
+  it join it. A timeout's caption, a ruling (a won challenge, a call taken back, a technical) and a foul-out hold a
+  whole turn even in a run. A play that holds a whole turn carries its players' lines, for its second half: a
+  foul-out's is the fouled-out player's, the last of it the live player panels show.
 - **A turnover never holds up another play.** It goes up only with no other caption waiting beside it: one with a
   play waiting behind it is set aside, and said so (`set_aside`). Up, it gives way to a play that comes along as a
   stat panel does, at the next half boundary once it has had a half.
@@ -18,7 +19,10 @@ halves and the team rows keep alternating underneath. What it shows, in order:
 - **The players' duel**: each team's players go by the size of their plus-minus, largest first whichever way it
   points (`by_plus_minus_size`). The players' panel first shows each team's first, then the next rank each time while
   no player's plus-minus has changed since the last showing; a change on either team (a basket, a free throw) starts
-  it over at the first, as does going past `PanelPolicy.player_ranks` or the longer roster.
+  it over at the first, as does going past `PanelPolicy.player_ranks` or the longer roster. A player who has fouled
+  out is no longer in it: the duel ranks the players still in the game (`PanelView.players`), by their lines, so a
+  board that began watching midway leaves them out too, and a correction back to five fouls brings them back. A
+  final's panel ranks every player: their lines are the game's story.
 - **A break** (`at_break`): the end of a quarter, the half, the end of regulation, an overtime's intermission, and the
   final. Every one goes through the same rule: no caption shows, and the rotation runs on as in play, the line score
   included. A final's card has a panel of its own, its rotation starting at the line score (the stack's best
@@ -54,11 +58,12 @@ from omni.cards.basketball import (
 )
 from omni.core.clock import MonotonicTime
 from omni.core.enum import HomeAway
-from omni.domain.basketball import BasketballPhase, BySide, PlayerLine
+from omni.domain.basketball import BasketballPhase, BySide, PlayerLine, eligible
 from omni.events.basketball import (
     BasketballCaption,
     CallReversed,
     ChallengeWon,
+    FoulOut,
     TechnicalFoul,
     TimeoutTaken,
     Turnover,
@@ -76,7 +81,7 @@ __all__ = [
     "whole_turn",
 ]
 
-_WHOLE_TURN = (TimeoutTaken, ChallengeWon, CallReversed, TechnicalFoul)
+_WHOLE_TURN = (TimeoutTaken, ChallengeWon, CallReversed, TechnicalFoul, FoulOut)
 
 # The phases a carded game rests in between plays: a period's end (the quarters', regulation's, an overtime's), the
 # half, and the final. A timeout isn't one: play is on around it, and its captions still show.
@@ -89,7 +94,9 @@ def at_break(phase: BasketballPhase) -> bool:
 
 
 def whole_turn(caption: BasketballCaption) -> bool:
-    """Whether a caption holds a whole turn even in a run, and has the longer bounds: a timeout, or a ruling."""
+    """Whether a caption holds a whole turn even in a run, and has the longer bounds: a timeout, a ruling, or a
+    foul-out, which stays true for the rest of the game and whose second half is the player's last line on the live
+    panels."""
     return isinstance(caption, _WHOLE_TURN)
 
 
@@ -152,12 +159,14 @@ class QueuedCaption:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PanelView:
     """What the card shows beside the panel this pass: whether play is on (a caption shows only then), whether a
-    timeout is on, each team's players' lines (None without them), and the arrival of the slate read on the card."""
+    timeout is on, each team's players' lines (None without them), the arrival of the slate read on the card, and
+    whether the game is final."""
 
     live: bool
     timeout: bool
     lines: BySide[tuple[PlayerLine, ...]] | None
     shown: MonotonicTime | None
+    final: bool = False
 
     @classmethod
     def of(
@@ -170,7 +179,18 @@ class PanelView:
     ) -> PanelView:
         """The view of a card in ``phase``: play is on unless it's at a break (`at_break`), the one rule every break
         goes through."""
-        return cls(live=not at_break(phase), timeout=timeout, lines=lines, shown=shown)
+        final = phase is BasketballPhase.FINAL
+        return cls(live=not at_break(phase), timeout=timeout, lines=lines, shown=shown, final=final)
+
+    @property
+    def players(self) -> BySide[tuple[PlayerLine, ...]] | None:
+        """Each team's players the players' panel ranks: until the final, those still in the game (`eligible`), a
+        player who fouled out left out for the rest of it; at the final, every one. The team box counts them all.
+        None without the lines."""
+        lines = self.lines
+        if lines is None or self.final:
+            return lines
+        return BySide(eligible(lines.away), eligible(lines.home))
 
 
 _Standing = dict[str, tuple[int, ...]]  # a team's plus-minus by name: a tuple, for players sharing a short name
@@ -403,7 +423,7 @@ class BottomPanelQueue:
         self._next = stat
         if stat is not StatPanel.PLAYER_LINES:
             return _Slot(halves=2, stat=stat)
-        lines = view.lines
+        lines = view.players
         assert lines is not None  # the players' panel is in the rotation only with the lines
         depth = min(self._policy.player_ranks, max(len(lines.away), len(lines.home)))
         moved = self._standing is not None and _moved(self._standing, lines)
@@ -440,10 +460,11 @@ class BottomPanelQueue:
             return BlankPanel()
         if slot.stat is StatPanel.LINE_SCORE or view.lines is None:
             return LineScorePanel()
-        away, home = view.lines.away, view.lines.home
         if slot.stat is StatPanel.TEAM_BOX:
-            return TeamBoxPanel.of(away, home)
-        return PlayerLinesPanel.ranked(slot.rank, away, home)
+            return TeamBoxPanel.of(view.lines.away, view.lines.home)
+        players = view.players
+        assert players is not None  # with the lines
+        return PlayerLinesPanel.ranked(slot.rank, players.away, players.home)
 
     # --- the card's halves ------------------------------------------------------------------------------------
 

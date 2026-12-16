@@ -1,8 +1,9 @@
 """The NBA live card's bottom panel: a play alone holds its turn (with its players' lines for its second half), two
-or more run 6 s each with no count drawn on any board, a timeout or a ruling holds a whole turn, the stat rotation in
-its order (the stat panels alone through a timeout, the line score alone without the players' lines), every change
-on the card's own half boundaries, a turnover that never holds up another play, and a caption that no confirmed frame
-carried by its latest start is dropped, never shown late."""
+or more run 6 s each with no count drawn on any board, a timeout, a ruling or a foul-out holds a whole turn, the stat
+rotation in its order (the stat panels alone through a timeout, the line score alone without the players' lines), the
+duel without a player who fouled out until the final, every change on the card's own half boundaries, a turnover that
+never holds up another play, and a caption that no confirmed frame carried by its latest start is dropped, never shown
+late."""
 
 from __future__ import annotations
 
@@ -38,6 +39,7 @@ from omni.events.basketball import (
     BasketballCaption,
     ChallengeWon,
     FieldGoalMade,
+    FoulOut,
     PersonalFoul,
     ShotValue,
     TimeoutTaken,
@@ -211,6 +213,67 @@ def test_a_change_while_the_duel_is_up_starts_the_next_showing_over() -> None:
     assert _players(card, 66, 108, _view(_scored(H))) == ["players 1", "players 0"]
 
 
+def _fouled_out(line: PlayerLine, fouls: int = 6) -> PlayerLine:
+    return dataclasses.replace(line, fouls=fouls)
+
+
+# The away team's player with the largest plus-minus has fouled out: his line reads six fouls.
+_OUT = BySide((_fouled_out(_AWAY[0]), *_AWAY[1:]), _HOME)
+
+
+def _duel(card: _Card, start: float, end: float, view: PanelView) -> list[tuple[int, str | None]]:
+    """Each showing of the players' panel from ``start`` to ``end``: its rank and the away player it shows."""
+    first = len(card.shown)
+    card.run(start, end, view)
+    showings: list[tuple[int, str | None]] = []
+    previous: BottomPanel | None = card.shown[first - 1][1] if first else None
+    for _, bottom in card.shown[first:]:
+        if isinstance(bottom, PlayerLinesPanel) and not isinstance(previous, PlayerLinesPanel):
+            away = bottom.players.away
+            showings.append((bottom.rank, away.name if away is not None else None))
+        previous = bottom
+    return showings
+
+
+@pytest.mark.parametrize("live", [True, False], ids=["in-play", "at-a-break"])
+def test_a_player_who_fouled_out_leaves_the_live_duel_by_his_line_alone(live: bool) -> None:
+    card = _Card()
+    card.up()
+    view = _view(_OUT, live=live)
+    assert view.players == BySide(_AWAY[1:], _HOME)
+    assert _duel(card, 0, 36 * 5, view) == [(0, "A.Away1"), (1, "A.Away2"), (2, None), (3, None), (4, None)]
+
+
+def test_the_final_s_duel_ranks_every_player_and_the_team_box_counts_a_fouled_out_one_all_game() -> None:
+    final = PanelView(live=False, timeout=False, lines=_OUT, shown=None, final=True)
+    assert final.players == _OUT
+    card = _Card()
+    card.up()
+    assert _duel(card, 0, 36 * 3, final) == [(0, "A.Away0"), (1, "A.Away1"), (2, "A.Away2")]
+    live = _Card()
+    live.up()
+    live.run(0, 24, _view(_OUT))
+    assert {bottom for at, bottom in live.shown if 12 <= at < 24} == {TeamBoxPanel.of(_OUT.away, _OUT.home)}
+
+
+def test_a_fouled_out_player_no_longer_counts_toward_the_longer_roster() -> None:
+    card = _Card(BottomPanelQueue(PanelPolicy(player_ranks=9)))
+    card.up()
+    lines = BySide((_fouled_out(_AWAY[0]), *_AWAY[1:]), _AWAY[:2])
+    assert [rank for rank, _ in _duel(card, 0, 36 * 4, _view(lines))] == [0, 1, 0, 1]
+
+
+def test_a_correction_back_to_five_fouls_puts_the_player_back_in_the_duel() -> None:
+    card = _Card()
+    card.up()
+    assert _duel(card, 0, 36, _view(_OUT)) == [(0, "A.Away1")]
+    corrected = BySide((_fouled_out(_AWAY[0], 5), *_AWAY[1:]), _HOME)
+    assert _view(corrected).players == corrected
+    # Back in the lines with no plus-minus changed, he takes his place in the order as the duel walks on.
+    assert _duel(card, 36, 36 * 5, _view(corrected)) == [(1, "A.Away1"), (2, "A.Away2"), (3, None), (4, None)]
+    assert _duel(card, 36 * 5, 36 * 6, _view(corrected)) == [(0, "A.Away0")]
+
+
 def test_through_a_timeout_the_stat_panels_rotate_and_without_lines_the_line_score_is_all() -> None:
     timeout = PanelView(live=True, timeout=True, lines=LINES, shown=PLAY.shown)
     card = _Card()
@@ -309,6 +372,19 @@ def test_a_timeout_and_a_ruling_hold_a_whole_turn_even_in_a_run() -> None:
     assert whole_turn(TimeoutTaken(side=H, left=5)) and not whole_turn(_basket(1))
 
 
+def test_a_foul_out_holds_a_whole_turn_even_in_a_run_and_carries_the_players_line_for_its_second_half() -> None:
+    fouled_out = dataclasses.replace(_shooter(2), fouls=6)
+    out = FoulOut(side=A, player=fouled_out.name)
+    card = _Card()
+    card.panel.offer(_queued(_basket(1), T0, order=1))
+    card.panel.offer(_queued(out, T0, order=2, players=(fouled_out,)))
+    card.panel.offer(_queued(_basket(3), T0, order=3))
+    card.up()
+    assert card.run(0, 36) == [(0, "A.Shooter1"), (6, "FoulOut"), (18, "A.Shooter3"), (24, "line score")]
+    assert {bottom for at, bottom in card.shown if 6 <= at < 18} == {CaptionPanel(caption=out, players=(fouled_out,))}
+    assert whole_turn(out) and not whole_turn(PersonalFoul(side=A, player=fouled_out.name, count=5))
+
+
 _TURNOVER = Turnover(side=H, player="H.Home1")
 
 
@@ -371,7 +447,8 @@ def test_every_break_goes_through_one_rule_play_on_only_while_live(phase: Basket
     breaks = {BasketballPhase.END_OF_PERIOD, BasketballPhase.HALFTIME, BasketballPhase.FINAL}
     assert at_break(phase) is (phase in breaks) and BREAKS == breaks  # a period's end covers Q1, Q3, regulation, OT
     view = PanelView.of(phase, timeout=False, lines=LINES, shown=None)
-    assert view == PanelView(live=not at_break(phase), timeout=False, lines=LINES, shown=None)
+    final = phase is BasketballPhase.FINAL
+    assert view == PanelView(live=not at_break(phase), timeout=False, lines=LINES, shown=None, final=final)
 
 
 def test_a_play_cut_by_a_break_or_past_its_hard_end_goes_and_the_rotation_takes_over() -> None:
@@ -560,6 +637,7 @@ def test_the_policy_s_bounds_and_the_rotation_s_order() -> None:
     assert policy.bounds(_basket(1)) == (60 * S, 90 * S)
     assert policy.bounds(PersonalFoul(side=A, player="A.B", count=1)) == (60 * S, 90 * S)
     assert policy.bounds(TimeoutTaken(side=A, left=3)) == (120 * S, 150 * S)
+    assert policy.bounds(FoulOut(side=A, player="A.B")) == (120 * S, 150 * S)
     assert [panel.following for panel in StatPanel] == [
         StatPanel.TEAM_BOX,
         StatPanel.PLAYER_LINES,

@@ -62,8 +62,9 @@ How the captions are told:
   as the and-one's (the last basket theirs, just before), claiming that foul, makes one caption of them, told just
   before the free throw, which keeps its own. Anything else tells the two as they'd have been told: a lines read
   with a change and none of the shooter's free throws, two free throws, the clock run past the and-one's window, the
-  next period, or the final. A foul by the other side read before the basket is told as it's read, and never joins
-  it.
+  next period, or the final. So does a foul that fouls its player out, whose foul-out is its own caption, told after
+  the basket and before the free throw. A foul by the other side read before the basket is told as it's read, and
+  never joins it.
 - **A free throw** that lands alone in its read is told as it lands (`FreeThrow`), numbered among its shooter's
   free throws on the trip. Once two of a trip's free throws land in one read, the whole trip is held and told when
   it ends, one `FreeThrows` a shooter, counting every free throw of the trip, those told already among them.
@@ -74,10 +75,13 @@ How the captions are told:
   technical's (`TechnicalFoul`), charged to the other side. A lone free throw that follows its side's last trip,
   by the shooter who had just one free throw under a foul on it (a foul gives two or three), is that trip's, posted
   late. A flagrant reads like a common foul in the bonus, so none is told.
-- **A personal foul** is a line's fouls up by one. One down is a call taken back (`CallReversed`): alone, with a
-  block added, or with a turnover taken off. Other counts corrected down are no caption. Each foul and each call taken
-  back is also counted for its side (`FoulCall`), in the period of the read that showed it, however its caption is
-  told (a call taken back in a won challenge's stoppage is told in the challenge's caption).
+- **A personal foul** is a line's fouls up by one. The line's sixth fouls the player out (`FoulOut`), told in the
+  foul's place, an offensive foul's included; a count runs the whole game, overtime included. One down is a call
+  taken back (`CallReversed`): alone, with a block added, or with a turnover taken off; a sixth taken back is told
+  that way too, and the line, back to five, has the player in the game again. Other counts corrected down are no
+  caption. Each foul (the sixth too) and each call taken back is also counted for its side (`FoulCall`), in the
+  period of the read that showed it, however its caption is told (a call taken back in a won challenge's stoppage is
+  told in the challenge's caption).
 - **A turnover** is a line's turnovers up by one, less the offensive fouls among them: a line whose fouls rose with
   its turnovers committed an offensive foul, told once, as the foul. It's paired with a steal only when the read
   leaves no doubt: the side's one turnover there, and on the other side exactly one steal. Otherwise it's told
@@ -120,6 +124,7 @@ from omni.events.basketball import (
     CallReversed,
     ChallengeWon,
     FieldGoalMade,
+    FoulOut,
     FreeThrow,
     FreeThrows,
     PersonalFoul,
@@ -127,6 +132,7 @@ from omni.events.basketball import (
     TechnicalFoul,
     TimeoutTaken,
     Turnover,
+    personal_foul,
 )
 
 __all__ = [
@@ -361,7 +367,7 @@ class _AndOne:
     assister: RosterLine | None
     assist_open: bool
     fouler: PlayerKey
-    foul: PersonalFoul
+    foul: PersonalFoul | FoulOut
     foul_seen: _Seen
     pending: _Foul
     read: int
@@ -815,7 +821,7 @@ class BasketballFeedDeriver:
                     continue
                 count = change.roster.line.fouls - change.fouls + n + 1
                 foul_seen = seen(_Play.FOUL, change.key, n)
-                foul = PersonalFoul(side=change.side, player=change.name, count=count)
+                foul = personal_foul(change.side, change.name, count)
                 out.tell(foul, foul_seen, players=self._lines_of(change.key))
                 if change.turnovers <= 0:  # an offensive foul gives no free throws
                     self._fouls.append(_Foul(change.side, foul_seen))
@@ -957,7 +963,7 @@ class BasketballFeedDeriver:
     ) -> None:
         """Hold ``basket`` with ``fouler``'s foul in this read until the shooter's next change (`_AndOne`)."""
         foul_seen = seen(_Play.FOUL, fouler.key, 0)
-        foul = PersonalFoul(side=fouler.side, player=fouler.name, count=fouler.roster.line.fouls)
+        foul = personal_foul(fouler.side, fouler.name, fouler.roster.line.fouls)
         pending = _Foul(fouler.side, foul_seen)
         held = _AndOne(
             basket, assister, assist_open, fouler.key, foul, foul_seen, pending, self._lines_reads, self._changed_reads
@@ -974,11 +980,12 @@ class BasketballFeedDeriver:
 
     def _join(self, shooter: _Shooter, shots: int, out: _Out) -> None:
         """A shooter's free throw landing as an and-one's: with the basket held for it, one free throw claiming its
-        foul makes one caption of the two (told before the free throw); anything else tells them apart."""
+        foul makes one caption of the two (told before the free throw); anything else tells them apart, and so does a
+        foul that fouled its player out, which is news of its own."""
         and_one = next((each for each in self._and_ones if each.basket.shooter == shooter.key), None)
         if and_one is None:
             return
-        if shots != 1 or shooter.foul is not and_one.pending:
+        if shots != 1 or shooter.foul is not and_one.pending or isinstance(and_one.foul, FoulOut):
             self._apart(and_one, out)
             return
         self._and_ones.remove(and_one)

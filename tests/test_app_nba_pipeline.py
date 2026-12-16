@@ -44,7 +44,7 @@ from omni.domain.basketball import (
 from omni.domain.basketball_reads import LinesRead, PlayerKey, RosterLine, SlateRead
 from omni.domain.breaks import BreakKind
 from omni.domain.contest import TeamGame
-from omni.events.basketball import FieldGoalMade, FreeThrow, ShotValue, TimeoutTaken, scoring_side
+from omni.events.basketball import FieldGoalMade, FoulOut, FreeThrow, ShotValue, TimeoutTaken, scoring_side
 from omni.panels.geometry import geometry_for
 from omni.policy.leverage import ModelStatus
 from omni.preferences.favorites import Favorites
@@ -604,6 +604,76 @@ def test_a_timeout_s_caption_holds_its_turn_and_the_stat_panels_rotate_while_it_
     board.run(31)
     assert board.pipeline._live[_game().id].open == set()
     assert board.card().payload.state.timeout is None  # type: ignore[union-attr]
+
+
+def _star(fouls: int) -> PlayerLine:
+    """UTA's player with the largest plus-minus, with ``fouls`` personal fouls."""
+    return _line("A.Star", 3, plus_minus=-12, fouls=fouls)
+
+
+def _panels(board: _Board, seconds: int, kind: str = "live", occurrence: int = 1) -> list[tuple[float, str]]:
+    """A card on the board for ``seconds``, a refresh and a confirmed frame each second: each change of its panel, as
+    when (seconds since T0) and its words, a caption by its kind and the players it carries, the players' panel by
+    the away player it shows."""
+    changes: list[tuple[float, str]] = []
+    for _ in range(seconds):
+        board.refresh(S)
+        board.show(occurrence, kind=kind)
+        bottom = board.bottom_of(kind)
+        if isinstance(bottom, CaptionPanel):
+            word = " ".join((type(bottom.caption).__name__, *(line.name for line in bottom.players)))
+        elif isinstance(bottom, PlayerLinesPanel):
+            away = bottom.players.away
+            word = f"players {bottom.rank} {away.name if away is not None else '-'}"
+        else:
+            word = type(bottom).__name__
+        if not changes or changes[-1][1] != word:
+            changes.append(((board.clock.now() - T0).total_seconds(), word))
+    return changes
+
+
+def test_a_sixth_foul_shows_as_a_foul_out_for_a_whole_turn_and_its_player_leaves_the_live_duel() -> None:
+    board = _Board()
+    board.slate(_state())
+    bench, home = _line("A.Bench", 1, plus_minus=4), _line("H.Home", 0, plus_minus=2)
+    board.players((1, A, _star(5)), (2, A, bench), (3, H, home))
+    board.refresh(31 * S)
+    board.show()
+    board.players((1, A, _star(6)))  # read at 31 s: his sixth foul, which clears the delay at 61 s
+    board.slate(_state())
+    assert _panels(board, 80) == [
+        (32, "LineScorePanel"),
+        (43, "TeamBoxPanel"),
+        (55, "players 0 A.Star"),
+        (61, "players 0 A.Bench"),  # his sixth foul released: he's out of the duel at once
+        (67, "FoulOut A.Star"),  # a whole turn, his line with its six fouls for the second half
+        (79, "LineScorePanel"),
+        (91, "TeamBoxPanel"),
+        (103, "players 0 A.Bench"),
+    ]
+    assert board.pipeline._live[_game().id].panel.up() is None
+    assert _fouls(board) == BySide(6, 0)  # the sixth counts toward the team's fouls as any foul does
+    board.run(20)
+    assert board.bottom() == TeamBoxPanel.of((_star(6), bench), (home,))  # the team's box still counts his line
+    board.slate(_state(FINAL, period=4, clock=None, scores=(101, 99)))
+    board.refresh(S)
+    board.refresh(30 * S)
+    assert [word for _, word in _panels(board, 36, "final", 5)][-1] == "players 0 A.Star"  # the final's duel has him
+
+
+def test_a_player_fouled_out_before_the_board_began_watching_never_shows_in_its_live_duel() -> None:
+    board = _Board()
+    board.slate(_state(period=3, clock=3000))
+    bench, home = _line("A.Bench", 1, plus_minus=4), (_line("H.Home", 0, plus_minus=2), _line("H.Sub", 0, plus_minus=1))
+    board.players((1, A, _star(6)), (2, A, bench), (3, H, home[0]), (4, H, home[1]), period=3, clock=3000)  # baseline
+    board.refresh(31 * S)
+    board.show()
+    words = [word for _, word in _panels(board, 36 * 3)]
+    assert [word for word in words if word.startswith("players")] == [
+        "players 0 A.Bench",
+        "players 1 -",
+        "players 0 A.Bench",  # two ranks deep, as the home side's two are
+    ]
 
 
 @pytest.mark.parametrize(
