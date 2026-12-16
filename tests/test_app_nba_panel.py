@@ -6,6 +6,7 @@ carried by its latest start is dropped, never shown late."""
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from datetime import timedelta
 
@@ -160,6 +161,50 @@ def test_the_players_panel_walks_no_deeper_than_its_policy_or_the_longer_roster(
         "players 0",
         "players 1",
     ]
+
+
+def _players(card: _Card, start: float, end: float, view: PanelView = PLAY) -> list[str]:
+    return [word for _, word in card.run(start, end, view) if word.startswith("players")]
+
+
+def _view(lines: BySide[tuple[PlayerLine, ...]], *, live: bool = True) -> PanelView:
+    return PanelView(live=live, timeout=False, lines=lines, shown=PLAY.shown)
+
+
+def _scored(side: HomeAway) -> BySide[tuple[PlayerLine, ...]]:
+    """The lines after a basket that moved one of ``side``'s players' plus-minus, the last of them, by two."""
+    team = LINES[side]
+    moved = (*team[:-1], dataclasses.replace(team[-1], plus_minus=team[-1].plus_minus + 2))
+    return BySide(moved, LINES.home) if side is A else BySide(LINES.away, moved)
+
+
+@pytest.mark.parametrize("live", [True, False], ids=["in-play", "at-a-break"])
+@pytest.mark.parametrize("side", [A, H], ids=["away", "home"])
+def test_the_duel_walks_down_while_no_plus_minus_changes_and_starts_over_once_one_does(
+    side: HomeAway, live: bool
+) -> None:
+    card = _Card()
+    card.up()
+    held = _view(LINES, live=live)
+    assert _players(card, 0, 72, held) == ["players 0", "players 1"]  # each showing the next rank, the values held
+    # Either team's change starts it over at the first, then it walks on from there while the new values hold.
+    assert _players(card, 72, 180, _view(_scored(side), live=live)) == ["players 0", "players 1", "players 2"]
+
+
+def test_a_player_new_to_the_lines_has_no_plus_minus_that_changed() -> None:
+    card = _Card()
+    card.up()
+    assert _players(card, 0, 72) == ["players 0", "players 1"]
+    newcomer = dataclasses.replace(_AWAY[0], name="A.Newcomer", plus_minus=0)
+    assert _players(card, 72, 108, _view(BySide((*_AWAY, newcomer), _HOME))) == ["players 2"]
+
+
+def test_a_change_while_the_duel_is_up_starts_the_next_showing_over() -> None:
+    """The values a showing is measured against are the ones it went up with, not the ones it ended on."""
+    card = _Card()
+    card.up()
+    assert _players(card, 0, 66) == ["players 0", "players 1"]  # the second showing went up at 60, and runs on
+    assert _players(card, 66, 108, _view(_scored(H))) == ["players 1", "players 0"]
 
 
 def test_through_a_timeout_the_stat_panels_rotate_and_without_lines_the_line_score_is_all() -> None:

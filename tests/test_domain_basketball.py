@@ -26,7 +26,9 @@ from omni.domain.basketball import (
     best_player,
     by_impact,
     by_plus_minus,
+    by_plus_minus_size,
     full_clock,
+    game_score,
     game_score_terms,
     period_label,
     period_ordinal,
@@ -334,6 +336,18 @@ def test_players_order_by_plus_minus_with_points_breaking_a_tie() -> None:
     assert best_player([sharpe, grant, camara]) is camara  # not the top scorer
     assert best_player([grant, sharpe]) is sharpe  # level at -12: the higher points
     assert best_player([]) is None
+
+
+def test_the_duel_orders_players_by_the_size_of_their_plus_minus_then_game_score_then_minutes() -> None:
+    swung = player("G.Big", -15, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, minutes=8)  # the largest, the way it points
+    better = player("B.Minus", -9, 4, 6, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, minutes=20)  # Game Score 6.3
+    worse = player("A.Plus", 9, 2, 4, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, minutes=20)  # 2.9: a plus no better for it
+    level = (1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0)  # every one 2 PTS on 1/2 and a rebound: Game Score alike
+    longer, shorter = player("C.Long", 4, *level, minutes=30), player("D.Short", -4, *level, minutes=12)
+    unknown, twin = player("E.Unknown", 4, *level), player("F.Twin", -4, *level)  # minutes not known: none
+    assert game_score(better) > game_score(worse) and game_score(longer) == game_score(unknown)
+    given = [unknown, twin, shorter, longer, worse, better, swung]
+    assert by_plus_minus_size(given) == (swung, better, worse, longer, shorter, unknown, twin)  # then as given
 
 
 def test_a_team_box_sums_its_players() -> None:

@@ -84,11 +84,11 @@ def test_a_game_payload_takes_what_goes_with_its_moment(phase: BasketballPhase, 
     assert payload.records == BySide(None, None)
 
 
-def test_player_lines_walk_each_teams_plus_minus_order() -> None:
+def test_player_lines_walk_each_teams_order_by_the_size_of_the_plus_minus() -> None:
     top = PlayerLinesPanel.ranked(0, POR_Q3, MIN_Q3).players
-    assert (top[A].name, top[H].name) == ("T.Camara", "A.Edwards")  # type: ignore[union-attr]
+    assert (top[A].name, top[H].name) == ("J.Holiday", "A.Edwards")  # type: ignore[union-attr]  # -11, +15
     second = PlayerLinesPanel.ranked(1, POR_Q3, MIN_Q3).players
-    assert (second[A].name, second[H].name) == ("D.Avdija", "R.Gobert")  # type: ignore[union-attr]
+    assert (second[A].name, second[H].name) == ("S.Sharpe", "R.Gobert")  # type: ignore[union-attr]  # -9, +12
     past = PlayerLinesPanel.ranked(6, POR_Q3, MIN_Q3[:7])
     assert past.players == BySide(None, None)  # neither team has a seventh player
 

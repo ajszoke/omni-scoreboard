@@ -49,14 +49,14 @@ reaches its second half; one in a run is gone at its first half's end.
   row 40; a break shows its words instead (``END`` over ``1st``, ``HALF`` over ``12:35``, ``FINAL`` over ``2OT``).
   In the panel: the line score by default (the period under way, or just finished, gold; no period gold at the half
   or a final); a caption, NFL's way, a headline in the event's tone over a white detail line; the two teams' box-score
-  lines; or one player a team, away over home, from each team's plus-minus order, the minutes and the stats scrolling
-  when they overflow (``J.Grant +8 31 MIN 4 STL 9 PTS 4/10 2 AST``). A play's caption held a whole turn shows its
-  players in its second half, each by name, plus-minus and stats, sized to fit: the headline over the one player
-  (``D.Clingan -6 4 PF 1 TO``), or the main player over the second, each beside its club's code in the color the play
-  gives the club, green for the side that won the play and red for the side that lost it: a steal's stealer green over
-  the player who lost the ball red (``MIN N.Reid +5 2 STL 11 PTS`` over ``POR D.Clingan -6 3 TO 3 PF``), a basket's
-  scorer and assister both green. A break (a period's end, the half, the final) has no caption: the line score, the box
-  scores and the players rotate on under the break's words.
+  lines; or one player a team, away over home, the duel's rank in each team's order by the size of the plus-minus
+  (`by_plus_minus_size`), the minutes and the stats scrolling when they overflow (``J.Grant +8 31 MIN 4 STL 9 PTS 4/10 2
+  AST``). A play's caption held a whole turn shows its players in its second half, each by name, plus-minus and stats,
+  sized to fit: the headline over the one player (``D.Clingan -6 4 PF 1 TO``), or the main player over the second, each
+  beside its club's code in the color the play gives the club, green for the side that won the play and red for the side
+  that lost it: a steal's stealer green over the player who lost the ball red (``MIN N.Reid +5 2 STL 11 PTS`` over ``POR
+  D.Clingan -6 3 TO 3 PF``), a basket's scorer and assister both green. A break (a period's end, the half, the final)
+  has no caption: the line score, the box scores and the players rotate on under the break's words.
 - stack_64x64 : 20-row team rows; the clock pinned left on row 40 and the period pinned right, in the clock's 6x10 with
   its suffix in 4x6 (or the pips, or the overtime); row 50 blank, and two 4x6 lines under it. The code is 6x10
   with two-digit scores and 5x7 from 100; the record is 4x6 at any score, under the code with two blank rows below the

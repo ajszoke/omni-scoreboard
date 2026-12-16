@@ -991,7 +991,7 @@ def test_a_finals_rotation_draws_its_stat_panels_the_stack_its_best_players_in_t
     box = dataclasses.replace(first, bottom=TeamBoxPanel.of(POR_Q3, MIN_Q3))
     assert _bottom(box)[:2] == ["FG%", "44-54"] and "FG%" in _texts(box, QUAD)  # the box score, on both boards
     players = dataclasses.replace(first, bottom=PlayerLinesPanel.ranked(1, POR_Q3, MIN_Q3))
-    assert _bottom(players)[0] == "D.Avdija " and "R.Gobert" in _texts(players, QUAD)  # a rank's players, by name
+    assert _bottom(players)[0] == "S.Sharpe " and "R.Gobert" in _texts(players, QUAD)  # a rank's players, by name
     single = _texts(players, SINGLE)
     assert single == _texts(first, SINGLE)  # the single has no panel: its final reads alike whatever is up
 

@@ -47,7 +47,9 @@ __all__ = [
     "best_player",
     "by_impact",
     "by_plus_minus",
+    "by_plus_minus_size",
     "full_clock",
+    "game_score",
     "game_score_terms",
     "period_label",
     "period_ordinal",
@@ -343,6 +345,11 @@ def game_score_terms(line: PlayerLine) -> dict[BoxStat, int]:
     }
 
 
+def game_score(line: PlayerLine) -> int:
+    """A player's Hollinger Game Score, in tenths of a point: the sum of its shares (`game_score_terms`)."""
+    return sum(game_score_terms(line).values())
+
+
 def by_impact(line: PlayerLine) -> tuple[BoxStat, ...]:
     """A player's stats, most impactful to their plus-minus first, by their shares of the Game Score.
 
@@ -366,6 +373,13 @@ def by_impact(line: PlayerLine) -> tuple[BoxStat, ...]:
 def by_plus_minus(lines: Iterable[PlayerLine]) -> tuple[PlayerLine, ...]:
     """Players best plus-minus first, the higher points breaking a tie (then the order given)."""
     return tuple(sorted(lines, key=lambda line: (-line.plus_minus, -line.points)))
+
+
+def by_plus_minus_size(lines: Iterable[PlayerLine]) -> tuple[PlayerLine, ...]:
+    """Players by the size of their plus-minus, largest first whichever way it points: the players the game has
+    swung with most, for or against. A tie goes to the higher Game Score (`game_score`), then to the more minutes
+    played (not known counting as none), then to the order given."""
+    return tuple(sorted(lines, key=lambda line: (-abs(line.plus_minus), -game_score(line), -(line.minutes or 0))))
 
 
 def best_player(lines: Iterable[PlayerLine]) -> PlayerLine | None:

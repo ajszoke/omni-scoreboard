@@ -40,7 +40,7 @@ from omni.domain.basketball import (
     StandingRanks,
     TeamBox,
     best_player,
-    by_plus_minus,
+    by_plus_minus_size,
 )
 from omni.events.basketball import BasketballCaption, PlayerRole
 
@@ -115,8 +115,8 @@ class TeamBoxPanel:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PlayerLinesPanel:
-    """One player from each team at the same place in its plus-minus order (``rank`` 0 for the best), away and
-    home; a side is None when it has no player that far down."""
+    """One player from each team at the same place in its order by the size of the plus-minus (``rank`` 0 for the
+    largest, `by_plus_minus_size`), away and home; a side is None when it has no player that far down."""
 
     rank: int
     players: BySide[PlayerLine | None]
@@ -127,10 +127,10 @@ class PlayerLinesPanel:
 
     @classmethod
     def ranked(cls, rank: int, away: Sequence[PlayerLine], home: Sequence[PlayerLine]) -> PlayerLinesPanel:
-        """Each team's player at ``rank`` in its plus-minus order, points breaking a tie."""
+        """Each team's player at ``rank`` in its order by the size of the plus-minus."""
 
         def at(lines: Sequence[PlayerLine]) -> PlayerLine | None:
-            order = by_plus_minus(lines)
+            order = by_plus_minus_size(lines)
             return order[rank] if 0 <= rank < len(order) else None
 
         return cls(rank=rank, players=BySide(at(away), at(home)))
