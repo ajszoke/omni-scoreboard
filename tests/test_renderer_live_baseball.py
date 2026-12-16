@@ -70,7 +70,7 @@ REGISTRY = MlbTeamRegistry.from_color_file()  # the real palette, so a render sh
 AWAY_COLOR = DEFAULT_CONTRAST_POLICY.lift(LOGO_ALT_COLOR[115])
 HOME_COLOR = DEFAULT_CONTRAST_POLICY.lift(LOGO_BASE_COLOR[119])  # LAD's bar: Dodger blue
 WHITE = RGBColor(255, 255, 255)
-YELLOW = RGBColor(255, 215, 0)  # game-state color: count, outs, bases, stat lines
+YELLOW = RGBColor(255, 215, 0)  # game-state color: count, outs, bases
 DIM = RGBColor(60, 60, 60)  # spent / empty markers
 THIN = "\N{THIN SPACE}"  # U+2009, the 2px statline separator
 
@@ -194,7 +194,7 @@ def test_draw_op_quad_128x64() -> None:
     assert stat_op.text == f"6.1IP{THIN}7K"  # IP + K only, drawn whole beside the name
     assert stat_op.color == STATS_TEAL  # the teal of every card's player stats
     assert {(0, 54, "3."), (18, 54, "Betts"), (51, 57, f"2-4{THIN}RBI")} <= texts  # batter: name + a fitting statline
-    assert next(t for t in canvas.texts() if t.y == 57).color == YELLOW  # the batter's stats stay yellow
+    assert next(t for t in canvas.texts() if t.y == 57).color == STATS_TEAL  # the batter's too
     # Pitch stacked in two right-anchored rows below the state module: the game pitch count on top,
     # the current pitch below, both ending on the board's right edge.
     assert (_PITCH_RIGHT - text_width("P:95", "4x6"), _PITCH_COUNT_Y, "P:95") in texts

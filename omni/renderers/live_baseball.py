@@ -296,10 +296,9 @@ class LiveBaseballRenderer:
         """The bottom strip: the pitcher's line, then the batter's, each flush to the left edge.
 
         ``P:`` leads the pitcher and the lineup spot (``4.``) the batter; the name is white and the
-        stat line beside it a size smaller, the pitcher's in the stats teal and the batter's yellow. The
-        pitcher sits just under the pitch lane, the batter flush to the board bottom. The live pitch has
-        its own lane above the strip, so neither row reserves room for it. Drawn only on a live at-bat
-        (skipped on a break).
+        stat line beside it a size smaller, in the stats teal. The pitcher sits just under the pitch lane,
+        the batter flush to the board bottom. The live pitch has its own lane above the strip, so neither
+        row reserves room for it. Drawn only on a live at-bat (skipped on a break).
         """
         pitcher = payload.pitcher
         if pitcher is not None:
@@ -311,7 +310,6 @@ class LiveBaseballRenderer:
                 stats,
                 y=43,
                 right=_STRIP_RIGHT,
-                stats_color=STATS_TEAL,
                 now=now,
                 marquee=marquee,
             )
@@ -324,7 +322,6 @@ class LiveBaseballRenderer:
                 self._batter_line(batter),
                 y=54,
                 right=_STRIP_RIGHT,
-                stats_color=_YELLOW,
                 now=now,
                 marquee=marquee,
             )
@@ -358,11 +355,10 @@ class LiveBaseballRenderer:
         *,
         y: int,
         right: int,
-        stats_color: RGBColor,
         now: datetime,
         marquee: Marquee,
     ) -> None:
-        """A strip line: ``leader`` and ``name`` in white, then ``stats`` in ``stats_color``, a size smaller."""
+        """A strip line: ``leader`` and ``name`` in white, then ``stats`` in the stats teal a size smaller beside it."""
         draw_name_with_stats(
             canvas,
             name,
@@ -372,7 +368,7 @@ class LiveBaseballRenderer:
             y=y,
             right=right,
             name_color=_WHITE,
-            stats_color=stats_color,
+            stats_color=STATS_TEAL,
             now=now,
             marquee=marquee,
         )
