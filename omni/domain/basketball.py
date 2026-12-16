@@ -8,8 +8,7 @@ Beside the state sit the numbers the cards draw: a club's record and standing ra
 each player's box-score line (as the stat rows carry it), a team's box summed from its players, and a scoring run.
 
 A player's sixth personal foul (`FOUL_LIMIT`) puts them out of the game, and their line says so
-(`PlayerLine.fouled_out`), so a board that began watching midway knows it as well as one that saw the foul. The
-players still in it are `eligible`.
+(`PlayerLine.fouled_out`), so a board that began watching midway knows it as well as one that saw the foul.
 
 A player's stats are ranked for their line by Hollinger's Game Score (`by_impact`): each stat the board shows
 carries its terms of the score, and the ones that moved the player's plus-minus's way lead, unless the plus-minus is
@@ -52,7 +51,6 @@ __all__ = [
     "by_impact",
     "by_plus_minus",
     "by_plus_minus_size",
-    "eligible",
     "full_clock",
     "game_score",
     "game_score_terms",
@@ -391,11 +389,6 @@ def by_plus_minus_size(lines: Iterable[PlayerLine]) -> tuple[PlayerLine, ...]:
     swung with most, for or against. A tie goes to the higher Game Score (`game_score`), then to the more minutes
     played (not known counting as none), then to the order given."""
     return tuple(sorted(lines, key=lambda line: (-abs(line.plus_minus), -game_score(line), -(line.minutes or 0))))
-
-
-def eligible(lines: Iterable[PlayerLine]) -> tuple[PlayerLine, ...]:
-    """The players still in the game, in the order given: every one but those who have fouled out."""
-    return tuple(line for line in lines if not line.fouled_out)
 
 
 def best_player(lines: Iterable[PlayerLine]) -> PlayerLine | None:

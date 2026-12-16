@@ -27,7 +27,6 @@ from omni.domain.basketball import (
     by_impact,
     by_plus_minus,
     by_plus_minus_size,
-    eligible,
     full_clock,
     game_score,
     game_score_terms,
@@ -261,11 +260,9 @@ def test_a_player_lines_minutes_are_not_known_until_given() -> None:
     assert PlayerLine(**_GOOD, minutes=0).minutes == 0  # a player yet to play: known, and none
 
 
-def test_a_sixth_foul_puts_a_player_out_and_the_players_still_in_keep_their_order() -> None:
-    lines = tuple(PlayerLine(**{**_GOOD, "name": f"P.Player{fouls}", "fouls": fouls}) for fouls in (5, 6, 0, 6, 1))
-    assert [line.fouled_out for line in lines] == [False, True, False, True, False]
-    assert [line.name for line in eligible(lines)] == ["P.Player5", "P.Player0", "P.Player1"]
-    assert eligible(()) == ()
+def test_a_sixth_foul_puts_a_player_out() -> None:
+    lines = tuple(PlayerLine(**{**_GOOD, "fouls": fouls}) for fouls in (0, 5, 6))
+    assert [line.fouled_out for line in lines] == [False, False, True]
 
 
 # --- Game Score: a player's stats by their impact -------------------------------------------------------------

@@ -628,6 +628,12 @@ class BasketballFeedDeriver:
         self._lines_reads = 0
         self._changed_reads = 0
 
+    @property
+    def foul_outs_held(self) -> tuple[FoulOut, ...]:
+        """The foul-outs held with an and-one's basket (`_AndOne`), still to be told: the panel keeps their players in
+        the game until they've had their turn."""
+        return tuple(and_one.foul for and_one in self._and_ones if isinstance(and_one.foul, FoulOut))
+
     def read(self, read: BasketballRead, *, catch_up: bool = False) -> FeedUpdate:
         """Take the game's next read, and say what it told. ``catch_up`` marks a read that follows a gap in the feed
         (an outage's catch-up): the timeouts of its period may have gone unseen, so its order is unknown."""

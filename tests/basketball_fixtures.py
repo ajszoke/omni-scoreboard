@@ -49,7 +49,6 @@ from omni.domain.basketball import (
     PlayerLine,
     ScoringRun,
     StandingRanks,
-    eligible,
 )
 from omni.domain.contest import TeamGame
 from omni.events.basketball import (
@@ -255,8 +254,6 @@ MIN_Q3 = (
     _P("N.Reid", 4, 4, 8, 2, 4, 1, 2, 1, 3, 2, 0, 1, 1, 1, minutes=14),
     _P("M.Conley", 3, 2, 4, 2, 3, 0, 0, 0, 1, 6, 1, 0, 0, 1, minutes=18),
 )
-# The same game with Holiday, POR's largest plus-minus, fouled out: his line reads six fouls.
-_POR_Q3_HOLIDAY_OUT = (*POR_Q3[:5], replace(POR_Q3[5], fouls=6))
 # The same game at the half (51-59).
 POR_HALF = (
     _P("D.Avdija", 2, 5, 9, 1, 3, 2, 2, 1, 4, 3, 1, 0, 1, 1, minutes=18),
@@ -789,10 +786,11 @@ SPECIMENS: tuple[Specimen, ...] = (
         profiles=_NO_SINGLE,
         moments=(1.0, 11.5),
     ),
-    # Holiday, POR's largest plus-minus, has fouled out: the live duel's first showing goes to Sharpe, next in line.
+    # Holiday, POR's largest plus-minus, has fouled out and his foul-out has had its turn: the live duel's first
+    # showing goes to Sharpe, next in line.
     Specimen(
         "live-player-lines-fouled-out",
-        _timeout(PlayerLinesPanel.ranked(0, eligible(_POR_Q3_HOLIDAY_OUT), eligible(MIN_Q3))),
+        _timeout(PlayerLinesPanel.ranked(0, POR_Q3[:5], MIN_Q3)),
         _TO_NOW,
         profiles=_NO_SINGLE,
         moments=(1.0, 11.5),

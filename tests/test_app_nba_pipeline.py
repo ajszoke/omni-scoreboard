@@ -611,11 +611,13 @@ def _star(fouls: int) -> PlayerLine:
     return _line("A.Star", 3, plus_minus=-12, fouls=fouls)
 
 
-def _panels(board: _Board, seconds: int, kind: str = "live", occurrence: int = 1) -> list[tuple[float, str]]:
-    """A card on the board for ``seconds``, a refresh and a confirmed frame each second: each change of its panel, as
-    when (seconds since T0) and its words, a caption by its kind and the players it carries, the players' panel by
-    the away player it shows."""
-    changes: list[tuple[float, str]] = []
+def _panels(
+    board: _Board, seconds: int, kind: str = "live", occurrence: int = 1, so_far: list[tuple[float, str]] | None = None
+) -> list[tuple[float, str]]:
+    """A card on the board for ``seconds``, a refresh and a confirmed frame each second: each change of its panel (after
+    ``so_far``'s), as when (seconds since T0) and its words, a caption by its kind and the players it carries, the
+    players' panel by the away player it shows."""
+    changes: list[tuple[float, str]] = so_far if so_far is not None else []
     for _ in range(seconds):
         board.refresh(S)
         board.show(occurrence, kind=kind)
@@ -644,12 +646,11 @@ def test_a_sixth_foul_shows_as_a_foul_out_for_a_whole_turn_and_its_player_leaves
     assert _panels(board, 80) == [
         (32, "LineScorePanel"),
         (43, "TeamBoxPanel"),
-        (55, "players 0 A.Star"),
-        (61, "players 0 A.Bench"),  # his sixth foul released: he's out of the duel at once
+        (55, "players 0 A.Star"),  # his sixth foul clears the delay at 61 s: the showing keeps him
         (67, "FoulOut A.Star"),  # a whole turn, his line with its six fouls for the second half
         (79, "LineScorePanel"),
         (91, "TeamBoxPanel"),
-        (103, "players 0 A.Bench"),
+        (103, "players 0 A.Bench"),  # the caption has had its turn: he's out, and the duel starts over
     ]
     assert board.pipeline._live[_game().id].panel.up() is None
     assert _fouls(board) == BySide(6, 0)  # the sixth counts toward the team's fouls as any foul does
@@ -659,6 +660,39 @@ def test_a_sixth_foul_shows_as_a_foul_out_for_a_whole_turn_and_its_player_leaves
     board.refresh(S)
     board.refresh(30 * S)
     assert [word for _, word in _panels(board, 36, "final", 5)][-1] == "players 0 A.Star"  # the final's duel has him
+
+
+def test_a_foul_out_held_with_an_and_one_keeps_its_player_in_the_duel_until_it_has_had_its_turn() -> None:
+    """The lines that showed the sixth foul clear the delay before its caption: the deriver holds it with the basket
+    until the shooter's free throw, read late here, and then it's inside the delay."""
+    board = _Board()
+    board.slate(_state())
+    board.players((1, A, _star(5)), (2, A, _line("A.Bench", 1, plus_minus=1)), (3, H, _line("H.Shooter", 0)))
+    board.refresh(31 * S)
+    board.show()
+    board.slate(_state(scores=(10, 10)))  # 31 s: the score first
+    words = _panels(board, 5)
+    board.players((1, A, _star(6)), (3, H, _line("H.Shooter", 1)))  # 36 s: the basket, and the sixth foul it drew
+    board.slate(_state(scores=(10, 10)))
+    _panels(board, 40, so_far=words)  # his line clears the delay at 66 s, its foul-out still held
+    assert board.pipeline._live[_game().id].deriver.foul_outs_held == (FoulOut(side=A, player="A.Star"),)
+    board.players((3, H, player("H.Shooter", 0, 1, 2, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0)))  # 76 s: the free throw
+    board.slate(_state(scores=(10, 11)))
+    _panels(board, 75, so_far=words)
+    assert words == [
+        (32, "LineScorePanel"),
+        (43, "TeamBoxPanel"),
+        (55, "players 0 A.Star"),
+        (67, "LineScorePanel"),
+        (79, "TeamBoxPanel"),
+        (91, "players 1 A.Bench"),  # he's still in: the duel walks on to its next rank
+        (103, "LineScorePanel"),
+        (109, "FieldGoalMade"),  # all three cleared at 106 s: told apart, the foul-out its own news
+        (115, "FoulOut A.Star"),
+        (127, "FreeThrow"),
+        (133, "TeamBoxPanel"),
+        (145, "players 0 A.Bench"),  # now he's out
+    ]
 
 
 def test_a_player_fouled_out_before_the_board_began_watching_never_shows_in_its_live_duel() -> None:

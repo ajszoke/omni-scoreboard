@@ -8,16 +8,8 @@ from functools import cache
 
 import pytest
 
-from omni.app.nba_panel import PanelView
 from omni.core.enum import HomeAway
-from omni.domain.basketball import (
-    BasketballPhase,
-    BySide,
-    CallChange,
-    GameClock,
-    PlayerCallChange,
-    TimeoutLength,
-)
+from omni.domain.basketball import CallChange, GameClock, PlayerCallChange, TimeoutLength
 from omni.domain.basketball_reads import LinesRead, SlateRead
 from omni.events.basketball import (
     BasketballCaption,
@@ -153,7 +145,7 @@ def test_det_at_nop_a_lone_shooter_ahead_of_a_pair_took_the_technical_and_a_late
     ]
 
 
-def test_det_at_nop_fears_s_sixth_foul_fouls_him_out_counts_for_nop_and_takes_him_out_of_the_live_duel() -> None:
+def test_det_at_nop_fears_s_sixth_foul_fouls_him_out_counts_for_nop_and_his_line_says_so_from_then_on() -> None:
     (told,) = [told for told in _captions(DET_NOP) if isinstance(told.caption, FoulOut)]
     assert told.caption == FoulOut(side=H, player="J.Fears")
     assert (told.period, told.clock) == (4, GameClock.of(5, 56))
@@ -162,14 +154,9 @@ def test_det_at_nop_fears_s_sixth_foul_fouls_him_out_counts_for_nop_and_takes_hi
         update for update in _updates(DET_NOP) if any(each.caption == told.caption for each in update.captions)
     ]
     assert update.fouls == (FoulCall(side=H, period=4),)  # the sixth counts toward NOP's fouls like any other
-    # From his line alone: the live duel leaves him out, at every break too; the final's panel ranks him.
+    # His line says so to the end, as a board that began watching after it reads: he alone has fouled out.
     last = [read for read in replay(DET_NOP) if isinstance(read, LinesRead)][-1]
-    lines = BySide(*(tuple(roster.line for roster in last.side(side)) for side in (A, H)))
-    for phase in BasketballPhase:
-        view = PanelView.of(phase, timeout=False, lines=lines, shown=None)
-        assert view.players is not None
-        assert ("J.Fears" in [line.name for line in view.players.home]) is (phase is BasketballPhase.FINAL)
-        assert view.players.away == lines.away
+    assert [roster.line.name for roster in last.lines if roster.line.fouled_out] == ["J.Fears"]
 
 
 def test_hou_at_ind_the_technical_inside_a_two_shooter_trip() -> None:
