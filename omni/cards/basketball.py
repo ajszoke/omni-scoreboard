@@ -137,7 +137,7 @@ class PlayerLinesPanel:
 
 
 BottomPanel = LineScorePanel | CaptionPanel | TeamBoxPanel | PlayerLinesPanel
-"""What the panel under a game card's divider shows this turn."""
+"""What the panel under a game card's team rows shows this turn."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -160,9 +160,9 @@ _NO_FOULS: BySide[int | None] = BySide(None, None)
 class BasketballGameCardPayload:
     """A game under way, at a break, or final: its state, each club's record, the win meter, and the bottom panel.
 
-    ``bottom`` is what the panel under the divider shows this turn; a caption only while play is on, and the line
-    score at a final. ``run`` is an observed scoring run on while play is on. ``break_ends_at`` is when halftime is
-    expected to end, for its countdown. ``best`` is each team's best player, at a final.
+    ``bottom`` is what the panel under the team rows shows this turn; a caption only while play is on. ``run`` is an
+    observed scoring run on while play is on. ``break_ends_at`` is when halftime is expected to end, for its
+    countdown. ``best`` is each team's best player, at a final.
 
     ``fouls`` is each team's personal fouls in the period on the card, as the pipeline counted them from the players'
     lines (`omni.app.nba_fouls`); None for a team whose count isn't known (no players' lines, or a period the board

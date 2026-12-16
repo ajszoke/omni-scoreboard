@@ -44,7 +44,6 @@ from omni.events.basketball import (
 from omni.panels.geometry import geometry_for
 from omni.renderers.canvas import DrawOp, RecordingCanvas
 from omni.renderers.context import RenderContext
-from omni.renderers.live_basketball import _DIVIDER as DIVIDER
 from omni.renderers.live_basketball import LiveBasketballRenderer
 from tests.basketball_fixtures import T, game_card, live, player, side
 
@@ -106,7 +105,7 @@ class _Card:
         return changes
 
 
-_DIVIDER_Y = {PanelProfile.QUAD_128X64: 40, PanelProfile.STACK_64X64: 50}  # the single has no bottom panel
+_DIVIDER_Y = {PanelProfile.QUAD_128X64: 40, PanelProfile.STACK_64X64: 50}  # blank rows; the single has no panel
 
 
 def _drawn(bottom: BottomPanel, profile: PanelProfile, at: float) -> list[DrawOp]:
@@ -222,7 +221,7 @@ def test_a_play_holding_a_whole_turn_carries_its_players_lines_and_one_in_a_run_
     assert isinstance(first, CaptionPanel) and first.caption == _basket(1) and first.players == ()
 
 
-def test_a_run_of_plays_shows_6_s_each_and_no_caption_on_any_profile_draws_a_count() -> None:
+def test_a_run_of_plays_shows_6_s_each_and_no_caption_on_any_profile_draws_a_count_or_a_divider() -> None:
     card = _Card()
     for n in (1, 2):
         card.panel.offer(_queued(_basket(n), T0, order=n))
@@ -243,11 +242,7 @@ def test_a_run_of_plays_shows_6_s_each_and_no_caption_on_any_profile_draws_a_cou
         for at, bottom in captions:
             ops = _drawn(bottom, profile, at)
             assert not [op.text for op in ops if op.op == "text" and re.fullmatch(r"\d+/\d+", op.text)]
-            divider = [op for op in ops if op.op == "fill_rect" and op.y == _DIVIDER_Y.get(profile)]
-            width = geometry_for(profile).width
-            assert [(op.x, op.w, op.color) for op in divider] == (
-                [(0, width, DIVIDER)] if profile in _DIVIDER_Y else []
-            )
+            assert not [op for op in ops if op.op == "fill_rect" and op.y == _DIVIDER_Y.get(profile)]
 
 
 def test_a_timeout_and_a_ruling_hold_a_whole_turn_even_in_a_run() -> None:

@@ -2,7 +2,7 @@
 
 The card keeps the house frame: team rows down the left, each a logo tile (or a color bar) with the win meter
 hugging it, a lane of the team's own words, and the score; the game's state at right; and, on the boards with
-room, a panel under a divider.
+room, a panel under them, a blank row between where a divider was (`_DIVIDER`, off).
 
 A turn on the board is 12 s, in two 6 s halves (`turn_half`), which time the bottom panel's halves. Each team's lane
 turns twice as fast (`lane_phase`): 3 s naming the team, its code (white) over its record (gold), then 3 s of its
@@ -40,14 +40,14 @@ A caption has halves of its own: the card's halves, counted from the one it went
 that goes up partway into the card's time keeps its words for its first 6 s. Only a caption held a whole turn
 reaches its second half; one in a run is gone at its first half's end.
 
-- quad_128x64 : 20-row team rows over a divider at row 40. The code is 6x10 and the record 5x7 at any score: the logo
+- quad_128x64 : 20-row team rows over the panel, row 40 blank between them. The code is 6x10 and the record 5x7 at any score: the logo
   names the team, so the lane stays small and keeps its blank space. The counts are 6x10 at any score, the fouls on the
   code's row and the timeouts a row above the record's, the × between a count and its label in 5x7. The 9x18B scores end
   at x82; right of them, the clock (8x13B) over the period, centered in x84-127, four blank rows between them: the
   period a size down in 6x10 with its suffix in 5x7, or the pips; a run raises them, two blank rows between them, and
-  sits under the period, ``MIN 7-0`` over how long it has run, ``LAST 1:28``, with two blank rows above it and above the
-  divider; a break shows its words instead (``END`` over ``1st``, ``HALF`` over ``12:35``, ``FINAL`` over ``2OT``).
-  Under the divider: the line score by default (the period under way, or just finished, gold; no period gold at the half
+  sits under the period, ``MIN 7-0`` over how long it has run, ``LAST 1:28``, with two blank rows above it and above
+  row 40; a break shows its words instead (``END`` over ``1st``, ``HALF`` over ``12:35``, ``FINAL`` over ``2OT``).
+  In the panel: the line score by default (the period under way, or just finished, gold; no period gold at the half
   or a final); a caption, NFL's way, a headline in the event's tone over a white detail line; the two teams' box-score
   lines; or one player a team, away over home, from each team's plus-minus order, the minutes and the stats scrolling
   when they overflow (``J.Grant +8 31 MIN 4 STL 9 PTS 4/10 2 AST``). A play's caption held a whole turn shows its
@@ -58,9 +58,9 @@ reaches its second half; one in a run is gone at its first half's end.
   scorer and assister both green. A break (a period's end, the half, the final) has no caption: the line score, the box
   scores and the players rotate on under the break's words.
 - stack_64x64 : 20-row team rows; the clock pinned left on row 40 and the period pinned right, in the clock's 6x10 with
-  its suffix in 4x6 (or the pips, or the overtime); a divider at row 50 and two 4x6 lines under it. The code is 6x10
+  its suffix in 4x6 (or the pips, or the overtime); row 50 blank, and two 4x6 lines under it. The code is 6x10
   with two-digit scores and 5x7 from 100; the record is 4x6 at any score, under the code with two blank rows below the
-  score's ink. Under the divider: the line score as two rows (``Q1`` over ``Q2``, the first half's total ``H1`` over
+  score's ink. Under row 50: the line score as two rows (``Q1`` over ``Q2``, the first half's total ``H1`` over
   ``Q3``, ``Q3`` over ``Q4``, the last two periods in overtime); a caption, its rulings split across the halves; a run
   (``MIN 7-0`` over ``LAST 1:28``); FG% and rebounds; one player a half, away first, rotating on at a break as on the
   quad; and at a final, in the line score's place, the winner's best player, then the loser's; in either, a name too
@@ -143,7 +143,9 @@ _GOLD = RGBColor(255, 215, 0)  # the house state color: clocks, periods, pips, r
 _DIM_GOLD = RGBColor(110, 92, 0)  # an unbegun quarter's pip ring, and a final's losing record
 _SECONDARY = RGBColor(180, 180, 180)
 _LOSER = RGBColor(110, 110, 110)
-_DIVIDER = RGBColor(55, 55, 55)
+# The rule between the team rows and the bottom panel: off, its row left blank and the panel's lines where they were.
+# A color here draws it again (it was RGBColor(55, 55, 55)).
+_DIVIDER: RGBColor | None = None
 _RED = RGBColor(255, 50, 50)  # the bonus box, and a minus
 _GREEN = RGBColor(60, 220, 90)  # a scoring play, and a plus
 _STATS_TEAL = RGBColor(50, 180, 180)
@@ -788,7 +790,7 @@ _Q_PERIOD_DROP = {False: 14, True: 12}
 _Q_PERIOD_FONTS = ("6x10", "5x7")  # the period's number a size down from the clock's face, its suffix's
 _Q_PIP_DROP = 15  # the pips' top below the clock's cell top
 _Q_PIP_GAP = 4
-_Q_RUN_Y = (26, 33)  # a run under the period: two blank rows above it, and above the divider
+_Q_RUN_Y = (26, 33)  # a run under the period: two blank rows above it, and above the divider's row
 _Q_WORDS_Y = (5, 21)
 _Q_WORDS_FONTS = ("8x13", "5x7")  # a break's period, and its suffix
 _Q_DIVIDER_Y = 40
@@ -796,6 +798,12 @@ _Q_LINE_CENTERS = (30, 45, 60, 75, 90, 105, 120)  # the line score's columns: Q1
 _Q_BOX_COLUMNS = (("FG%", 44), ("3PT", 72), ("REB", 90), ("AST", 108), ("TO", 126))  # label, right edge
 _Q_NAME_X = 18
 _Q_STATS_LEAST = 30  # the width a player row keeps for its stats, however long the name before them
+
+
+def _divider(canvas: Canvas, y: int, width: int) -> None:
+    """The divider's row across the board: the rule where one is drawn (`_DIVIDER`), blank where it isn't."""
+    if _DIVIDER is not None:
+        canvas.fill_rect(0, y, width, 1, _DIVIDER)
 
 
 def _quad(canvas: Canvas, context: RenderContext, card: _Card) -> None:
@@ -813,7 +821,7 @@ def _quad(canvas: Canvas, context: RenderContext, card: _Card) -> None:
         draw_right_aligned(canvas, _Q_SCORE_RIGHT, top + 1, str(side.score), card.score_color(which), "9x18B")
     _draw_meter(canvas, treatment, card)
     _quad_module(canvas, context, card)
-    canvas.fill_rect(0, _Q_DIVIDER_Y, 128, 1, _DIVIDER)
+    _divider(canvas, _Q_DIVIDER_Y, 128)
     bottom = card.payload.bottom
     if isinstance(bottom, CaptionPanel):
         _quad_caption(canvas, context, card, bottom)
@@ -869,7 +877,7 @@ def _quad_module(canvas: Canvas, context: RenderContext, card: _Card) -> None:
 
 
 def _quad_line_score(canvas: Canvas, card: _Card) -> None:
-    """Quarter by quarter under the divider: headers (the period under way, or just finished, gold; none at the half or
+    """Quarter by quarter in the panel: headers (the period under way, or just finished, gold; none at the half or
     a final), then the away and home rows; a period not yet scored reads ``-``. Past three overtimes the earliest
     periods give way."""
     state = card.state
@@ -1042,7 +1050,7 @@ def _stack(canvas: Canvas, context: RenderContext, card: _Card) -> None:
         draw_right_aligned(canvas, 64, top + 1, str(side.score), card.score_color(which), "8x13B")
     _draw_meter(canvas, treatment, card)
     _stack_clock_line(canvas, context, card)
-    canvas.fill_rect(0, _S_DIVIDER_Y, 64, 1, _DIVIDER)
+    _divider(canvas, _S_DIVIDER_Y, 64)
     _stack_bottom(canvas, context, card)
 
 
@@ -1094,7 +1102,7 @@ def _stack_clock_line(canvas: Canvas, context: RenderContext, card: _Card) -> No
 
 
 def _stack_bottom(canvas: Canvas, context: RenderContext, card: _Card) -> None:
-    """Two small lines under the divider: the caption, a run, or the rotation's panel, a final's line score drawn as
+    """Two small lines in the panel: the caption, a run, or the rotation's panel, a final's line score drawn as
     its best players.
 
     A caption keeps the panel; otherwise a run on takes it from the stat panels and the line score.

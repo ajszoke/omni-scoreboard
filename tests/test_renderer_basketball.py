@@ -47,6 +47,7 @@ from omni.renderers.canvas import Canvas, DrawOp, RecordingCanvas
 from omni.renderers.context import RenderContext
 from omni.renderers.font import rasterize
 from omni.renderers.image import LogoStore
+from omni.renderers import live_basketball
 from omni.renderers.live_basketball import _BLACK as BLACK
 from omni.renderers.live_basketball import _GOLD as GOLD
 from omni.renderers.live_basketball import _GREEN as GREEN
@@ -379,6 +380,23 @@ def test_no_market_reading_draws_no_meter_until_a_final_settles_it(profile: Pane
     assert len(_ops(_live(), profile).rects()) > len(_ops(_live(home_win=None), profile).rects())
     settled = _ops(_final(), profile).rects()
     assert settled == _ops(_final(home_win=37.0), profile).rects()  # a final's meter reads the result, not a market
+
+
+_DIVIDER_ROW = {QUAD: 40, STACK: 50}  # where the divider was: the single has no panel under its team rows
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_no_divider_parts_the_team_rows_from_the_panel_its_row_left_blank(
+    profile: PanelProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = _DIVIDER_ROW.get(profile)
+    cards = (_live(), _live(bottom=_FOUL), _halftime(), _final())
+    for payload in cards:
+        assert not [op for op in _ops(payload, profile).ops if op.op != "text" and op.y == row]
+    monkeypatch.setattr(live_basketball, "_DIVIDER", WHITE)  # the one switch that draws it again
+    width = geometry_for(profile).width
+    drawn = [(op.x, op.w, op.h) for op in _ops(_live(), profile).rects() if op.color == WHITE and op.y == row]
+    assert drawn == ([(0, width, 1)] if row is not None else [])
 
 
 @pytest.mark.parametrize("profile", PROFILES)
