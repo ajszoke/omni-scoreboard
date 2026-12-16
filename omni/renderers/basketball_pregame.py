@@ -9,8 +9,9 @@ stays right as it ticks.
 
 - quad_128x64 : the clubs side by side across the top, away at left and home at right, a tale of the tape: each
   club's tile in the board's top corner; beside it, facing the other club's across the middle, its code (6x10,
-  white) over its record (5x7, gold); and under the tile, its standing on two lines (``11th West`` over ``4th NW``,
-  5x7, teal) from the tile's outer edge, the home club's set flush right. Under the clubs, the odds row
+  white) over its record (5x7, gold); between the two, ``VS`` (9x15B, white) on the tiles' rows; and under the
+  tile, its standing on two lines (``11th West`` over ``4th NW``, 5x7, teal) from the tile's outer edge, the home
+  club's set flush right. Under the clubs, the odds row
   (``MIN -265 (-6.5)``, 5x7, green) over the tip in one line: the label (gold) and what it's about in 6x13, then the
   countdown, or the time after a date, a size down in 6x10 (``TIP 6:00 PM 1h 23m``, ``PPD 11/17 12:00 PM``,
   ``PPD TIP TBD``). COMPROMISE: the standing's second line crosses the seam between the top panels and the lower
@@ -18,11 +19,12 @@ stays right as it ticks.
   five over the board's bottom edge. Odds wider than the board, which no real line is, would drop their spread.
 - stack_64x64 : tiles, each club's code (white) over its record (teal), both in 6x10, the odds row between; then
   the tip in two lines: the label and what it's about in 5x7 (``TIP 6:00 PM``), the countdown or the time
-  under it in 4x6. COMPROMISE: no standings; odds too wide for the board drop their spread.
+  under it in 4x6. COMPROMISE: no standings; no ``VS``, since the odds row holds the rows between the clubs; odds
+  too wide for the board drop their spread.
 - single_64x32: color bars, each club's code (6x10) over its record (4x6); at right, the tip time (gold) over the
   countdown over the favorite's moneyline. A postponed game puts ``PPD`` in the tip's slot and face and moves
-  the tip's lines down one. COMPROMISE: no standings, the moneyline without its spread, and no odds on a
-  postponed game, whose new tip takes their row.
+  the tip's lines down one. COMPROMISE: no standings; no ``VS``, since the clubs' rows meet with no row between
+  them; the moneyline without its spread; and no odds on a postponed game, whose new tip takes their row.
 """
 
 from __future__ import annotations
@@ -176,6 +178,9 @@ _Q_TILE_TOP = 0  # the tiles flush with the board's top, as the live card's are
 _Q_CODE, _Q_RECORD, _Q_STANDING = "6x10", "5x7", "5x7"
 _Q_ODDS = "5x7"
 _Q_TIP_UPPER, _Q_TIP_LOWER = "6x13", "6x10"  # the tip's label and what it's about; the countdown, a size down
+# The matchup's mark between the clubs: bold and a size over the tip's 6x13, so it reads as a mark, not a line of text.
+_Q_VS = "9x15B"
+_VS = "VS"
 _Q_TIP_GAP = 9  # a space and a half before the countdown, so it reads apart from the time
 _Q_GROUP_GAP = 2  # blank rows between the code and the record, and between a tile and the standing under it
 _Q_LINE_GAP = 1  # blank rows between the standing's two lines
@@ -226,12 +231,18 @@ def _quad(canvas: Canvas, context: RenderContext, card: _Pregame) -> None:
     (``MIN -650 (-12.5)``, 80 px) fits whole, and 5x7's digits keep a blank column between them. The tip's 6x13 is
     the tallest 6-wide face whose digits keep one; its widest line (``TIP 11:59 PM 23h 59m``) is 120 px. The odds and
     the tip are centered on the rows under the standing: ink on rows 40-45 and 50-58.
+
+    Between the clubs, ``VS`` is centered on the tiles' rows, as each club's code and record are, and across the
+    board: ink on rows 5-14 and columns 55-71, so the V sits on the left top panel and the S on the right, with a
+    blank column between them and the seam. Beside the widest records a season reaches (``41-41``, ink on columns
+    24-47 and 80-103), it keeps seven blank columns at left and eight at right.
     """
     game = card.game
     away_x, home_x = _Q_COLUMNS.away.tile_x, _Q_COLUMNS.home.tile_x
     draw_matchup_tiles(canvas, context, game.away, game.home, top=_Q_TILE_TOP, away_x=away_x, home_x=home_x)
     for which in HomeAway:
         _quad_club(canvas, card, which, _Q_COLUMNS[which])
+    _quad_versus(canvas)
     _quad_lower(canvas, card)
 
 
@@ -261,6 +272,14 @@ def _quad_text(
     ``mirrored``."""
     x = edge - (_ink_right(font, text) if mirrored else _ink_left(font, text))
     canvas.text(x, ink_top - _ink_rows(font)[0], text, color, font=font)
+
+
+def _quad_versus(canvas: Canvas) -> None:
+    """``VS`` between the clubs, its ink centered across the board and on the tiles' rows."""
+    left = _ink_left(_Q_VS, _VS)
+    offset, rows = _ink_rows(_Q_VS)
+    x = (_Q_WIDTH - (_ink_right(_Q_VS, _VS) - left + 1)) // 2 - left
+    canvas.text(x, _Q_TILE_TOP + (LOGO_SIZE - rows) // 2 - offset, _VS, _WHITE, font=_Q_VS)
 
 
 def _quad_lower(canvas: Canvas, card: _Pregame) -> None:

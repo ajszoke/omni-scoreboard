@@ -623,3 +623,26 @@ the single are as v6 drew them.
 - As one line, `11th West, 4th NW` would be 85 px in 5×7, wider than a panel, so the standing stays two lines.
 - The odds keep their spread at any real line: `MIN -650 (-12.5)` is 80 px. A line wider than the board would still
   drop it.
+
+## The quad pregame's VS (2026-12-16)
+
+The owner's note on the side-by-side card: "looks great. add a nice "VS" in between the teams, roughly in the middle of
+the top panel." The legacy board had no pregame `VS` to borrow; its only "vs" was lowercase, inside a scrolling line of
+starters.
+
+**Offered, three variants on the quad:**
+- **A:** `VS` in 9×15B white, centered on the tiles' rows (ink on rows 5–14), as each club's code and record are.
+- **B:** A in the card's gold.
+- **C:** A centered on the top panel's rows 0–31 instead (ink on rows 11–20).
+
+**As built: A.** It reads with the codes as one line, `POR VS MIN`, where gold would join the gold records and `TIP`.
+- 9×15B is the bold face a size over the tip's 6×13. Its V and S are clean at 17 px; 7×14B's S and 8×13B's V aren't,
+  and 10×20 is thin.
+- Centered across the board, its ink takes columns 55–71: the V on the left top panel and the S on the right, with
+  the blank column between them at the seam.
+- Beside the widest records a season reaches (`41-41`), it keeps seven blank columns at left and eight at right.
+- Nothing else moved. The pixels that changed in each golden are all inside the `VS`.
+
+**Compromises:**
+- The stack and the single have no `VS`. On the stack, the only rows between the clubs hold the odds, and they're
+  blank only on a card without odds, where a `VS` would come and go. On the single, the clubs' rows meet.
