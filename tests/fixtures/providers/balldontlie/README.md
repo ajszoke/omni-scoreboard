@@ -31,12 +31,25 @@ each) and cut down to one game per file. They're in the recorder's own format, o
   - `game`: `id`, `status`, `period`, `time`, `home_team_score`, `visitor_team_score`. These are the stat rows' own
     view of the game, which can lag or lead the slate's.
 
+Recordings since 2026-12-16 add `views` to each stat record: each game's `game` object as the page's last row of
+it had it, so a read whose counters didn't move still says the period and clock. These fixtures predate it, and
+the replay takes each read's view from its changed rows.
+
 **Both kinds of record:**
 - `monotonic` is the recorder's clock in seconds, shared by both files. Merge the two files on it to replay the
   night in arrival order.
 - `headers` keeps `date` and the rate-limit headers (`x-ratelimit-limit`, `x-ratelimit-remaining`,
   `x-ratelimit-reset`).
 - `query` names this game only.
+
+## Whole nights
+
+The recorder writes a folder a night, `build/recordings/balldontlie/nba/<date>/`. The shared board writes its own
+beside them, `build/recordings/balldontlie/nba/board/<date>/`, in the same format: `games.jsonl` and `stats.jsonl`
+(a stat read the feed answered in pages is a record a page, its later pages asked with a `cursor`), with
+`season.jsonl` for the season's pages and `shown.jsonl` for what the panel showed of NBA. A night two days past is
+gzipped (`games.jsonl.gz`). `BdlReplay(folder)` (`tests/balldontlie_replay.py`) replays either kind of night, plain
+or packed, and a fixture is cut from either the same way.
 
 The data is BALLDONTLIE's. Its terms allow keeping it, but not serving it as a feed. These files exist to test the
 board's own reading of it.

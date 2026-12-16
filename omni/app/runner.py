@@ -27,7 +27,7 @@ and then leaves the fetching to the poller's workers.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
 
@@ -35,7 +35,7 @@ from omni.app.background import Waking
 from omni.app.contest_store import ContestStore
 from omni.app.display import DisplaySink
 from omni.app.frame_stream import AcknowledgingSink
-from omni.app.loop import AppLoop, Painted, QuotaNote
+from omni.app.loop import AppLoop, Painted, PanelWatcher, QuotaNote
 from omni.app.nba_feeds import NbaFeeds
 from omni.app.nba_fouls_store import FoulKeeper
 from omni.app.nba_pipeline import LiveBasketballPipeline
@@ -183,6 +183,7 @@ def build_loop(
     interruptions: InterruptionPolicy | None = None,
     shadow: DirectorPolicy | None = None,
     red_zone: RedZoneLens | None = None,
+    watchers: Sequence[PanelWatcher] = (),
 ) -> AppLoop:
     """Wire the standard spine into an `AppLoop` (deterministic; no I/O performed here).
 
@@ -212,7 +213,7 @@ def build_loop(
     least every health tick (`omni.tower.interruption`); the running board always does.
     `shadow`, when given, is a candidate policy's rules (`omni.tower.director.v5_rules`, over the settings' policy) to run beside the board under
     ``settings`` (`omni.tower.shadow.ShadowLane`), for the trace alone; `red_zone`, when given, measures NFL's live
-    games for its red-zone factor.
+    games for its red-zone factor. `watchers` are told what the panel showed, for a record of it (`PanelWatcher`).
     """
     queue = InterleavedCardQueue()
     pipeline = LiveBaseballPipeline(
@@ -276,6 +277,7 @@ def build_loop(
         favorites=favorites,
         interruptions=interruptions,
         shadows=(lane,) if lane is not None else (),
+        watchers=watchers,
     )
 
 
@@ -310,6 +312,7 @@ def build_planned_loop(
     interruptions: InterruptionPolicy | None = None,
     shadow: DirectorPolicy | None = None,
     red_zone: RedZoneLens | None = None,
+    watchers: Sequence[PanelWatcher] = (),
 ) -> AppLoop:
     """The running MLB board: the slate, feeds, pregame details and odds all read from ``planned``'s plan.
 
@@ -317,8 +320,8 @@ def build_planned_loop(
     beside a score only if it arrived no later than that score's feed answer. ``nfl``, when given, puts NFL
     on the board beside it, held back for ``nfl_delay``, its meter its own source's market's (`planned_nfl_source`);
     with no ``planned``, the board is NFL's alone.
-    ``settings`` are the board policy's user settings, and ``period_style``, ``interruptions``, ``shadow`` and
-    ``red_zone`` as `build_loop` takes them.
+    ``settings`` are the board policy's user settings, and ``period_style``, ``interruptions``, ``shadow``,
+    ``red_zone`` and ``watchers`` as `build_loop` takes them.
     """
     if planned is None:
         return build_loop(
@@ -341,6 +344,7 @@ def build_planned_loop(
             interruptions=interruptions,
             shadow=shadow,
             red_zone=red_zone,
+            watchers=watchers,
         )
     return build_loop(
         planned,  # the slate, date by date, from the plan
@@ -367,6 +371,7 @@ def build_planned_loop(
         interruptions=interruptions,
         shadow=shadow,
         red_zone=red_zone,
+        watchers=watchers,
     )
 
 

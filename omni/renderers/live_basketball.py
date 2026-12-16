@@ -137,7 +137,15 @@ from omni.renderers.text_lane import LaneAnchor, TextLane, draw_text_lane
 from omni.renderers.visual_treatment import MatchupVisualTreatment, resolve_matchup_treatment
 from omni.renderers.win_meter import draw_win_meter
 
-__all__ = ["LanePhase", "LiveBasketballRenderer", "TurnHalf", "caption_half", "lane_phase", "turn_half"]
+__all__ = [
+    "LanePhase",
+    "LiveBasketballRenderer",
+    "TurnHalf",
+    "caption_half",
+    "greened_side",
+    "lane_phase",
+    "turn_half",
+]
 
 _BLACK = RGBColor(0, 0, 0)
 _WHITE = RGBColor(255, 255, 255)
@@ -273,21 +281,20 @@ def _draw_meter(canvas: Canvas, treatment: MatchupVisualTreatment, card: _Card) 
         draw_win_meter(canvas, treatment, meter)
 
 
-def _caption(card: _Card) -> CaptionPanel | None:
-    bottom = card.payload.bottom
-    return bottom if isinstance(bottom, CaptionPanel) else None
-
-
 def _scorer(card: _Card) -> HomeAway | None:
-    """The side whose score the card greens: a scoring play's, or, for a technical whose free throw went in, the
-    shooter's (the side the technical wasn't charged to)."""
-    caption = _caption(card)
-    if caption is None:
+    return greened_side(card.payload, card.codes)
+
+
+def greened_side(payload: BasketballGameCardPayload, codes: BySide[str]) -> HomeAway | None:
+    """The side whose score the card greens, for clubs coded ``codes``: a scoring play's, or, for a technical whose
+    free throw went in, the shooter's (the side the technical wasn't charged to); None with no such caption up."""
+    bottom = payload.bottom
+    if not isinstance(bottom, CaptionPanel):
         return None
-    event = caption.caption
+    event = bottom.caption
     if isinstance(event, TechnicalFoul):
         return other_side(event.side) if event.made else None
-    return event.side if _words(caption, card).tone is PlayTone.SCORE else None
+    return event.side if event.words(codes).tone is PlayTone.SCORE else None
 
 
 def _names(canvas: Canvas, card: _Card, which: HomeAway, x: int, ys: tuple[int, int], fonts: tuple[str, str]) -> None:

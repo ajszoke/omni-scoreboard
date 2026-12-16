@@ -7,10 +7,15 @@ recorder asked the slate first) and steps through them. At each step its clock r
 its fetch answers the request the provider makes with the record's status and headers:
 
 - **a slate read** with the row as the feed sent it;
-- **a stat read** with the full page the feed sent: each read's rows laid over the rows before, in the feed's order
-  (by the stat row's ``id``). Every row of one answer carries the same view of the game (every recorded read's rows
-  do), so each row of the rebuilt page gets the read's view. The page is served ``page_size`` rows at a time with
-  the feed's cursor (the last row's ``id``), so a smaller page size replays the paging too.
+- **a stat read** with the full page the feed sent: each read's rows laid over the rows before, those of the games it
+  asked for, in the feed's order (by the stat row's ``id``). Every row of one game in one answer carries the same view
+  of the game (every recorded read's rows do), so each row of the rebuilt page gets its game's view as of the read:
+  the record's ``views`` where it has them, else its changed rows' own. The page is served ``page_size`` rows at a
+  time with the feed's cursor (the last row's ``id``), so a smaller page size replays the paging too.
+
+`BdlReplay` also replays a whole recorded night from its folder, the standalone recorder's or the board's own, plain
+or packed: there a stat read the feed answered in pages is one step, its later pages (those asked with a ``cursor``)
+laid over its first.
 
 It's a tool for tests: it serves raw JSON, which stays out of ``omni/`` beyond the provider.
 """
@@ -19,7 +24,7 @@ from __future__ import annotations
 
 import gzip
 import json
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -32,6 +37,7 @@ from omni.core.clock import FakeClock, MonotonicTime
 from omni.core.enum import League
 from omni.core.ids import LeagueScopedId
 from omni.providers.balldontlie import BALLDONTLIE_SOURCE, PAGE_SIZE, BdlAnswer, BdlQuery
+from omni.providers.balldontlie_recording import read_records
 
 FIXTURES = Path(__file__).parent / "fixtures" / "providers" / "balldontlie"
 GAMES = ("uta-lal", "det-nop", "hou-ind")
@@ -63,6 +69,13 @@ class Step:
     def game(self) -> LeagueScopedId:
         return LeagueScopedId(League.NBA, BALLDONTLIE_SOURCE, dict(self.query)["game_ids[]"])
 
+    @property
+    def games(self) -> list[LeagueScopedId]:
+        """The games a stat read asked for, in the order asked."""
+        return [
+            LeagueScopedId(League.NBA, BALLDONTLIE_SOURCE, value) for name, value in self.query if name == "game_ids[]"
+        ]
+
 
 def records(name: str, kind: Kind) -> list[dict[str, Any]]:
     """A fixture file's records, in the order they were written."""
@@ -70,12 +83,20 @@ def records(name: str, kind: Kind) -> list[dict[str, Any]]:
         return [json.loads(line) for line in lines]
 
 
-class BdlReplay:
-    """Serves one recorded game's reads, step by step, to a provider asking with `fetch` and `clock`."""
+def _records(source: str | Path, kind: Kind) -> list[dict[str, Any]]:
+    """A fixture game's records of one kind, or a recorded night's from its folder."""
+    if isinstance(source, Path):
+        return list(read_records(source, f"{kind.value}.jsonl"))
+    return records(source, kind)
 
-    def __init__(self, name: str, *, page_size: int = PAGE_SIZE) -> None:
+
+class BdlReplay:
+    """Serves recorded reads, step by step, to a provider asking with `fetch` and `clock`: a fixture's game, by its
+    name, or a recorded night, by its folder."""
+
+    def __init__(self, source: str | Path, *, page_size: int = PAGE_SIZE) -> None:
         self._page_size = page_size
-        self.steps = _steps(name)
+        self.steps = _steps(_records(source, Kind.SLATE), _records(source, Kind.LINES))
         first = self.steps[0]
         self.clock = FakeClock(first.received, elapsed=MonotonicTime(first.at))
         self._current: Step | None = None
@@ -105,18 +126,38 @@ class BdlReplay:
         return BdlAnswer(200, json.dumps({"data": page, "meta": meta}), step.headers)
 
 
-def _steps(name: str) -> list[Step]:
-    slate = [_step(Kind.SLATE, record, record["body"]) for record in records(name, Kind.SLATE)]
+def _steps(slates: Iterable[dict[str, Any]], pages: Iterable[dict[str, Any]]) -> list[Step]:
+    slate = [_step(Kind.SLATE, record, record["body"]) for record in slates]
     lines: list[Step] = []
     latest: dict[int, dict[str, Any]] = {}  # each player's row as last sent
-    for record in records(name, Kind.LINES):
-        changed = record["changed"]
-        for row in changed:
-            latest[row["player"]["id"]] = row
-        view = changed[0]["game"]
-        page = sorted(({**row, "game": view} for row in latest.values()), key=lambda row: row["id"])
-        lines.append(_step(Kind.LINES, record, page))
+    views: dict[int, dict[str, Any]] = {}  # each game's view as last sent
+    for read in _reads(pages):
+        for record in read:
+            changed = record["changed"]
+            for row in changed:
+                latest[row["player"]["id"]] = row
+            for view in record.get("views") or [row["game"] for row in changed]:
+                views[view["id"]] = view
+        asked = {int(value) for name, value in _query(read[0]) if name == "game_ids[]"}
+        rows = (row for row in latest.values() if row["game"]["id"] in asked)
+        page = sorted(({**row, "game": views[row["game"]["id"]]} for row in rows), key=lambda row: row["id"])
+        lines.append(_step(Kind.LINES, read[0], page))
     return sorted(slate + lines, key=lambda step: (step.at, step.kind is Kind.LINES))
+
+
+def _reads(pages: Iterable[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """The stat records, a list a read: a page asked with a ``cursor`` is a later page of the read before it."""
+    reads: list[list[dict[str, Any]]] = []
+    for record in pages:
+        if reads and "cursor" in dict(_query(record)):
+            reads[-1].append(record)
+        else:
+            reads.append([record])
+    return reads
+
+
+def _query(record: dict[str, Any]) -> BdlQuery:
+    return tuple(parse_qsl(urlsplit(record["query"]).query))
 
 
 def _step(kind: Kind, record: dict[str, Any], body: Any) -> Step:
@@ -145,7 +186,7 @@ class RecordedNight:
     """
 
     def __init__(self, names: tuple[str, ...] = GAMES) -> None:
-        steps = {name: _steps(name) for name in names}
+        steps = {name: _steps(records(name, Kind.SLATE), records(name, Kind.LINES)) for name in names}
         self._slates = {name: [step for step in each if step.kind is Kind.SLATE] for name, each in steps.items()}
         self._lines = {name: [step for step in each if step.kind is Kind.LINES] for name, each in steps.items()}
         first = min((each[0] for each in steps.values()), key=lambda step: step.at)
