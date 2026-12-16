@@ -164,9 +164,11 @@ def _lane(profile: PanelProfile, three: bool, fouls: int = 7) -> tuple[dict[str,
 # are boxed, at a single digit with the × (7) and from nine (10, drawn as nine is).
 _CLEAR: dict[tuple[PanelProfile, bool, int], dict[str, int | None]] = {
     (QUAD, False, 7): {"code": 24, "record": 17, "timeouts": 13, "fouls": 11},
-    (QUAD, False, 10): {"code": 24, "record": 17, "timeouts": 13, "fouls": 12},
+    (QUAD, False, 10): {"code": 24, "record": 17, "timeouts": 13, "fouls": 10},
     (QUAD, True, 7): {"code": 15, "record": 8, "timeouts": 4, "fouls": 2},
-    (QUAD, True, 10): {"code": 15, "record": 8, "timeouts": 4, "fouls": 3},
+    # The boxed 9+FLS's 5x5 plus is a column wider than the ×'s ink: one blank column before a 1xx score, where
+    # 7×FLS keeps two.
+    (QUAD, True, 10): {"code": 15, "record": 8, "timeouts": 4, "fouls": 1},
     (STACK, False, 7): {"code": 7, "record": None, "timeouts": 5, "fouls": None},
     (STACK, False, 10): {"code": 7, "record": None, "timeouts": 5, "fouls": None},
     (STACK, True, 7): {"code": 3, "record": None, "timeouts": 2, "fouls": None},
@@ -201,7 +203,7 @@ def test_the_quads_counts_are_6x10_at_any_score_their_times_sign_a_size_down_and
         assert {op.text: op.font for op in counts if op.font != "9x18B"} == {"FLS": "6x10", "TOL": "6x10", "×": "5x7"}
         ten = _draw(QUAD, three, up=4.0, fouls=10)
         assert not [op for op in ten if op.op == "text" and op.text == "+"]
-        assert len([op for op in ten if op.op == "set_pixel"]) == 5  # an even cross, three by three
+        assert len([op for op in ten if op.op == "set_pixel"]) == 9  # an even cross, five by five
 
 
 def test_the_boxed_fouls_sit_a_blank_row_under_the_stacks_score_and_against_the_singles_from_nine() -> None:
@@ -327,6 +329,7 @@ def test_the_stacks_narrow_words_fit_its_16_character_lanes_whole_at_both_halves
 # The widest each caption's headline reads: the widest code, the longest words and two-digit counts.
 _HEADLINES = (
     FieldGoalMade(side=A, shooter=_EDWARDS, value=ShotValue.THREE, assister="J.Holiday"),
+    FieldGoalMade(side=A, shooter=_EDWARDS, value=ShotValue.THREE, assister="J.Holiday", fouler="D.Avdija"),
     FreeThrows(side=A, shooter=_EDWARDS, made=2, attempted=2, game_made=18, game_attempted=19),
     FreeThrows(side=A, shooter=_EDWARDS, made=1, attempted=1, game_made=18, game_attempted=19),
     FreeThrows(side=A, shooter=_EDWARDS, made=2, attempted=3, game_made=18, game_attempted=19),
@@ -365,12 +368,19 @@ _SHOOTER = _P("A.George", 9, 9, 20, 0, 0, 15, 18, 0, 1, 0, 0, 0, 0, 0)  # 33 PTS
 _FOULER = _P("A.George", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 0, 0, 0, 6)  # 6 PF 33 PTS
 _STEALER = _P("D.Avdija", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 9, 0, 0, 0)  # 9 STL 33 PTS
 _LOSER = _P("A.George", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 0, 0, 9, 0)  # 9 TO 33 PTS
+_DEFENDER = _P("J.Holiday", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 0, 0, 0, 6)  # 6 PF 33 PTS
 _SECOND_HALVES = (
     CaptionPanel(
         caption=FieldGoalMade(side=A, shooter=_SCORER.name, value=ShotValue.TWO, assister=_ASSISTER.name),
         players=(_SCORER, _ASSISTER),
     ),
     CaptionPanel(caption=Turnover(side=H, player=_LOSER.name, stealer=_STEALER.name), players=(_STEALER, _LOSER)),
+    CaptionPanel(
+        caption=FieldGoalMade(
+            side=A, shooter=_SCORER.name, value=ShotValue.TWO, assister=_ASSISTER.name, fouler=_DEFENDER.name
+        ),
+        players=(_SCORER, _DEFENDER),
+    ),
     CaptionPanel(caption=FieldGoalMade(side=A, shooter=_SCORER.name, value=ShotValue.TWO), players=(_SCORER,)),
     CaptionPanel(
         caption=FreeThrows(side=A, shooter=_SHOOTER.name, made=2, attempted=2, game_made=15, game_attempted=18),

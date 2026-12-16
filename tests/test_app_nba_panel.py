@@ -24,6 +24,7 @@ from omni.app.nba_panel import (
     whole_turn,
 )
 from omni.cards.basketball import (
+    BlankPanel,
     BottomPanel,
     CaptionPanel,
     LineScorePanel,
@@ -66,6 +67,7 @@ def _queued(caption: BasketballCaption, release: MonotonicTime, order: int = 1, 
     fields: dict[str, object] = {
         "order": order,
         "caption": caption,
+        "seen": release,
         "release": release,
         "latest_start": release + start,
         "hard_end": release + end,
@@ -125,6 +127,8 @@ def _word(bottom: BottomPanel) -> str:
         return getattr(bottom.caption, "shooter", type(bottom.caption).__name__)
     if isinstance(bottom, PlayerLinesPanel):
         return f"players {bottom.rank}"
+    if isinstance(bottom, BlankPanel):
+        return "blank"
     return "line score" if isinstance(bottom, LineScorePanel) else "team box"
 
 
@@ -392,6 +396,87 @@ def test_a_caption_waits_for_a_slate_read_no_older_than_the_lines_that_told_it()
     none = PanelView(live=True, timeout=False, lines=LINES, shown=None)
     assert card.run(12, 13, none) == [(12, "team box")]
     assert card.run(18, 25) == [(18, "team box"), (24, "A.Shooter1")]  # first seen waiting at 18 s
+
+
+# --- a stale play blanked ---------------------------------------------------------------------------------------
+
+
+def test_the_caption_up_is_the_one_a_frame_carries_and_none_for_a_stat_panel() -> None:
+    card = _Card()
+    assert card.panel.up() is None
+    card.up()
+    card.frame(T0)
+    assert card.panel.up() is None  # the line score
+    foul = _queued(PersonalFoul(side=A, player="A.Fouler", count=2), T0 + 3 * S)
+    card.panel.offer(foul)
+    card.run(3, 13)
+    assert card.panel.up() is foul
+
+
+def test_a_stale_caption_comes_off_at_once_blank_to_the_half_s_end_then_the_play_behind_it_goes_up_whole() -> None:
+    card = _Card()
+    card.panel.offer(_queued(PersonalFoul(side=A, player="A.Fouler", count=2), T0))
+    card.panel.offer(_queued(Turnover(side=A, player="A.Loser"), T0, order=2))
+    card.up()
+    assert card.run(0, 8) == [(0, "PersonalFoul"), (6, "Turnover")]  # a run
+    card.panel.blank(T0 + 8 * S)
+    basket = _queued(_basket(1), T0 + 9 * S, order=3)
+    card.panel.offer(basket)
+    assert card.run(8, 30) == [(8, "blank"), (12, "A.Shooter1"), (24, "line score")]  # its own whole turn
+
+
+def test_with_no_play_behind_it_a_blank_gives_way_to_the_rotation_at_the_half_s_end() -> None:
+    card = _Card()
+    card.panel.offer(_queued(PersonalFoul(side=A, player="A.Fouler", count=2), T0))
+    card.up()
+    card.run(0, 3)
+    card.panel.blank(T0 + 3 * S)
+    assert card.panel.next_change(T0 + 3 * S, PLAY) == T0 + 6 * S
+    assert card.run(3, 12) == [(3, "blank"), (6, "line score")]
+
+
+def test_only_a_caption_a_frame_started_is_blanked() -> None:
+    stat = _Card()
+    stat.up()
+    stat.frame(T0)
+    stat.panel.blank(T0 + S)
+    assert isinstance(stat.frame(T0 + S), LineScorePanel)
+    waiting = _Card()
+    waiting.panel.offer(_queued(_basket(1), T0))
+    waiting.up()
+    assert isinstance(waiting.panel.bottom(T0, PLAY), CaptionPanel)  # proposed, no frame yet
+    waiting.panel.blank(T0)
+    assert isinstance(waiting.frame(T0), CaptionPanel)
+    nothing = BottomPanelQueue()
+    nothing.blank(T0)
+    assert nothing.up() is None
+
+
+def test_a_blank_never_outlasts_play_or_the_card_s_turn() -> None:
+    card = _Card()
+    card.panel.offer(_queued(PersonalFoul(side=A, player="A.Fouler", count=2), T0))
+    card.up()
+    card.frame(T0)
+    card.panel.blank(T0 + S)
+    assert isinstance(card.frame(T0 + S), BlankPanel)
+    end = PanelView(live=False, timeout=False, lines=LINES, shown=PLAY.shown)
+    assert isinstance(card.frame(T0 + 2 * S, end), LineScorePanel)  # the break: no blank beside it
+    again = _Card()
+    again.panel.offer(_queued(PersonalFoul(side=A, player="A.Fouler", count=2), T0))
+    again.up()
+    again.frame(T0)
+    again.panel.blank(T0 + S)
+    again.frame(T0 + S)
+    again.panel.off_air()
+    again.up()  # the card's next turn: the blank went with the last one
+    assert again.run(20, 21) == [(20, "line score")]
+    soon = _Card()
+    soon.panel.offer(_queued(PersonalFoul(side=A, player="A.Fouler", count=2), T0))
+    soon.up()
+    soon.frame(T0)
+    soon.panel.blank(T0 + S)
+    soon.up()  # its next turn at once, inside the blank's half: the blank doesn't start again with it
+    assert soon.run(2, 4) == [(2, "blank"), (3, "line score")]
 
 
 # --- staging -------------------------------------------------------------------------------------------------

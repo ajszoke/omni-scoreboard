@@ -32,6 +32,9 @@ that arrived no earlier than those lines, so the score beside it has caught up w
 
 A turn the card spends off the board spends nothing: a slot starts only on a confirmed frame, and the card's next
 turn on the board starts its halves afresh, its run anew.
+
+**A stale play** comes off at once when the score beside it rises (`blank`, by `omni.app.nba_score_hold`'s rule):
+the panel stays blank to the next half boundary, and the play behind it goes up as if first.
 """
 
 from __future__ import annotations
@@ -42,6 +45,7 @@ from datetime import timedelta
 from enum import Enum
 
 from omni.cards.basketball import (
+    BlankPanel,
     BottomPanel,
     CaptionPanel,
     LineScorePanel,
@@ -130,12 +134,14 @@ class PanelPolicy:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class QueuedCaption:
-    """A caption released through the delay, staged for the panel: its place among the game's captions, its bounds,
-    the arrival a slate read beside it must have reached (the players' lines that told it), when it has one, and the
-    lines of the players it features, as the read that told it had them."""
+    """A caption released through the delay, staged for the panel: its place among the game's captions, the arrival
+    of the read that first showed its play (``seen``), its bounds, the arrival a slate read beside it must have
+    reached (the players' lines that told it), when it has one, and the lines of the players it features, as the
+    read that told it had them."""
 
     order: int
     caption: BasketballCaption
+    seen: MonotonicTime
     release: MonotonicTime
     latest_start: MonotonicTime
     hard_end: MonotonicTime
@@ -192,7 +198,8 @@ def _moved(before: BySide[_Standing], lines: BySide[tuple[PlayerLine, ...]]) -> 
 
 @dataclass(slots=True)
 class _Slot:
-    """What the panel shows for one or two halves: a caption (with its place in a run) or a stat panel."""
+    """What the panel shows for one or two halves: a caption (with its place in a run), a stat panel, or neither,
+    blank to the half's end once a caption up went stale (`BottomPanelQueue.blank`)."""
 
     halves: int
     caption: QueuedCaption | None = None
@@ -208,8 +215,14 @@ class _Slot:
         """Whether a play waiting behind the slot ends it at the next half boundary: a stat panel's, or a filler's."""
         return self.caption is None or filler(self.caption.caption)
 
+    @property
+    def blank(self) -> bool:
+        return self.caption is None and self.stat is None
+
     def carried_by(self, bottom: BottomPanel) -> bool:
         """Whether a frame's bottom panel is this slot's."""
+        if self.blank:
+            return False  # it starts when the caption up goes stale, never from a later frame: the card's next turn
         if self.caption is not None:
             return isinstance(bottom, CaptionPanel) and bottom.caption == self.caption.caption
         if self.stat is StatPanel.PLAYER_LINES:
@@ -278,6 +291,30 @@ class BottomPanelQueue:
         self._slot = slot = self._propose(view)
         return self._draw(slot, view)
 
+    def up(self) -> QueuedCaption | None:
+        """The caption the panel shows, as of its last `bottom`; None for a stat panel or a blank."""
+        return self._slot.caption if self._slot is not None else None
+
+    def behind(self, view: PanelView) -> list[QueuedCaption]:
+        """The captions waiting to go up beside the card as it is, in their order, after the one up: those the next
+        slots would take."""
+        up = self.up()
+        return [caption for caption in self._eligible(view) if caption is not up]
+
+    def drawn(self, view: PanelView) -> BottomPanel:
+        """The panel up, as of its last `bottom`, drawn beside ``view``: a stat panel from its lines."""
+        assert self._slot is not None  # `bottom` always leaves a slot up
+        return self._draw(self._slot, view)
+
+    def blank(self, now: MonotonicTime) -> None:
+        """The caption up went stale (`omni.app.nba_score_hold`): it comes off at once, and the panel stays blank to the
+        next half boundary. Only a caption a confirmed frame started is up; one still waiting for a frame is left to
+        the next pass. The blank ends a run: the play that follows it goes up as if first."""
+        slot = self._slot
+        if slot is None or slot.caption is None or slot.started is None:
+            return
+        self._slot, self._run = _Slot(halves=1, started=now, occurrence=slot.occurrence), 0
+
     def missed(self) -> list[QueuedCaption]:
         """The captions dropped unseen since the last ask: past their latest start before a frame carried them."""
         missed, self._missed = self._missed, []
@@ -329,6 +366,8 @@ class BottomPanelQueue:
             return True
         caption = slot.caption
         if caption is not None and (not view.live or now >= caption.hard_end):
+            return True
+        if slot.blank and not view.live:
             return True
         if not slot.gives_way:
             return False
@@ -397,6 +436,8 @@ class BottomPanelQueue:
         caption = slot.caption
         if caption is not None:
             return CaptionPanel.of(caption.caption, caption.players if slot.halves == 2 else ())
+        if slot.blank:
+            return BlankPanel()
         if slot.stat is StatPanel.LINE_SCORE or view.lines is None:
             return LineScorePanel()
         away, home = view.lines.away, view.lines.home
