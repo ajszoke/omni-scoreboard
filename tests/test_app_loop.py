@@ -29,7 +29,7 @@ from omni.renderers.canvas import Canvas, RecordingCanvas
 from omni.renderers.context import RenderContext
 from omni.renderers.image import LogoStore
 from omni.renderers.registry import RendererRegistry, default_registry
-from omni.renderers.text_lane import LaneClock
+from omni.renderers.text_lane import LaneClock, TextLane
 from omni.tower.board import FrameKind, SourceHealth
 from omni.tower.lane import ChangeKind, EndReason
 
@@ -349,3 +349,22 @@ def test_a_part_new_in_a_frame_goes_up_when_the_display_takes_the_frame_not_when
     assert kept.went_up("caption") == 10.5
     kept.commit()  # taken as drawn
     assert lanes.frame("card", MonotonicTime(22.0)).went_up("caption") == 10.5
+
+
+_STATS = TextLane(x=60, y=55, width=30, font="5x7")
+_LINE = "22 MIN 3 TO 14 PTS 5/9 5 REB 2 PF 1 AST"  # far wider than its lane
+
+
+def test_a_line_back_in_its_lane_after_a_frame_the_display_took_without_it_starts_at_its_head_when_shown() -> None:
+    lanes = LaneClock()
+    first = _ShownLines(lanes, "card", MonotonicTime(0.0))
+    assert first.elapsed(_STATS, _LINE, overflows=True) == 0.0
+    first.shown(MonotonicTime(0.2))  # a player panel: the line goes up as the display takes the frame
+    running = _ShownLines(lanes, "card", MonotonicTime(5.0))
+    assert running.elapsed(_STATS, _LINE, overflows=True) == 4.8  # a scroll under way
+    running.shown(MonotonicTime(5.2))
+    _ShownLines(lanes, "card", MonotonicTime(12.0)).shown(MonotonicTime(12.2))  # the next panel, without it
+    back = _ShownLines(lanes, "card", MonotonicTime(40.0))  # the same player, unchanged, back in the same place
+    assert back.elapsed(_STATS, _LINE, overflows=True) == 0.0  # at its head as drawn, not 39.8 s into its cycle
+    back.shown(MonotonicTime(40.3))
+    assert lanes.frame("card", MonotonicTime(41.0)).elapsed(_STATS, _LINE, overflows=True) == 0.7  # from the shown
