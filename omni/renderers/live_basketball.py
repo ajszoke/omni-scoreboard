@@ -2,16 +2,17 @@
 
 The card keeps the house frame: team rows down the left, each a logo tile (or a color bar) with the win meter
 hugging it, a lane of the team's own words, and the score; the game's state at right; and, on the boards with
-room, a panel under a divider.
+room, a panel under them, a blank row between where a divider was (`_DIVIDER`, off).
 
 A turn on the board is 12 s, in two 6 s halves (`turn_half`), which time the bottom panel's halves. Each team's lane
 turns twice as fast (`lane_phase`): 3 s naming the team, its code (white) over its record (gold), then 3 s of its
-counts, its fouls this period (``4×FLS``, white) and its timeouts left (``4×TOL``, gold). A count of ten or more reads
-``9+FLS``, the plus a small even cross raised to the 9's top; a count not known reads a dash, ``-×FLS`` (the fouls
-without the players' lines). While a team's fouls have
-the other side in the bonus (the feed's flag on that side), its fouls are inverted: black on a red box. Both clocks
-follow how long the card has been on the board, never the payload. At halftime and at a final the counts no longer
-matter, and the teams stay named all turn.
+counts, its fouls this period (``4×FLS``, white) and its timeouts left (``4×TOL``, gold). A count of nine or more reads
+``9+FLS`` (8 is the highest plain count), the plus a small even cross raised to the 9's top; a count not known reads a
+dash, ``-×FLS`` (the fouls without the players' lines). While a team's fouls have the other side in the bonus (the
+feed's flag on that side), its fouls are inverted: black on a red box. Both clocks follow how long the card has been on
+the board, never the payload. The lanes turn to their counts only while play is on: at a break (a period's end, the
+half, the end of regulation, an overtime's) the teams stay named all turn, as at a final, whatever the panel shows, and
+their counts come back with play. A period's fouls start over with the next one anyway.
 
 The period under way is named in the card's period style (`PeriodStyle`, from the render context): in words by
 default, ``1st`` to ``4th`` with the suffix raised (its ink's top on the number's), then ``OT``, ``2OT``; or as four
@@ -24,50 +25,68 @@ changed a call (a won challenge, a call taken back) reads in the turnover's red.
 Every player's stat line parts a number from its label by a thin space, half a space (``26 PTS``, ``6/7 FT``),
 and its stat groups, and its name, by a full one. A caption's players show their plus-minus after the name, in its
 sign's color, wherever it fits their line without the line scrolling; where it doesn't, the line goes without it. An
-even plus-minus reads ``±0``, in gray.
+even plus-minus reads ``±0``, in gray, and a plus-minus's number sits one blank column past its sign's ink, whatever
+the face's glyphs would leave (`_Signed`).
+
+A player's stats run most impactful to their plus-minus first, by Hollinger's Game Score (`by_impact`; a stat worth
+less than a point never leads, and a plus-minus within two of even ranks by size alone): the points with their field
+goals as makes over tries (``18 PTS 7/12``), the rebounds, assists, steals, blocks, turnovers and fouls, each shown
+once the player has one, the points always. A plus-minus panel leads with the minutes played (``31 MIN``; nothing
+when they aren't known) and runs every stat, the threes as makes over tries beside the points once two are made or
+five tried (``18 PTS 7/12 3/6 3PT``); a player yet to record a stat reads ``4 MIN 0/0 FG``, or ``0/0 FG`` alone. A
+caption's player leads with the stat that tells its part, then as many of the rest as fit, the points without their
+shooting; it keeps its part's stat and one more (a scorer's or a shooter's points and shooting, alone) before the
+plus-minus, and the plus-minus before any more.
 
 A caption has halves of its own: the card's halves, counted from the one it went up in (`caption_half`), so one
 that goes up partway into the card's time keeps its words for its first 6 s. Only a caption held a whole turn
 reaches its second half; one in a run is gone at its first half's end.
 
-- quad_128x64 : 20-row team rows over a divider at row 40. The code is 6x10 and the record 5x7 at any score: the
-  logo names the team, so the lane stays small and keeps its blank space. The counts are 6x10 at any score, the
-  fouls on the code's row and the timeouts a row above the record's, the × between a count and its label in 5x7. The
-  9x18B scores end at x82; right of them, the clock (8x13B) over the period, centered in x84-127, four blank rows
-  between them: the period a size down in 6x10 with its suffix in 5x7, or the pips; a run raises them, two blank rows
-  between them, and sits under the period, ``MIN 7-0`` over how long it has run, ``LAST 1:28``, with two blank rows
-  above it and above the divider; a break shows its words instead (``END`` over ``1st``, ``HALF`` over ``12:35``,
-  ``FINAL`` over ``2OT``). Under the divider: the line score by default (the period under way, or just finished, gold;
-  none at the half or a final); a caption, NFL's way, a headline in the event's tone over a white detail line; the two
-  teams' box-score lines; or one player a team, away over home, from each team's plus-minus order, the stats scrolling
-  when they overflow. A play's caption held a whole turn shows its players in its second half, each by name,
-  plus-minus and the stats that tell its part, sized to fit: the headline over the one player (``D.Clingan -6 4 PF 6
-  PTS``), or the main player beside the play's code in its tone over the second beside its part (``AST N.Reid +5 11
-  PTS 6 AST``, ``TO D.Clingan -6 3 TO 6 PTS``).
+- quad_128x64 : 20-row team rows over the panel, row 40 blank between them. The code is 6x10 and the record 5x7 at any score: the logo
+  names the team, so the lane stays small and keeps its blank space. The counts are 6x10 at any score, the fouls on the
+  code's row and the timeouts a row above the record's, the × between a count and its label in 5x7. The 9x18B scores end
+  at x82; right of them, the clock (8x13B) over the period, centered in x84-127, four blank rows between them: the
+  period a size down in 6x10 with its suffix in 5x7, or the pips; a run raises them, two blank rows between them, and
+  sits under the period, ``MIN 7-0`` over how long it has run, ``LAST 1:28``, with two blank rows above it and above
+  row 40; a break shows its words instead (``END`` over ``1st``, ``HALF`` over ``12:35``, ``FINAL`` over ``2OT``).
+  In the panel: the line score by default (the period under way, or just finished, gold; no period gold at the half
+  or a final); a caption, NFL's way, a headline in the event's tone over a white detail line; the two teams' box-score
+  lines; or one player a team, away over home, the duel's rank in each team's order by the size of the plus-minus
+  (`by_plus_minus_size`), the minutes and the stats scrolling when they overflow (``J.Grant +8 31 MIN 4 STL 9 PTS 4/10 2
+  AST``). A play's caption held a whole turn shows its players in its second half, each by name, plus-minus and stats,
+  sized to fit: the headline over the one player (``D.Clingan -6 4 PF 1 TO``), or the main player over the second, each
+  beside its club's code in the color the play gives the club, green for the side that won the play and red for the side
+  that lost it: a steal's stealer green over the player who lost the ball red (``MIN N.Reid +5 2 STL 11 PTS`` over ``POR
+  D.Clingan -6 3 TO 3 PF``), a basket's scorer and assister both green. A break (a period's end, the half, the final)
+  has no caption: the line score, the box scores and the players rotate on under the break's words.
 - stack_64x64 : 20-row team rows; the clock pinned left on row 40 and the period pinned right, in the clock's 6x10 with
-  its suffix in 4x6 (or the pips, or the overtime); a divider at row 50 and two 4x6 lines under it. The code is 6x10
+  its suffix in 4x6 (or the pips, or the overtime); row 50 blank, and two 4x6 lines under it. The code is 6x10
   with two-digit scores and 5x7 from 100; the record is 4x6 at any score, under the code with two blank rows below the
-  score's ink. Under the divider: the line score as two rows (``Q1`` over ``Q2``, the first half's total ``H1`` over
+  score's ink. Under row 50: the line score as two rows (``Q1`` over ``Q2``, the first half's total ``H1`` over
   ``Q3``, ``Q3`` over ``Q4``, the last two periods in overtime); a caption, its rulings split across the halves; a run
-  (``MIN 7-0`` over ``LAST 1:28``); FG% and rebounds; one player a half, away first; and at a final, the winner's best
-  player, then the loser's; in either, a name too long for its line with its plus-minus scrolls left of it, the
-  plus-minus held at the right edge. A play's caption held a whole turn shows its players in its second half: the
-  headline over the one player's plus-minus and stats for its part, or the main player over the second, each by name,
-  plus-minus and the one stat that tells its part. COMPROMISE: with a 1xx score, the record passes under the score's
-  first two columns; the box score keeps FG% and rebounds, and a player's line its points and field goals. COMPROMISE:
-  the counts stack the other way up, the timeouts left on the code's rows (5x7, 4x6 from 100) over the fouls in 4x6
-  where the record sits, since only the line under the score has the width for ``9+FLS`` boxed; and neither has the ×,
-  the fouls parted from their label by two blank columns instead (``4 FLS``), as the 5x7 ``4 TOL`` is by its own glyphs.
-  From 100 the timeouts left drop to 4x6 against their label (``4TOL``): two blank columns there would leave one before
-  a 1xx score's ink. COMPROMISE: a play's one player goes unnamed in its second half, and a pair leaves out the headline
-  and all but one stat each.
+  (``MIN 7-0`` over ``LAST 1:28``); FG% and rebounds; one player a half, away first, rotating on at a break as on the
+  quad; and at a final, in the line score's place, the winner's best player, then the loser's; in either, a name too
+  long for its line with its plus-minus scrolls left of it, the plus-minus held at the right edge. A play's caption held
+  a whole turn shows its players in its second half: the headline over the one player's plus-minus and stats for its
+  part, or the main player over the second, each by name, plus-minus and the one stat that tells its part, led by its
+  club's code in the quad's colors where both lines have room for one. COMPROMISE: with a 1xx score, the record passes
+  under the score's first two columns; the box score keeps FG% and rebounds, and a player's line, held still, its
+  minutes and as many of its stats as fit, the points without their shooting (``31 MIN 4 STL``). COMPROMISE: the counts
+  stack the other way up, the timeouts left on the code's rows (5x7, 4x6 from 100) over the fouls in 4x6 where the
+  record sits, since only the line under the score has the width for ``9+FLS`` boxed; and neither has the ×, the fouls
+  parted from their label by two blank columns instead (``4 FLS``), as the 5x7 ``4 TOL`` is by its own glyphs. From 100
+  the timeouts left drop to 4x6 against their label (``4TOL``): two blank columns there would leave one before a 1xx
+  score's ink. COMPROMISE: a play's one player goes unnamed in its second half, and a pair leaves out the headline and
+  all but one stat each. COMPROMISE: a pair's codes take the room of a plus-minus, and where either line hasn't room for
+  its code, neither line shows one: the names take their clubs' colors instead (``N.Reid`` green over ``D.Clingan``
+  red).
 - single_64x32: 16-row team rows with color bars. The code is 6x10 with two-digit scores and 5x7 from 100, over
   a 5x7 record that may run beneath a three-digit score. The 6x10 scores end at x42; right of them, the clock
   (4x6) over the period, ``T/O`` over the team's code while a timeout lasts, a break's words, or a big ``F`` at a
   final (over ``2OT`` in overtime). COMPROMISE: there is no bottom panel, so no line score, captions, rulings, stat
   panels or run. COMPROMISE: the period is a size down from the stack's, its number in 5x7 and its suffix in 4x6.
   COMPROMISE: the counts stack as the stack's do, without the ×: the timeouts left on the score's rows (5x7, 4x6
-  from 100) over the fouls in 4x6, under the score; boxed past nine (``9+FLS``), they run against a 1xx score's
+  from 100) over the fouls in 4x6, under the score; boxed from nine (``9+FLS``), they run against a 1xx score's
   first column, with no blank row between.
 
 A final settles the meter, full for the winner, and dims the loser's code, record and score.
@@ -76,7 +95,7 @@ A final settles the meter, full for the winner, and dims the loser's code, recor
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import Enum
@@ -96,8 +115,10 @@ from omni.domain.basketball import (
     REGULATION_PERIODS,
     BasketballGameState,
     BasketballPhase,
+    BoxStat,
     BySide,
     PlayerLine,
+    by_impact,
     period_label,
     period_ordinal,
 )
@@ -124,7 +145,9 @@ _GOLD = RGBColor(255, 215, 0)  # the house state color: clocks, periods, pips, r
 _DIM_GOLD = RGBColor(110, 92, 0)  # an unbegun quarter's pip ring, and a final's losing record
 _SECONDARY = RGBColor(180, 180, 180)
 _LOSER = RGBColor(110, 110, 110)
-_DIVIDER = RGBColor(55, 55, 55)
+# The rule between the team rows and the bottom panel: off, its row left blank and the panel's lines where they were.
+# A color here draws it again (it was RGBColor(55, 55, 55)).
+_DIVIDER: RGBColor | None = None
 _RED = RGBColor(255, 50, 50)  # the bonus box, and a minus
 _GREEN = RGBColor(60, 220, 90)  # a scoring play, and a plus
 _STATS_TEAL = RGBColor(50, 180, 180)
@@ -132,7 +155,7 @@ _STATS_TEAL = RGBColor(50, 180, 180)
 _TONE_COLOR = {PlayTone.SCORE: _GREEN, PlayTone.ALERT: _GOLD, PlayTone.TURNOVER: _RED, PlayTone.STANDARD: _WHITE}
 _TIMES = "×"  # the multiplication sign every face used here carries
 _THIN = "\N{THIN SPACE}"  # two columns in 4x6 and 5x7: half a space, between a number and its stat's label
-_EVEN = "±0"  # an even plus-minus, as wide as a one-digit one
+_EVEN = "±"  # an even plus-minus's sign: ``±0`` reads as the plus-minus, not as a stat that lost its label
 _FOULS = "FLS"
 _TIMEOUTS_LEFT = "TOL"
 _TIMEOUT_ON = "T/O"  # the single's word for a timeout in progress: "TO" is the turnovers' label
@@ -198,9 +221,9 @@ class _Card:
 
     @property
     def shows_counts(self) -> bool:
-        """Whether the teams' lanes show their counts: a live or end-of-period card's second phase."""
-        phase = self.state.phase
-        return self.phase is LanePhase.COUNTS and phase in (BasketballPhase.LIVE, BasketballPhase.END_OF_PERIOD)
+        """Whether the teams' lanes show their counts: a live card's second phase, while play is on. A break keeps the
+        teams named all turn, as a final does."""
+        return self.phase is LanePhase.COUNTS and self.state.phase is BasketballPhase.LIVE
 
     @property
     def three_digits(self) -> bool:
@@ -208,8 +231,9 @@ class _Card:
         return max(self.state.away.score, self.state.home.score) >= 100
 
     def has_in_bonus(self, which: HomeAway) -> bool:
-        """Whether ``which``'s fouls have the other side in the bonus while play is on, by the feed's flag on it."""
-        return self.state.phase is BasketballPhase.LIVE and self.state.side(other_side(which)).in_bonus
+        """Whether ``which``'s fouls have the other side in the bonus, by the feed's flag on it: drawn only while play
+        is on, the one time the counts show (`shows_counts`)."""
+        return self.state.side(other_side(which)).in_bonus
 
     def lost(self, which: HomeAway) -> bool:
         winner = self.state.winner
@@ -281,8 +305,9 @@ def _names(canvas: Canvas, card: _Card, which: HomeAway, x: int, ys: tuple[int, 
 @dataclass(frozen=True, slots=True)
 class _Run:
     """A stretch of a line in one face, set ``drop`` rows below the line's cell top; or, with a ``sprite``, a glyph
-    of the board's own drawn in its place, with a blank column after it as a face's glyphs have; or, with ``gap``,
-    that many blank columns."""
+    of the board's own drawn in its place, with a blank column after it as a face's glyphs have. A ``gap`` adds that
+    many blank columns after the text (a run without text is the gap alone), or takes them back where it's negative,
+    to set the next run against this one's ink."""
 
     text: str
     font: str
@@ -326,6 +351,14 @@ def _ink_rows(font: str, text: str) -> tuple[int, int]:
     return rows[0], rows[-1]
 
 
+@functools.cache
+def _ink_columns(font: str, text: str) -> tuple[int, int]:
+    """The first and last columns ``text``'s ink spans in ``font``, from the cell's left."""
+    grid = rasterize(font, text)
+    columns = [x for x in range(len(grid[0])) if any(row[x] for row in grid)]
+    return columns[0], columns[-1]
+
+
 def _period_line(card: _Card, period: int, font: str, suffix_font: str) -> _Line:
     """A period in the card's style: in words, ``1st`` in ``font`` with its suffix raised in ``suffix_font``, the
     suffix's ink top on the number's, or an overtime's ``OT``; with the pips, its label, ``Q1``."""
@@ -357,6 +390,11 @@ def _raised_plus(font: str, drop: int = 0) -> _Run:
     return _Run("+", font, drop=_ink_rows(font, "9")[0] + drop, sprite=_even_cross(_CROSS_FONT))
 
 
+# A count of nine or more reads ``9+``: the count goes from 8 straight to 9+, so a plain 9 never shows, and the
+# fouls never claim an exact count past what one digit and the box hold. Timeouts left never reach it (seven a game).
+_COUNT_CAP = 9
+
+
 @dataclass(frozen=True, slots=True)
 class _Signs:
     """What a board sets between a count and its label: the times sign."""
@@ -367,11 +405,11 @@ class _Signs:
 def _count_line(
     count: int | None, label: str, font: str, signs: _Signs | None = None, gap: int = 0, plus_drop: int = 0
 ) -> _Line:
-    """A count and what it counts, ``4×FLS``; ``9+FLS`` past nine, the plus raised (``plus_drop`` rows less so);
+    """A count and what it counts, ``4×FLS``; ``9+FLS`` from nine, the plus raised (``plus_drop`` rows less so);
     ``-×FLS`` for a count not known. With no ``signs`` the count sits ``gap`` blank columns more from its label
     (``4 FLS``)."""
     label_run = _Run(label, font)
-    if count is not None and count > 9:
+    if count is not None and count >= _COUNT_CAP:
         plus = _raised_plus(font, plus_drop)
         return (
             (_Run("9", font), plus, label_run)
@@ -487,10 +525,29 @@ def _run_lines(card: _Card) -> tuple[str, str] | None:
     return f"{card.codes[run.team]} {run.scored}-{run.allowed}", f"LAST {_span_text(run.span_seconds)}"
 
 
-def _plus_minus_text(line: PlayerLine) -> str:
-    """A player's plus-minus, signed: ``+12``, ``-6``, and an even one ``±0``, so a zero reads as the plus-minus and
-    not as a stat that lost its label. The faces a plus-minus is drawn in (4x6, 5x7) carry their own ``±``."""
-    return f"{line.plus_minus:+d}" if line.plus_minus else _EVEN
+_SIGN_GAP = 1  # blank columns between a signed number's sign and its first digit, in any face
+
+
+@dataclass(frozen=True, slots=True)
+class _Signed:
+    """A signed number as a line sets it, ``+12``, ``-6``, an even one ``±0``: the sign, then the number with
+    `_SIGN_GAP` blank columns between their ink. Set as plain text, the gap would follow each glyph's own blank
+    columns, and 5x7's differ: its plus fills its cell where its minus leaves one blank column, and its 0 and 1 sit one
+    column in, so ``+5`` would touch while ``-6`` had one blank column and ``-1`` two. Both faces a plus-minus is drawn
+    in (4x6, 5x7) carry their own ``±``."""
+
+    value: int
+
+    def runs(self, font: str) -> _Line:
+        """The sign, kerned to set the number `_SIGN_GAP` columns past its ink, then the number."""
+        sign = "+" if self.value > 0 else "-" if self.value < 0 else _EVEN
+        number = str(abs(self.value))
+        number_x = _ink_columns(font, sign)[1] + 1 + _SIGN_GAP - _ink_columns(font, number)[0]
+        return _Run(sign, font, gap=number_x - text_width(sign, font)), _Run(number, font)
+
+
+def _plus_minus(line: PlayerLine) -> _Signed:
+    return _Signed(line.plus_minus)
 
 
 def _plus_minus_color(line: PlayerLine) -> RGBColor:
@@ -504,35 +561,106 @@ def _stat(value: int | str, label: str) -> str:
     return f"{value}{_THIN}{label}"
 
 
-def _stats_text(line: PlayerLine) -> str:
-    """Points, then shooting as makes over attempts, threes first: ``16 PTS 2/5 3PT 6/11 FG``; a player who hasn't
-    tried a three shows only his field goals."""
-    field_goals = _stat(f"{line.fg_made}/{line.fg_attempted}", "FG")
-    shooting = (
-        f"{_stat(f'{line.threes_made}/{line.threes_attempted}', '3PT')} {field_goals}"
-        if line.threes_attempted
-        else field_goals
-    )
-    return f"{_stat(line.points, 'PTS')} {shooting}"
+_LABELS = {
+    BoxStat.REBOUNDS: "REB",
+    BoxStat.ASSISTS: "AST",
+    BoxStat.STEALS: "STL",
+    BoxStat.BLOCKS: "BLK",
+    BoxStat.TURNOVERS: "TO",
+    BoxStat.FOULS: "PF",
+}
+_COUNTS: dict[BoxStat, Callable[[PlayerLine], int]] = {
+    BoxStat.POINTS: lambda line: line.points,
+    BoxStat.REBOUNDS: lambda line: line.rebounds,
+    BoxStat.ASSISTS: lambda line: line.assists,
+    BoxStat.STEALS: lambda line: line.steals,
+    BoxStat.BLOCKS: lambda line: line.blocks,
+    BoxStat.TURNOVERS: lambda line: line.turnovers,
+    BoxStat.FOULS: lambda line: line.fouls,
+}
+
+
+def _minutes_text(line: PlayerLine) -> tuple[str, ...]:
+    """The minutes played, ``31 MIN``; nothing when they aren't known, so the line starts with its stats."""
+    return () if line.minutes is None else (_stat(line.minutes, "MIN"),)
+
+
+# Threes join the points once they say something of their own: two made, or five tried.
+_THREES_MADE = 2
+_THREES_TRIED = 5
+
+
+def _stat_text(line: PlayerLine, stat: BoxStat, shooting: bool = True, threes: bool = False) -> str:
+    """One stat: ``5 REB``; the points with their field goals as makes over tries, ``18 PTS 7/12`` (alone, without
+    ``shooting`` or a field goal tried), and with ``threes`` the threes beside them where they tell
+    (``18 PTS 7/12 3/6 3PT``)."""
+    if stat is not BoxStat.POINTS:
+        return _stat(_COUNTS[stat](line), _LABELS[stat])
+    points = _stat(line.points, "PTS")
+    if not shooting or not line.fg_attempted:
+        return points
+    text = f"{points} {line.fg_made}/{line.fg_attempted}"
+    if threes and (line.threes_made >= _THREES_MADE or line.threes_attempted >= _THREES_TRIED):
+        return f"{text} {_stat(f'{line.threes_made}/{line.threes_attempted}', '3PT')}"
+    return text
+
+
+def _ranked(line: PlayerLine, *, leaving: BoxStat | None = None, shooting: bool = True) -> tuple[str, ...]:
+    """The player's stats most impactful to their plus-minus first (`by_impact`), each one they have: the points
+    always, the rest from one. ``leaving`` out one a line has shown already; with ``shooting``, the points' threes
+    too, where they tell."""
+    shown = (stat for stat in by_impact(line) if stat is not leaving)
+    kept = (stat for stat in shown if stat is BoxStat.POINTS or _COUNTS[stat](line))
+    return tuple(_stat_text(line, stat, shooting, threes=shooting) for stat in kept)
+
+
+_NOTHING_YET = _stat("0/0", "FG")  # a player yet to record a stat: no shot tried, so far
+
+
+def _recorded(line: PlayerLine) -> bool:
+    """Whether the player has recorded a counting stat: a shot or a free throw tried (any points come from one), a
+    rebound, an assist, a steal, a block, a turnover or a foul."""
+    tried = (line.fg_attempted, line.ft_attempted)
+    return any((*tried, line.rebounds, line.assists, line.steals, line.blocks, line.turnovers, line.fouls))
+
+
+def _line_stats(line: PlayerLine, *, shooting: bool = True) -> tuple[str, ...]:
+    """A plus-minus panel's stats after the minutes (`_ranked`); ``0/0 FG`` for a player yet to record one, whatever
+    their plus-minus, rather than points they haven't scored."""
+    return _ranked(line, shooting=shooting) if _recorded(line) else (_NOTHING_YET,)
+
+
+def _panel_stats(line: PlayerLine) -> str:
+    """A plus-minus panel's stats: the minutes where known, then every stat the player has, most impactful to their
+    plus-minus first: ``31 MIN 4 STL 18 PTS 7/12 3/6 3PT 5 REB``; ``4 MIN 0/0 FG`` before they've recorded one."""
+    return " ".join((*_minutes_text(line), *_line_stats(line)))
 
 
 def _words(panel: CaptionPanel, card: _Card) -> CaptionWords:
     return panel.caption.words(card.codes)
 
 
-def _role_stats(line: PlayerLine, role: PlayerRole) -> str:
-    """The stats that tell a featured player's part, for a caption's second half: ``28 PTS 9/16`` for a scorer,
-    ``11 PTS 6 AST`` an assister, ``26 PTS 6/7 FT`` a shooter, ``4 PF 6 PTS`` a fouler, ``2 STL 11 PTS`` a stealer,
-    ``3 TO 6 PTS`` the player who lost the ball."""
-    points = _stat(line.points, "PTS")
-    return {
-        PlayerRole.SCORER: f"{points} {line.fg_made}/{line.fg_attempted}",
-        PlayerRole.ASSISTER: f"{points} {_stat(line.assists, 'AST')}",
-        PlayerRole.SHOOTER: f"{points} {_stat(f'{line.ft_made}/{line.ft_attempted}', 'FT')}",
-        PlayerRole.FOULER: f"{_stat(line.fouls, 'PF')} {points}",
-        PlayerRole.STEALER: f"{_stat(line.steals, 'STL')} {points}",
-        PlayerRole.BALL_LOSER: f"{_stat(line.turnovers, 'TO')} {points}",
-    }[role]
+_ROLE_STAT = {
+    PlayerRole.SCORER: BoxStat.POINTS,
+    PlayerRole.SHOOTER: BoxStat.POINTS,
+    PlayerRole.ASSISTER: BoxStat.ASSISTS,
+    PlayerRole.FOULER: BoxStat.FOULS,
+    PlayerRole.STEALER: BoxStat.STEALS,
+    PlayerRole.BALL_LOSER: BoxStat.TURNOVERS,
+}
+
+
+def _role_stats(line: PlayerLine, role: PlayerRole) -> tuple[str, ...]:
+    """The stats of a featured player, for a caption's second half: first the one that tells their part, ``28 PTS
+    9/16`` for a scorer, ``26 PTS 6/7 FT`` a shooter, ``6 AST`` an assister, ``4 PF`` a fouler, ``2 STL`` a stealer,
+    ``3 TO`` the player who lost the ball; then the rest, most impactful to their plus-minus first (`_ranked`), the
+    points without their shooting. A line shows as many as fit it."""
+    stat = _ROLE_STAT[role]
+    if role is PlayerRole.SHOOTER:
+        lead = f"{_stat(line.points, 'PTS')} {_stat(f'{line.ft_made}/{line.ft_attempted}', 'FT')}"
+    else:
+        lead = _stat_text(line, stat)
+    return lead, *_ranked(line, leaving=stat, shooting=False)
 
 
 def _role_lead(line: PlayerLine, role: PlayerRole) -> str:
@@ -544,45 +672,96 @@ def _role_lead(line: PlayerLine, role: PlayerRole) -> str:
     }.get(role, _stat(line.points, "PTS"))
 
 
-_Pieces = tuple[tuple[str, RGBColor], ...]  # a line's words, each in its own color, a full space between
+_Piece = str | _Signed
+_Pieces = tuple[tuple[_Piece, RGBColor], ...]  # a line's words, each in its own color, a full space between
+
+
+def _piece_runs(piece: _Piece, font: str) -> _Line:
+    return (_Run(piece, font),) if isinstance(piece, str) else piece.runs(font)
 
 
 def _pieces_width(pieces: _Pieces, font: str) -> int:
-    return text_width(" ".join(text for text, _ in pieces), font)
+    words = sum(_width(_piece_runs(piece, font)) for piece, _ in pieces)
+    return words + text_width(" ", font) * (len(pieces) - 1)
 
 
 def _draw_pieces(canvas: Canvas, x: int, y: int, pieces: _Pieces, font: str) -> None:
-    for text, color in pieces:
-        canvas.text(x, y, text, color, font=font)
-        x += text_width(f"{text} ", font)
+    for piece, color in pieces:
+        runs = _piece_runs(piece, font)
+        _draw_line(canvas, x, y, runs, color)
+        x += _width(runs) + text_width(" ", font)
 
 
-def _with_plus_minus(line: PlayerLine, *after: tuple[str, RGBColor]) -> tuple[_Pieces, _Pieces]:
-    """A player's line with the plus-minus, ``A.Edwards +12 ...``, and without it: the name, then ``after``."""
-    name = (line.name, _WHITE)
-    return (name, (_plus_minus_text(line), _plus_minus_color(line)), *after), (name, *after)
+def _fitted(
+    line: PlayerLine,
+    stats: Sequence[str],
+    fits: Callable[[_Pieces], bool],
+    *,
+    before: _Pieces = (),
+    named: bool = True,
+    name_color: RGBColor = _WHITE,
+    keep: int = 1,
+) -> _Pieces | None:
+    """A player's line as it ``fits``: ``before``, the name (unless not ``named``), the plus-minus, then as many of
+    ``stats`` as fit, in order (``A.Edwards +12 28 PTS 9/16 5 REB``). The first ``keep`` stats go before the
+    plus-minus does, and it goes before any more; the first stat stays, and None where even it doesn't fit."""
+    name: _Pieces = ((line.name, name_color),) if named else ()
+    sign: _Pieces = ((_plus_minus(line), _plus_minus_color(line)),)
+    for least in (keep, 1):
+        for signed in (sign, ()):
+            for count in range(len(stats), least - 1, -1):
+                pieces = (*before, *name, *signed, (" ".join(stats[:count]), _STATS_TEAL))
+                if fits(pieces):
+                    return pieces
+    return None
 
 
-_SECOND_LABEL = {PlayerRole.ASSISTER: "AST", PlayerRole.BALL_LOSER: "TO"}  # a pair's second row, by its part
+def _keeps(role: PlayerRole) -> int:
+    """How many stats a caption's player keeps before the plus-minus: the stat of its part and one more, as a
+    scorer's and a shooter's part, their points and their shooting, already is."""
+    return 1 if role in (PlayerRole.SCORER, PlayerRole.SHOOTER) else 2
+
+
+def _quad_fits(x: int) -> Callable[[_Pieces], bool]:
+    """Whether a row from ``x`` fits the quad, the last glyph's blank column free to run off the board."""
+    return lambda pieces: _pieces_width(pieces, "5x7") - 1 <= 128 - x
+
+
+def _stack_fits(pieces: _Pieces) -> bool:
+    return _pieces_width(pieces, "4x6") <= 64
+
+
+@dataclass(frozen=True, slots=True)
+class _Featured:
+    """One of a play's pair: the player's line and part, their club's side, and the color the play gives the club:
+    green for the side that won the play, red for the side that lost it."""
+
+    line: PlayerLine
+    role: PlayerRole
+    side: HomeAway
+    color: RGBColor
 
 
 @dataclass(frozen=True, slots=True)
 class _Pair:
-    """A play's two featured players: the side whose play it is, then each one's line and part, the main one first."""
+    """A play's two featured players, the main one first."""
 
-    side: HomeAway
-    main: tuple[PlayerLine, PlayerRole]
-    second: tuple[PlayerLine, PlayerRole]
+    main: _Featured
+    second: _Featured
 
 
 def _pair(panel: CaptionPanel) -> _Pair | None:
-    """A caption's two featured players (a basket and its assister, a steal and the player who lost the ball); None
-    for one with fewer."""
+    """A caption's two featured players: a basket's scorer and assister, both green, for one club scored; or a
+    steal's stealer, green, and the player who lost the ball, red, on the other club. None for a play with fewer."""
     event = panel.caption
     if not isinstance(event, (FieldGoalMade, Turnover)) or len(panel.players) != 2:
         return None
-    main, second = panel.roles
-    return _Pair(event.side, main, second)
+    (main, main_role), (second, second_role) = panel.roles
+    stolen = isinstance(event, Turnover)
+    second_side, second_color = (other_side(event.side), _RED) if stolen else (event.side, _GREEN)
+    return _Pair(
+        _Featured(main, main_role, event.side, _GREEN), _Featured(second, second_role, second_side, second_color)
+    )
 
 
 # --- quad 128x64 ------------------------------------------------------------------------------------------
@@ -614,7 +793,7 @@ _Q_PERIOD_DROP = {False: 14, True: 12}
 _Q_PERIOD_FONTS = ("6x10", "5x7")  # the period's number a size down from the clock's face, its suffix's
 _Q_PIP_DROP = 15  # the pips' top below the clock's cell top
 _Q_PIP_GAP = 4
-_Q_RUN_Y = (26, 33)  # a run under the period: two blank rows above it, and above the divider
+_Q_RUN_Y = (26, 33)  # a run under the period: two blank rows above it, and above the divider's row
 _Q_WORDS_Y = (5, 21)
 _Q_WORDS_FONTS = ("8x13", "5x7")  # a break's period, and its suffix
 _Q_DIVIDER_Y = 40
@@ -622,6 +801,12 @@ _Q_LINE_CENTERS = (30, 45, 60, 75, 90, 105, 120)  # the line score's columns: Q1
 _Q_BOX_COLUMNS = (("FG%", 44), ("3PT", 72), ("REB", 90), ("AST", 108), ("TO", 126))  # label, right edge
 _Q_NAME_X = 18
 _Q_STATS_LEAST = 30  # the width a player row keeps for its stats, however long the name before them
+
+
+def _divider(canvas: Canvas, y: int, width: int) -> None:
+    """The divider's row across the board: the rule where one is drawn (`_DIVIDER`), blank where it isn't."""
+    if _DIVIDER is not None:
+        canvas.fill_rect(0, y, width, 1, _DIVIDER)
 
 
 def _quad(canvas: Canvas, context: RenderContext, card: _Card) -> None:
@@ -639,7 +824,7 @@ def _quad(canvas: Canvas, context: RenderContext, card: _Card) -> None:
         draw_right_aligned(canvas, _Q_SCORE_RIGHT, top + 1, str(side.score), card.score_color(which), "9x18B")
     _draw_meter(canvas, treatment, card)
     _quad_module(canvas, context, card)
-    canvas.fill_rect(0, _Q_DIVIDER_Y, 128, 1, _DIVIDER)
+    _divider(canvas, _Q_DIVIDER_Y, 128)
     bottom = card.payload.bottom
     if isinstance(bottom, CaptionPanel):
         _quad_caption(canvas, context, card, bottom)
@@ -695,7 +880,7 @@ def _quad_module(canvas: Canvas, context: RenderContext, card: _Card) -> None:
 
 
 def _quad_line_score(canvas: Canvas, card: _Card) -> None:
-    """Quarter by quarter under the divider: headers (the period under way, or just finished, gold; none at the half or
+    """Quarter by quarter in the panel: headers (the period under way, or just finished, gold; none at the half or
     a final), then the away and home rows; a period not yet scored reads ``-``. Past three overtimes the earliest
     periods give way."""
     state = card.state
@@ -722,22 +907,17 @@ def _quad_caption(canvas: Canvas, context: RenderContext, card: _Card, panel: Ca
     """The event as it happens, NFL's way: a headline in its tone, a detail line a size down in white.
 
     In a play's second half its players' lines take over, each its name and the stats that tell its part: one
-    player's in place of the detail, under the headline; a pair in the player panel's two rows, the main player
-    beside the play's code in its tone, the second beside its part (``AST``, ``TO``).
+    player's in place of the detail, under the headline; a pair in the player panel's two rows, each beside its
+    club's code in the color the play gives the club (`_pair`).
     """
     words = _words(panel, card)
     tone = _TONE_COLOR[words.tone]
     second = caption_half(context, panel) is TurnHalf.SECOND and bool(panel.players)
     pair = _pair(panel)
     if second and pair is not None:
-        (main, main_role), (other, other_role) = pair.main, pair.second
-        rows = (
-            (card.codes[pair.side], tone, 44, main, main_role),
-            (_SECOND_LABEL[other_role], _SECONDARY, 55, other, other_role),
-        )
-        for label, color, y, line, role in rows:
-            canvas.text(3, y + 1, label, color, font="4x6")
-            _quad_caption_row(canvas, context, _Q_NAME_X, y, line, role)
+        for featured, y in ((pair.main, 44), (pair.second, 55)):
+            canvas.text(3, y + 1, card.codes[featured.side], featured.color, font="4x6")
+            _quad_caption_row(canvas, context, _Q_NAME_X, y, featured.line, featured.role)
         return
     marquee = context.marquee
     headline = TextLane(x=0, y=42, width=128, font="6x10", style=marquee.style)
@@ -753,20 +933,23 @@ def _quad_caption(canvas: Canvas, context: RenderContext, card: _Card, panel: Ca
 def _quad_caption_row(
     canvas: Canvas, context: RenderContext, x: int, y: int, line: PlayerLine, role: PlayerRole
 ) -> None:
-    """A featured player from ``x``: the name (white), the plus-minus (its sign's color) where the row has room for
-    it, then the stats that tell its part (teal), held still. The last glyph's blank column may run off the board.
-    The stats fit the row for any name a board commonly shows; a longer name scrolls in the room left before them."""
+    """A featured player from ``x``: the name (white), the plus-minus (its sign's color) where the row has room for it
+    beside the stats it keeps (`_keeps`), then the stats (teal), the one that tells its part first and as many more
+    as fit (`_role_stats`), held still. The last glyph's blank column may run off the board. The stats it keeps fit
+    the row for any name a board commonly shows; a longer name scrolls in the room left before them."""
     stats = _role_stats(line, role)
-    for pieces in _with_plus_minus(line, (stats, _STATS_TEAL)):
-        if _pieces_width(pieces, "5x7") - 1 <= 128 - x:
-            _draw_pieces(canvas, x, y, pieces, "5x7")
-            return
+    keep = _keeps(role)
+    pieces = _fitted(line, stats, _quad_fits(x), keep=keep)
+    if pieces is not None:
+        _draw_pieces(canvas, x, y, pieces, "5x7")
+        return
+    kept = " ".join(stats[:keep])
     space = text_width(" ", "5x7")
-    room = 128 - x - text_width(stats, "5x7") - space  # the name's, before a space and the stats
+    room = 128 - x - text_width(kept, "5x7") - space  # the name's, before a space and the stats
     marquee = context.marquee
     lane = TextLane(x=x, y=y, width=room, font="5x7", style=marquee.style)
     draw_text_lane(canvas, lane, line.name, _WHITE, now=context.now, clock=marquee.clock)
-    canvas.text(x + room + space, y, stats, _STATS_TEAL, font="5x7")
+    canvas.text(x + room + space, y, kept, _STATS_TEAL, font="5x7")
 
 
 def _quad_box(canvas: Canvas, card: _Card, panel: TeamBoxPanel) -> None:
@@ -789,7 +972,8 @@ def _quad_box(canvas: Canvas, card: _Card, panel: TeamBoxPanel) -> None:
 
 def _quad_player_lines(canvas: Canvas, context: RenderContext, card: _Card, panel: PlayerLinesPanel) -> None:
     """One player a team, away over home. Each row runs on its own: the code, the name, the plus-minus, then the
-    stats, which scroll when they overflow while everything before them holds still. A name so long it would leave
+    minutes and the stats most impactful to the plus-minus first (`_panel_stats`), which scroll when they overflow
+    while everything before them holds still. A name so long it would leave
     the stats less than `_Q_STATS_LEAST` scrolls too, in the room left before the plus-minus."""
     marquee = context.marquee
     for which, y in ((HomeAway.AWAY, 44), (HomeAway.HOME, 55)):
@@ -797,21 +981,22 @@ def _quad_player_lines(canvas: Canvas, context: RenderContext, card: _Card, pane
         line = panel.players[which]
         if line is None:
             continue
-        plus_minus = _plus_minus_text(line)
+        plus_minus = _plus_minus(line).runs("5x7")
+        space = text_width(" ", "5x7")
         # The name holds still unless it would leave the stats less than their least: then it scrolls in what's left.
-        room = 128 - _Q_NAME_X - text_width(f"{plus_minus} ", "5x7") - _Q_STATS_LEAST
+        room = 128 - _Q_NAME_X - _width(plus_minus) - space - _Q_STATS_LEAST
         name_width = text_width(f"{line.name} ", "5x7")
         if name_width <= room:
             canvas.text(_Q_NAME_X, y, line.name, _WHITE, font="5x7")
         else:
-            name = TextLane(x=_Q_NAME_X, y=y, width=room - text_width(" ", "5x7"), font="5x7", style=marquee.style)
+            name = TextLane(x=_Q_NAME_X, y=y, width=room - space, font="5x7", style=marquee.style)
             draw_text_lane(canvas, name, line.name, _WHITE, now=context.now, clock=marquee.clock)
             name_width = room
         pm_x = _Q_NAME_X + name_width
-        canvas.text(pm_x, y, plus_minus, _plus_minus_color(line), font="5x7")
-        stats_x = pm_x + text_width(f"{plus_minus} ", "5x7")
+        _draw_line(canvas, pm_x, y, plus_minus, _plus_minus_color(line))
+        stats_x = pm_x + _width(plus_minus) + space
         lane = TextLane(x=stats_x, y=y, width=128 - stats_x, font="5x7", style=marquee.style)
-        draw_text_lane(canvas, lane, _stats_text(line), _STATS_TEAL, now=context.now, clock=marquee.clock)
+        draw_text_lane(canvas, lane, _panel_stats(line), _STATS_TEAL, now=context.now, clock=marquee.clock)
 
 
 # --- stack 64x64 ------------------------------------------------------------------------------------------
@@ -868,7 +1053,7 @@ def _stack(canvas: Canvas, context: RenderContext, card: _Card) -> None:
         draw_right_aligned(canvas, 64, top + 1, str(side.score), card.score_color(which), "8x13B")
     _draw_meter(canvas, treatment, card)
     _stack_clock_line(canvas, context, card)
-    canvas.fill_rect(0, _S_DIVIDER_Y, 64, 1, _DIVIDER)
+    _divider(canvas, _S_DIVIDER_Y, 64)
     _stack_bottom(canvas, context, card)
 
 
@@ -920,14 +1105,15 @@ def _stack_clock_line(canvas: Canvas, context: RenderContext, card: _Card) -> No
 
 
 def _stack_bottom(canvas: Canvas, context: RenderContext, card: _Card) -> None:
-    """Two small lines under the divider: the caption, a run, the rotation's panel, or a final's best players.
+    """Two small lines in the panel: the caption, a run, or the rotation's panel, a final's line score drawn as
+    its best players.
 
     A caption keeps the panel; otherwise a run on takes it from the stat panels and the line score.
     """
     first, second = _S_LINES_Y
     bottom = card.payload.bottom
     run = _run_lines(card)
-    if card.state.phase is BasketballPhase.FINAL:
+    if card.state.phase is BasketballPhase.FINAL and isinstance(bottom, LineScorePanel):
         _stack_best(canvas, context, card)
     elif isinstance(bottom, CaptionPanel):
         _stack_caption(canvas, context, card, bottom)
@@ -940,14 +1126,27 @@ def _stack_bottom(canvas: Canvas, context: RenderContext, card: _Card) -> None:
         for (label, values), y in zip(lines, _S_LINES_Y):
             _stack_labeled(canvas, y, label, _SECONDARY, values)
     elif isinstance(bottom, PlayerLinesPanel):
-        # One player a half, away first, as the tiles above sit: the name and plus-minus, then points and shooting.
+        # One player a half, away first, as the tiles above sit: the name and plus-minus, then the stats.
         line = bottom.players[HomeAway.AWAY if card.half is TurnHalf.FIRST else HomeAway.HOME]
         if line is not None:
             _stack_name_line(canvas, context, first, line)
-            stats = f"{_stat(line.points, 'PTS')} {_stat(f'{line.fg_made}/{line.fg_attempted}', 'FG')}"
-            draw_centered(canvas, 0, 64, second, stats, _STATS_TEAL, "4x6")
+            draw_centered(canvas, 0, 64, second, _stack_player_stats(line), _STATS_TEAL, "4x6")
     else:
         _stack_line_score(canvas, card)
+
+
+def _stack_player_stats(line: PlayerLine) -> str:
+    """A plus-minus panel's stats on the stack, held still: the minutes, then as many of the stats most impactful to
+    the plus-minus as fit, in order, the points without their shooting (``31 MIN 4 STL 18 PTS``), or ``0/0 FG`` before
+    the player has recorded one. Minutes not known leave the first stat to lead, which fits any line."""
+    items = (*_minutes_text(line), *_line_stats(line, shooting=False))
+    text = items[0]
+    for item in items[1:]:
+        trial = f"{text} {item}"
+        if text_width(trial, "4x6") > 64:
+            break
+        text = trial
+    return text
 
 
 def _stack_caption(canvas: Canvas, context: RenderContext, card: _Card, panel: CaptionPanel) -> None:
@@ -955,17 +1154,15 @@ def _stack_caption(canvas: Canvas, context: RenderContext, card: _Card, panel: C
     fit, a ruling's a pair of lines a half.
 
     In a play's second half its players take over: one player's plus-minus and the stats that tell its part in place
-    of the detail, under the headline (``-6 4 PF 6 PTS``); a pair, the main player over the second, each by name,
-    plus-minus and the one stat that tells its part (``N.Reid +5 6 AST``). A line without room for the plus-minus
-    goes without it.
+    of the detail, under the headline (``-6 4 PF 1 TO``); a pair, the main player over the second (`_stack_pair`).
+    A line without room for the plus-minus goes without it.
     """
     words = _words(panel, card)
     half = caption_half(context, panel)
     second = half is TurnHalf.SECOND and bool(panel.players)
     pair = _pair(panel)
     if second and pair is not None:
-        for (line, role), y in zip((pair.main, pair.second), _S_LINES_Y):
-            _stack_named_stat(canvas, context, y, line, _role_lead(line, role))
+        _stack_pair(canvas, context, card, pair)
         return
     if words.narrow is None:
         headline, detail = words.headline, words.detail
@@ -977,27 +1174,50 @@ def _stack_caption(canvas: Canvas, context: RenderContext, card: _Card, panel: C
     draw_text_lane(canvas, lane, headline, _TONE_COLOR[words.tone], now=context.now, clock=marquee.clock)
     if second:
         ((line, role),) = panel.roles
-        stats = (_role_stats(line, role), _STATS_TEAL)
-        signed: _Pieces = ((_plus_minus_text(line), _plus_minus_color(line)), stats)
-        pieces = signed if _pieces_width(signed, "4x6") <= 64 else (stats,)
+        stats = _role_stats(line, role)
+        pieces = _fitted(line, stats, _stack_fits, named=False, keep=_keeps(role)) or ((stats[0], _STATS_TEAL),)
         _draw_pieces(canvas, (64 - _pieces_width(pieces, "4x6")) // 2, _S_LINES_Y[1], pieces, "4x6")
         return
     lane = TextLane(x=0, y=_S_LINES_Y[1], width=64, font="4x6", anchor=LaneAnchor.CENTER, style=marquee.style)
     draw_text_lane(canvas, lane, detail, _WHITE, now=context.now, clock=marquee.clock)
 
 
-def _stack_named_stat(canvas: Canvas, context: RenderContext, y: int, line: PlayerLine, stat: str) -> None:
-    """A player by name (white), plus-minus (its sign's color) where the line has room for it, and one stat (teal),
-    ``N.Reid +5 6 AST``, centered; a name too long for the line even without the plus-minus scrolls in the room left
-    of the stat, held at the right edge."""
-    for pieces in _with_plus_minus(line, (stat, _STATS_TEAL)):
-        if _pieces_width(pieces, "4x6") <= 64:
+def _stack_pair(canvas: Canvas, context: RenderContext, card: _Card, pair: _Pair) -> None:
+    """A play's pair, the main player over the second, each by name, plus-minus and the one stat that tells its part,
+    centered. Where both lines have room for it, each leads with its club's code in the color the play gives the club
+    (``MIN N.Reid 2 STL`` over ``POR J.Grant 2 TO``), the plus-minus going first where a line is short of room; where
+    either hasn't, neither shows its code, and the names take their clubs' colors instead (`_stack_named_stat`), so
+    the two lines read alike."""
+    featured = (pair.main, pair.second)
+    coded = [_stack_coded(card, each) for each in featured]
+    for each, pieces, y in zip(featured, coded, _S_LINES_Y):
+        if all(coded):
             _draw_pieces(canvas, (64 - _pieces_width(pieces, "4x6")) // 2, y, pieces, "4x6")
-            return
+        else:
+            _stack_named_stat(canvas, context, y, each.line, _role_lead(each.line, each.role), each.color)
+
+
+def _stack_coded(card: _Card, featured: _Featured) -> _Pieces:
+    """One of a pair's lines led by its club's code, with the plus-minus where it fits and without it where it doesn't;
+    nothing for a line too narrow for either."""
+    code = ((card.codes[featured.side], featured.color),)
+    return _fitted(featured.line, (_role_lead(featured.line, featured.role),), _stack_fits, before=code) or ()
+
+
+def _stack_named_stat(
+    canvas: Canvas, context: RenderContext, y: int, line: PlayerLine, stat: str, name_color: RGBColor = _WHITE
+) -> None:
+    """A player by name (``name_color``), plus-minus (its sign's color) where the line has room for it, and one stat
+    (teal), ``N.Reid +5 6 AST``, centered; a name too long for the line even without the plus-minus scrolls in the
+    room left of the stat, held at the right edge."""
+    pieces = _fitted(line, (stat,), _stack_fits, name_color=name_color)
+    if pieces is not None:
+        _draw_pieces(canvas, (64 - _pieces_width(pieces, "4x6")) // 2, y, pieces, "4x6")
+        return
     room = 64 - text_width(stat, "4x6") - text_width(" ", "4x6")
     marquee = context.marquee
     lane = TextLane(x=0, y=y, width=room, font="4x6", style=marquee.style)
-    draw_text_lane(canvas, lane, line.name, _WHITE, now=context.now, clock=marquee.clock)
+    draw_text_lane(canvas, lane, line.name, name_color, now=context.now, clock=marquee.clock)
     draw_right_aligned(canvas, 64, y, stat, _STATS_TEAL, "4x6")
 
 
@@ -1005,18 +1225,18 @@ def _stack_name_line(canvas: Canvas, context: RenderContext, y: int, line: Playe
     """A player's name (white) and plus-minus (in its sign's color), centered; a name too long for the line with its
     plus-minus scrolls in the room left of it, the plus-minus held at the right edge, as the quad's player rows keep
     theirs."""
-    name, plus_minus, color = f"{line.name} ", _plus_minus_text(line), _plus_minus_color(line)
-    width = text_width(name + plus_minus, "4x6")
+    name, plus_minus, color = f"{line.name} ", _plus_minus(line).runs("4x6"), _plus_minus_color(line)
+    width = text_width(name, "4x6") + _width(plus_minus)
     if width <= 64:
         x = (64 - width) // 2
         canvas.text(x, y, name, _WHITE, font="4x6")
-        canvas.text(x + text_width(name, "4x6"), y, plus_minus, color, font="4x6")
+        _draw_line(canvas, x + text_width(name, "4x6"), y, plus_minus, color)
         return
-    room = 64 - text_width(plus_minus, "4x6") - text_width(" ", "4x6")
+    room = 64 - _width(plus_minus) - text_width(" ", "4x6")
     marquee = context.marquee
     lane = TextLane(x=0, y=y, width=room, font="4x6", style=marquee.style)
     draw_text_lane(canvas, lane, line.name, _WHITE, now=context.now, clock=marquee.clock)
-    draw_right_aligned(canvas, 64, y, plus_minus, color, "4x6")
+    _draw_line(canvas, 64 - _width(plus_minus), y, plus_minus, color)
 
 
 def _stack_best(canvas: Canvas, context: RenderContext, card: _Card) -> None:

@@ -7,6 +7,10 @@ has no state; its card carries the tip and the pregame numbers instead, and its 
 Beside the state sit the numbers the cards draw: a club's record and standing ranks, the favorite's betting line,
 each player's box-score line (as the stat rows carry it), a team's box summed from its players, and a scoring run.
 
+A player's stats are ranked for their line by Hollinger's Game Score (`by_impact`): each stat the board shows
+carries its terms of the score, and the ones that moved the player's plus-minus's way lead, unless the plus-minus is
+too near even to say which way that is; a stat worth less than a point never leads.
+
 A timeout's length class lives here too. The first and second timeouts of a regulation quarter are the long TV
 timeouts; later ones, and every overtime timeout, are short. Only break planning reads it: the data can't tell a
 team's own timeout from a mandatory one charged to it, so no caption says which.
@@ -28,6 +32,7 @@ __all__ = [
     "BasketballGameState",
     "BasketballPhase",
     "BasketballSide",
+    "BoxStat",
     "BySide",
     "CallChange",
     "FavoriteLine",
@@ -40,8 +45,12 @@ __all__ = [
     "TimeoutLength",
     "UNSTARTED",
     "best_player",
+    "by_impact",
     "by_plus_minus",
+    "by_plus_minus_size",
     "full_clock",
+    "game_score",
+    "game_score_terms",
     "period_label",
     "period_ordinal",
     "timeout_length",
@@ -56,6 +65,8 @@ _LONG_TIMEOUTS_PER_QUARTER = 2
 _CONFERENCE_TEAMS = 15
 _DIVISION_TEAMS = 5
 _MIN_PRICE = 100  # American odds never sit between -100 and +100
+_LEAD_FLOOR = 10  # tenths of a Game Score point: a share smaller than a point is too slight to lead a line
+_NEAR_EVEN = 2  # a plus-minus this near even is a possession's noise, too slight to say which way it points
 
 T = TypeVar("T")
 
@@ -237,7 +248,11 @@ class FavoriteLine:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PlayerLine:
-    """One player's box-score line, as the stat rows carry it; ``name`` is the short form a board shows."""
+    """One player's box-score line, as the stat rows carry it; ``name`` is the short form a board shows.
+
+    ``minutes`` is the whole minutes played; None when the feed hasn't said, which a board shows as not known rather
+    than as none.
+    """
 
     name: str
     points: int
@@ -255,10 +270,13 @@ class PlayerLine:
     turnovers: int
     fouls: int
     plus_minus: int
+    minutes: int | None = None
 
     def __post_init__(self) -> None:
         if not self.name:
             raise ValueError("a player line needs a name")
+        if self.minutes is not None and self.minutes < 0:
+            raise ValueError("minutes played can't be negative")
         counts = (
             self.fg_made,
             self.fg_attempted,
@@ -294,9 +312,74 @@ class PlayerLine:
         return self.offensive_rebounds + self.defensive_rebounds
 
 
+class BoxStat(StrEnumMixin, str, Enum):
+    """A stat a board shows in a player's line, in the box score's order, each carrying its terms of the player's
+    Game Score (`game_score_terms`)."""
+
+    POINTS = "points"  # with the shooting behind them
+    REBOUNDS = "rebounds"  # offensive and defensive
+    ASSISTS = "assists"
+    STEALS = "steals"
+    BLOCKS = "blocks"
+    TURNOVERS = "turnovers"
+    FOULS = "fouls"
+
+
+def game_score_terms(line: PlayerLine) -> dict[BoxStat, int]:
+    """Each stat's share of the player's Hollinger Game Score, in tenths of a point so a tie is exact:
+
+    ``GmSc = PTS + 0.4 FGM - 0.7 FGA - 0.4 (FTA - FTM) + 0.7 ORB + 0.3 DRB + STL + 0.7 AST + 0.7 BLK - 0.4 PF - TOV``
+
+    The points carry the shooting behind them (the makes, the tries and the free throws missed), and the rebounds
+    both kinds; the shares sum to the score.
+    """
+    missed_free_throws = line.ft_attempted - line.ft_made
+    return {
+        BoxStat.POINTS: 10 * line.points + 4 * line.fg_made - 7 * line.fg_attempted - 4 * missed_free_throws,
+        BoxStat.REBOUNDS: 7 * line.offensive_rebounds + 3 * line.defensive_rebounds,
+        BoxStat.ASSISTS: 7 * line.assists,
+        BoxStat.STEALS: 10 * line.steals,
+        BoxStat.BLOCKS: 7 * line.blocks,
+        BoxStat.TURNOVERS: -10 * line.turnovers,
+        BoxStat.FOULS: -4 * line.fouls,
+    }
+
+
+def game_score(line: PlayerLine) -> int:
+    """A player's Hollinger Game Score, in tenths of a point: the sum of its shares (`game_score_terms`)."""
+    return sum(game_score_terms(line).values())
+
+
+def by_impact(line: PlayerLine) -> tuple[BoxStat, ...]:
+    """A player's stats, most impactful to their plus-minus first, by their shares of the Game Score.
+
+    The stats worth a point or more go first, and the ones worth less after them all, so a slight stat never leads.
+    In each group, the stats whose share points the plus-minus's way lead (the ones that helped a plus, or hurt a
+    minus), the largest first; then the rest, the largest first whichever way they point, a stat with no share last.
+    A plus-minus within two of even says no way, so all the player's stats go by size alone. A tie keeps the box
+    score's order (`BoxStat`).
+    """
+    terms = game_score_terms(line)
+    plus_minus = line.plus_minus
+    sign = 0 if abs(plus_minus) <= _NEAR_EVEN else (plus_minus > 0) - (plus_minus < 0)
+    return tuple(
+        sorted(
+            BoxStat,
+            key=lambda stat: (abs(terms[stat]) < _LEAD_FLOOR, terms[stat] * sign <= 0, -abs(terms[stat])),
+        )
+    )
+
+
 def by_plus_minus(lines: Iterable[PlayerLine]) -> tuple[PlayerLine, ...]:
     """Players best plus-minus first, the higher points breaking a tie (then the order given)."""
     return tuple(sorted(lines, key=lambda line: (-line.plus_minus, -line.points)))
+
+
+def by_plus_minus_size(lines: Iterable[PlayerLine]) -> tuple[PlayerLine, ...]:
+    """Players by the size of their plus-minus, largest first whichever way it points: the players the game has
+    swung with most, for or against. A tie goes to the higher Game Score (`game_score`), then to the more minutes
+    played (not known counting as none), then to the order given."""
+    return tuple(sorted(lines, key=lambda line: (-abs(line.plus_minus), -game_score(line), -(line.minutes or 0))))
 
 
 def best_player(lines: Iterable[PlayerLine]) -> PlayerLine | None:

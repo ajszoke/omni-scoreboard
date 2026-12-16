@@ -11,11 +11,18 @@ halves and the team rows keep alternating underneath. What it shows, in order:
 - **A turnover never holds up another play.** It goes up only with no other caption waiting beside it: one with a
   play waiting behind it is set aside, and said so (`set_aside`). Up, it gives way to a play that comes along as a
   stat panel does, at the next half boundary once it has had a half.
-- **The rotation**, once no play waits: the line score, the two teams' box scores, then one player a team from each
-  team's plus-minus order (the next rank each time, from the best down to `PanelPolicy.player_ranks`), a whole turn
-  each, in that order, picking up where it left off whenever the card comes back. While a timeout lasts the line score
-  sits out, so the stat panels rotate; without the players' lines (Free) the line score is the whole rotation. A
+- **The rotation**, once no play waits: the line score, the two teams' box scores, then one player a team, a whole
+  turn each, in that order, picking up where it left off whenever the card comes back. While a timeout lasts the line
+  score sits out, so the stat panels rotate; without the players' lines (Free) the line score is the whole rotation. A
   stat panel gives way to a waiting play at its next half boundary, once it has had a half.
+- **The players' duel**: each team's players go by the size of their plus-minus, largest first whichever way it
+  points (`by_plus_minus_size`). The players' panel first shows each team's first, then the next rank each time while
+  no player's plus-minus has changed since the last showing; a change on either team (a basket, a free throw) starts
+  it over at the first, as does going past `PanelPolicy.player_ranks` or the longer roster.
+- **A break** (`at_break`): the end of a quarter, the half, the end of regulation, an overtime's intermission, and the
+  final. Every one goes through the same rule: no caption shows, and the rotation runs on as in play, the line score
+  included. A final's card has a panel of its own, its rotation starting at the line score (the stack's best
+  players) and picking up where it left off on each of its turns, so its short repeats show the next panel.
 
 **Staging**, as the NFL caption's: a caption starts only when a frame carrying it is confirmed shown (`shown`), and
 only before its latest start (60 s after its release for a routine play, 120 s for a timeout or a ruling); one no
@@ -42,7 +49,8 @@ from omni.cards.basketball import (
     TeamBoxPanel,
 )
 from omni.core.clock import MonotonicTime
-from omni.domain.basketball import BySide, PlayerLine
+from omni.core.enum import HomeAway
+from omni.domain.basketball import BasketballPhase, BySide, PlayerLine
 from omni.events.basketball import (
     BasketballCaption,
     CallReversed,
@@ -52,9 +60,28 @@ from omni.events.basketball import (
     Turnover,
 )
 
-__all__ = ["BottomPanelQueue", "PanelPolicy", "PanelView", "QueuedCaption", "StatPanel", "filler", "whole_turn"]
+__all__ = [
+    "BREAKS",
+    "BottomPanelQueue",
+    "PanelPolicy",
+    "PanelView",
+    "QueuedCaption",
+    "StatPanel",
+    "at_break",
+    "filler",
+    "whole_turn",
+]
 
 _WHOLE_TURN = (TimeoutTaken, ChallengeWon, CallReversed, TechnicalFoul)
+
+# The phases a carded game rests in between plays: a period's end (the quarters', regulation's, an overtime's), the
+# half, and the final. A timeout isn't one: play is on around it, and its captions still show.
+BREAKS = frozenset({BasketballPhase.END_OF_PERIOD, BasketballPhase.HALFTIME, BasketballPhase.FINAL})
+
+
+def at_break(phase: BasketballPhase) -> bool:
+    """Whether a game in ``phase`` is at a break: its panel shows no caption, and the stat panels rotate as in play."""
+    return phase in BREAKS
 
 
 def whole_turn(caption: BasketballCaption) -> bool:
@@ -126,6 +153,42 @@ class PanelView:
     lines: BySide[tuple[PlayerLine, ...]] | None
     shown: MonotonicTime | None
 
+    @classmethod
+    def of(
+        cls,
+        phase: BasketballPhase,
+        *,
+        timeout: bool,
+        lines: BySide[tuple[PlayerLine, ...]] | None,
+        shown: MonotonicTime | None,
+    ) -> PanelView:
+        """The view of a card in ``phase``: play is on unless it's at a break (`at_break`), the one rule every break
+        goes through."""
+        return cls(live=not at_break(phase), timeout=timeout, lines=lines, shown=shown)
+
+
+_Standing = dict[str, tuple[int, ...]]  # a team's plus-minus by name: a tuple, for players sharing a short name
+
+
+def _standing(lines: Sequence[PlayerLine]) -> _Standing:
+    found: dict[str, list[int]] = {}
+    for line in lines:
+        found.setdefault(line.name, []).append(line.plus_minus)
+    return {name: tuple(sorted(values)) for name, values in found.items()}
+
+
+def _standings(lines: BySide[tuple[PlayerLine, ...]]) -> BySide[_Standing]:
+    return BySide(_standing(lines.away), _standing(lines.home))
+
+
+def _moved(before: BySide[_Standing], lines: BySide[tuple[PlayerLine, ...]]) -> bool:
+    """Whether a player's plus-minus has changed since ``before``, on either team. A player new to the lines has none
+    that changed."""
+    now = _standings(lines)
+    return any(
+        name in now[side] and now[side][name] != values for side in HomeAway for name, values in before[side].items()
+    )
+
 
 @dataclass(slots=True)
 class _Slot:
@@ -136,6 +199,7 @@ class _Slot:
     place: int | None = None
     stat: StatPanel | None = None
     rank: int = 0
+    standing: BySide[_Standing] | None = None  # the players' panel's: each player's plus-minus as it went up
     started: MonotonicTime | None = None
     occurrence: int | None = None
 
@@ -166,7 +230,8 @@ class BottomPanelQueue:
         self._on_air = False  # the latest confirmed frame was the card's
         self._run = 0  # captions started in the current run
         self._next = StatPanel.LINE_SCORE
-        self._rank = 0
+        self._rank = 0  # the players' panel's next rank, while no plus-minus changes
+        self._standing: BySide[_Standing] | None = None  # each player's plus-minus as the last players' panel went up
         self._ready: MonotonicTime | None = None  # when a play was first seen waiting behind the slot up
         self._missed: list[QueuedCaption] = []
         self._set_aside: list[QueuedCaption] = []
@@ -272,12 +337,12 @@ class BottomPanelQueue:
         return self._ready is not None and self._half(now) > max(self._half(started), self._half(self._ready))
 
     def _finish(self, slot: _Slot) -> None:
-        """A slot that ran: a stat panel moves the rotation on."""
+        """A slot that ran: a stat panel moves the rotation on, and the players' panel its next rank."""
         if slot.stat is None:
             return
         self._next = slot.stat.following
         if slot.stat is StatPanel.PLAYER_LINES:
-            self._rank = slot.rank + 1
+            self._rank, self._standing = slot.rank + 1, slot.standing
 
     def _propose(self, view: PanelView) -> _Slot:
         """The next slot: the first eligible caption, in a run while two or more wait; otherwise the rotation's next
@@ -297,12 +362,14 @@ class BottomPanelQueue:
         while stat not in self._cycle(view):
             stat = stat.following
         self._next = stat
-        rank = 0
-        if stat is StatPanel.PLAYER_LINES:
-            assert view.lines is not None  # the players' panel is in the rotation only with the lines
-            depth = min(self._policy.player_ranks, max(len(view.lines.away), len(view.lines.home)))
-            rank = self._rank = self._rank if self._rank < depth else 0
-        return _Slot(halves=2, stat=stat, rank=rank)
+        if stat is not StatPanel.PLAYER_LINES:
+            return _Slot(halves=2, stat=stat)
+        lines = view.lines
+        assert lines is not None  # the players' panel is in the rotation only with the lines
+        depth = min(self._policy.player_ranks, max(len(lines.away), len(lines.home)))
+        moved = self._standing is not None and _moved(self._standing, lines)
+        rank = self._rank = 0 if moved or self._rank >= depth else self._rank
+        return _Slot(halves=2, stat=stat, rank=rank, standing=_standings(lines))
 
     def _eligible(self, view: PanelView) -> list[QueuedCaption]:
         """The waiting captions that may go up beside the card as it is: only while play is on, and one the players'

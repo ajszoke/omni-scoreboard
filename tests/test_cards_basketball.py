@@ -51,7 +51,7 @@ _BEST = BestPlayers.of(POR_FINAL, MIN_FINAL)
     [
         (BasketballPhase.HALFTIME, {"bottom": _CAPTION}),
         (BasketballPhase.END_OF_PERIOD, {"bottom": _CAPTION}),
-        (BasketballPhase.FINAL, {"bottom": TeamBoxPanel.of(POR_Q3, MIN_Q3)}),
+        (BasketballPhase.FINAL, {"bottom": _CAPTION}),
         (BasketballPhase.END_OF_PERIOD, {"run": _RUN}),
         (BasketballPhase.LIVE, {"break_ends_at": T}),
         (BasketballPhase.HALFTIME, {"break_ends_at": datetime(2026, 11, 17, 2, 30)}),
@@ -73,6 +73,7 @@ def test_a_game_payload_refuses_what_doesnt_go_with_its_moment(phase: Basketball
         (BasketballPhase.HALFTIME, {"break_ends_at": T + timedelta(minutes=12)}),
         (BasketballPhase.HALFTIME, {"bottom": PlayerLinesPanel.ranked(0, POR_Q3, MIN_Q3)}),
         (BasketballPhase.FINAL, {"best": _BEST}),
+        (BasketballPhase.FINAL, {"best": _BEST, "bottom": TeamBoxPanel.of(POR_Q3, MIN_Q3)}),  # it rotates, as any break
         (BasketballPhase.LIVE, {"fouls": BySide(0, None)}),
         (BasketballPhase.END_OF_PERIOD, {"fouls": BySide(5, 12)}),
     ],
@@ -83,11 +84,11 @@ def test_a_game_payload_takes_what_goes_with_its_moment(phase: BasketballPhase, 
     assert payload.records == BySide(None, None)
 
 
-def test_player_lines_walk_each_teams_plus_minus_order() -> None:
+def test_player_lines_walk_each_teams_order_by_the_size_of_the_plus_minus() -> None:
     top = PlayerLinesPanel.ranked(0, POR_Q3, MIN_Q3).players
-    assert (top[A].name, top[H].name) == ("T.Camara", "A.Edwards")  # type: ignore[union-attr]
+    assert (top[A].name, top[H].name) == ("J.Holiday", "A.Edwards")  # type: ignore[union-attr]  # -11, +15
     second = PlayerLinesPanel.ranked(1, POR_Q3, MIN_Q3).players
-    assert (second[A].name, second[H].name) == ("D.Avdija", "R.Gobert")  # type: ignore[union-attr]
+    assert (second[A].name, second[H].name) == ("S.Sharpe", "R.Gobert")  # type: ignore[union-attr]  # -9, +12
     past = PlayerLinesPanel.ranked(6, POR_Q3, MIN_Q3[:7])
     assert past.players == BySide(None, None)  # neither team has a seventh player
 

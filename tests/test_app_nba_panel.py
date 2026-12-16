@@ -6,15 +6,20 @@ carried by its latest start is dropped, never shown late."""
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from datetime import timedelta
 
+import pytest
+
 from omni.app.nba_panel import (
+    BREAKS,
     BottomPanelQueue,
     PanelPolicy,
     PanelView,
     QueuedCaption,
     StatPanel,
+    at_break,
     filler,
     whole_turn,
 )
@@ -27,7 +32,7 @@ from omni.cards.basketball import (
 )
 from omni.core.clock import MonotonicTime
 from omni.core.enum import HomeAway, PanelProfile
-from omni.domain.basketball import BySide, PlayerLine
+from omni.domain.basketball import BasketballPhase, BySide, PlayerLine
 from omni.events.basketball import (
     BasketballCaption,
     ChallengeWon,
@@ -40,7 +45,6 @@ from omni.events.basketball import (
 from omni.panels.geometry import geometry_for
 from omni.renderers.canvas import DrawOp, RecordingCanvas
 from omni.renderers.context import RenderContext
-from omni.renderers.live_basketball import _DIVIDER as DIVIDER
 from omni.renderers.live_basketball import LiveBasketballRenderer
 from tests.basketball_fixtures import T, game_card, live, player, side
 
@@ -102,7 +106,7 @@ class _Card:
         return changes
 
 
-_DIVIDER_Y = {PanelProfile.QUAD_128X64: 40, PanelProfile.STACK_64X64: 50}  # the single has no bottom panel
+_DIVIDER_Y = {PanelProfile.QUAD_128X64: 40, PanelProfile.STACK_64X64: 50}  # blank rows; the single has no panel
 
 
 def _drawn(bottom: BottomPanel, profile: PanelProfile, at: float) -> list[DrawOp]:
@@ -157,6 +161,50 @@ def test_the_players_panel_walks_no_deeper_than_its_policy_or_the_longer_roster(
         "players 0",
         "players 1",
     ]
+
+
+def _players(card: _Card, start: float, end: float, view: PanelView = PLAY) -> list[str]:
+    return [word for _, word in card.run(start, end, view) if word.startswith("players")]
+
+
+def _view(lines: BySide[tuple[PlayerLine, ...]], *, live: bool = True) -> PanelView:
+    return PanelView(live=live, timeout=False, lines=lines, shown=PLAY.shown)
+
+
+def _scored(side: HomeAway) -> BySide[tuple[PlayerLine, ...]]:
+    """The lines after a basket that moved one of ``side``'s players' plus-minus, the last of them, by two."""
+    team = LINES[side]
+    moved = (*team[:-1], dataclasses.replace(team[-1], plus_minus=team[-1].plus_minus + 2))
+    return BySide(moved, LINES.home) if side is A else BySide(LINES.away, moved)
+
+
+@pytest.mark.parametrize("live", [True, False], ids=["in-play", "at-a-break"])
+@pytest.mark.parametrize("side", [A, H], ids=["away", "home"])
+def test_the_duel_walks_down_while_no_plus_minus_changes_and_starts_over_once_one_does(
+    side: HomeAway, live: bool
+) -> None:
+    card = _Card()
+    card.up()
+    held = _view(LINES, live=live)
+    assert _players(card, 0, 72, held) == ["players 0", "players 1"]  # each showing the next rank, the values held
+    # Either team's change starts it over at the first, then it walks on from there while the new values hold.
+    assert _players(card, 72, 180, _view(_scored(side), live=live)) == ["players 0", "players 1", "players 2"]
+
+
+def test_a_player_new_to_the_lines_has_no_plus_minus_that_changed() -> None:
+    card = _Card()
+    card.up()
+    assert _players(card, 0, 72) == ["players 0", "players 1"]
+    newcomer = dataclasses.replace(_AWAY[0], name="A.Newcomer", plus_minus=0)
+    assert _players(card, 72, 108, _view(BySide((*_AWAY, newcomer), _HOME))) == ["players 2"]
+
+
+def test_a_change_while_the_duel_is_up_starts_the_next_showing_over() -> None:
+    """The values a showing is measured against are the ones it went up with, not the ones it ended on."""
+    card = _Card()
+    card.up()
+    assert _players(card, 0, 66) == ["players 0", "players 1"]  # the second showing went up at 60, and runs on
+    assert _players(card, 66, 108, _view(_scored(H))) == ["players 1", "players 0"]
 
 
 def test_through_a_timeout_the_stat_panels_rotate_and_without_lines_the_line_score_is_all() -> None:
@@ -218,7 +266,7 @@ def test_a_play_holding_a_whole_turn_carries_its_players_lines_and_one_in_a_run_
     assert isinstance(first, CaptionPanel) and first.caption == _basket(1) and first.players == ()
 
 
-def test_a_run_of_plays_shows_6_s_each_and_no_caption_on_any_profile_draws_a_count() -> None:
+def test_a_run_of_plays_shows_6_s_each_and_no_caption_on_any_profile_draws_a_count_or_a_divider() -> None:
     card = _Card()
     for n in (1, 2):
         card.panel.offer(_queued(_basket(n), T0, order=n))
@@ -239,11 +287,7 @@ def test_a_run_of_plays_shows_6_s_each_and_no_caption_on_any_profile_draws_a_cou
         for at, bottom in captions:
             ops = _drawn(bottom, profile, at)
             assert not [op.text for op in ops if op.op == "text" and re.fullmatch(r"\d+/\d+", op.text)]
-            divider = [op for op in ops if op.op == "fill_rect" and op.y == _DIVIDER_Y.get(profile)]
-            width = geometry_for(profile).width
-            assert [(op.x, op.w, op.color) for op in divider] == (
-                [(0, width, DIVIDER)] if profile in _DIVIDER_Y else []
-            )
+            assert not [op for op in ops if op.op == "fill_rect" and op.y == _DIVIDER_Y.get(profile)]
 
 
 def test_a_timeout_and_a_ruling_hold_a_whole_turn_even_in_a_run() -> None:
@@ -316,6 +360,14 @@ def test_a_stat_panel_gives_way_to_a_play_at_the_first_half_boundary_after_it_ha
     late.panel.offer(_queued(_basket(1), T0 + 7 * S))
     late.run(7, 8)
     assert late.panel.next_change(T0 + 8 * S, PLAY) == T0 + 12 * S  # seen in its second half: at its end
+
+
+@pytest.mark.parametrize("phase", list(BasketballPhase), ids=lambda phase: phase.value)
+def test_every_break_goes_through_one_rule_play_on_only_while_live(phase: BasketballPhase) -> None:
+    breaks = {BasketballPhase.END_OF_PERIOD, BasketballPhase.HALFTIME, BasketballPhase.FINAL}
+    assert at_break(phase) is (phase in breaks) and BREAKS == breaks  # a period's end covers Q1, Q3, regulation, OT
+    view = PanelView.of(phase, timeout=False, lines=LINES, shown=None)
+    assert view == PanelView(live=not at_break(phase), timeout=False, lines=LINES, shown=None)
 
 
 def test_a_play_cut_by_a_break_or_past_its_hard_end_goes_and_the_rotation_takes_over() -> None:

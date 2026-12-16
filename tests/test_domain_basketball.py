@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ from omni.domain.basketball import (
     BasketballGameState,
     BasketballPhase,
     BasketballSide,
+    BoxStat,
     BySide,
     FavoriteLine,
     GameClock,
@@ -22,8 +24,12 @@ from omni.domain.basketball import (
     TeamBox,
     TimeoutLength,
     best_player,
+    by_impact,
     by_plus_minus,
+    by_plus_minus_size,
     full_clock,
+    game_score,
+    game_score_terms,
     period_label,
     period_ordinal,
     timeout_length,
@@ -239,6 +245,7 @@ _GOOD: dict[str, Any] = {
         {"threes_made": 3, "threes_attempted": 3, "points": 7},  # more threes than field goals
         {"threes_attempted": 5},  # more threes tried than field goals
         {"points": 6},  # not what the makes add up to
+        {"minutes": -1},
     ],
     ids=str,
 )
@@ -246,6 +253,79 @@ def test_a_player_line_refuses_what_doesnt_add_up(changes: dict[str, Any]) -> No
     PlayerLine(**_GOOD)
     with pytest.raises(ValueError):
         PlayerLine(**{**_GOOD, **changes})
+
+
+def test_a_player_lines_minutes_are_not_known_until_given() -> None:
+    assert PlayerLine(**_GOOD).minutes is None
+    assert PlayerLine(**_GOOD, minutes=0).minutes == 0  # a player yet to play: known, and none
+
+
+# --- Game Score: a player's stats by their impact -------------------------------------------------------------
+
+PTS, REB, AST, STL, BLK, TO, PF = (
+    BoxStat.POINTS,
+    BoxStat.REBOUNDS,
+    BoxStat.ASSISTS,
+    BoxStat.STEALS,
+    BoxStat.BLOCKS,
+    BoxStat.TURNOVERS,
+    BoxStat.FOULS,
+)
+
+
+def test_each_stats_share_of_the_game_score_is_in_tenths_and_the_shares_sum_to_hollingers_score() -> None:
+    line = player("A.Edwards", 15, 8, 15, 4, 9, 2, 3, 1, 4, 3, 1, 1, 2, 1)  # 22 PTS, a free throw missed
+    terms = game_score_terms(line)
+    # 22 + 0.4*8 - 0.7*15 - 0.4*1, the rebounds 0.7*1 + 0.3*4, 0.7 an assist or a block, a steal 1, a turnover -1
+    assert terms == {PTS: 143, REB: 19, AST: 21, STL: 10, BLK: 7, TO: -20, PF: -4}
+    game_score = 22 + 0.4 * 8 - 0.7 * 15 - 0.4 * 1 + 0.7 * 1 + 0.3 * 4 + 1 + 0.7 * 3 + 0.7 * 1 - 0.4 * 1 - 2
+    assert sum(terms.values()) == round(10 * game_score) == 176
+
+
+def test_a_plus_players_stats_that_helped_lead_the_largest_first_then_the_rest_by_size() -> None:
+    grant = player("J.Grant", 8, 4, 10, 1, 4, 0, 0, 0, 3, 2, 4, 0, 1, 2)  # 4 STL (40) over 9 PTS on 4/10 (36)
+    # the turnover (-10) before the stats worth less than a point: the rebounds (9) that helped, then the fouls (-8)
+    assert by_impact(grant) == (STL, PTS, AST, TO, REB, PF, BLK)
+
+
+def test_a_minus_players_stats_that_hurt_lead_the_largest_first_then_the_rest_by_size() -> None:
+    randle = player("J.Randle", -7, 6, 11, 1, 3, 3, 4, 1, 4, 4, 0, 0, 5, 3)  # 5 TO (-50), 3 PF (-12), 16 PTS (103)
+    assert by_impact(randle) == (TO, PF, PTS, AST, REB, STL, BLK)
+
+
+def test_a_scorers_points_lead_whatever_else_helped() -> None:
+    edwards = player("A.Edwards", 15, 11, 18, 4, 8, 6, 6, 0, 3, 2, 1, 0, 1, 2)  # 32 PTS on 11/18 (238)
+    assert by_impact(edwards) == (PTS, AST, STL, TO, REB, PF, BLK)
+
+
+def test_an_even_players_stats_go_by_size_whichever_way_they_point() -> None:
+    grant = player("J.Grant", 0, 2, 7, 1, 3, 2, 2, 0, 2, 1, 0, 0, 2, 3)  # 7 PTS (29), 2 TO (-20), 3 PF (-12)
+    assert by_impact(grant) == (PTS, TO, PF, AST, REB, STL, BLK)  # the turnovers lead only when they're the largest
+    worse = player("J.Grant", 0, 1, 7, 0, 3, 0, 0, 0, 2, 1, 0, 0, 4, 3)  # 2 PTS (-21), 4 TO (-40)
+    assert by_impact(worse)[:2] == (TO, PTS)
+
+
+@pytest.mark.parametrize("plus_minus", [2, 1, -1, -2])
+def test_a_plus_minus_within_two_of_even_says_no_way_so_its_stats_go_by_size(plus_minus: int) -> None:
+    giveaways = player("J.Doe", plus_minus, 2, 5, 0, 0, 0, 0, 0, 0, 0, 2, 0, 5, 0)  # 5 TO (-50), 2 STL (20), 4 PTS (13)
+    assert by_impact(giveaways) == (TO, STL, PTS, REB, AST, BLK, PF)
+    assert by_impact(replace(giveaways, plus_minus=3)) == (STL, PTS, TO, REB, AST, BLK, PF)  # past it, sign first
+    conley = player("M.Conley", -1, 2, 4, 2, 3, 0, 0, 0, 1, 6, 1, 0, 0, 1)  # 6 AST (42), 6 PTS (40), 1 PF (-4)
+    assert by_impact(replace(conley, plus_minus=plus_minus))[:2] == (AST, PTS)  # not the foul that hurt a minus
+
+
+def test_a_stat_worth_less_than_a_point_never_leads() -> None:
+    cold = player("J.Doe", 6, 0, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0)  # 0/3 (-21), a turnover (-10), a rebound (3)
+    assert by_impact(cold) == (PTS, TO, REB, AST, STL, BLK, PF)  # the rebound helped the plus, but is worth 0.3
+    slight = player("J.Doe", -6, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2)  # a rebound (3), two fouls (-8): all slight
+    assert by_impact(slight) == (PF, REB, PTS, AST, STL, BLK, TO)  # among themselves, as any stats go
+
+
+def test_a_tie_keeps_the_box_scores_order() -> None:
+    boards = player("J.Doe", 3, 1, 3, 0, 0, 0, 0, 2, 2, 0, 2, 0, 0, 0)  # 4 REB and 2 STL, both 20
+    assert by_impact(boards) == (REB, STL, PTS, AST, BLK, TO, PF)  # and the stats with no share, in order last
+    level = player("J.Doe", 0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0)  # 2 PTS on 1/2, a steal, a turnover: all 10
+    assert by_impact(level) == (PTS, STL, TO, REB, AST, BLK, PF)
 
 
 def test_players_order_by_plus_minus_with_points_breaking_a_tie() -> None:
@@ -256,6 +336,18 @@ def test_players_order_by_plus_minus_with_points_breaking_a_tie() -> None:
     assert best_player([sharpe, grant, camara]) is camara  # not the top scorer
     assert best_player([grant, sharpe]) is sharpe  # level at -12: the higher points
     assert best_player([]) is None
+
+
+def test_the_duel_orders_players_by_the_size_of_their_plus_minus_then_game_score_then_minutes() -> None:
+    swung = player("G.Big", -15, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, minutes=8)  # the largest, the way it points
+    better = player("B.Minus", -9, 4, 6, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, minutes=20)  # Game Score 6.3
+    worse = player("A.Plus", 9, 2, 4, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, minutes=20)  # 2.9: a plus no better for it
+    level = (1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0)  # every one 2 PTS on 1/2 and a rebound: Game Score alike
+    longer, shorter = player("C.Long", 4, *level, minutes=30), player("D.Short", -4, *level, minutes=12)
+    unknown, twin = player("E.Unknown", 4, *level), player("F.Twin", -4, *level)  # minutes not known: none
+    assert game_score(better) > game_score(worse) and game_score(longer) == game_score(unknown)
+    given = [unknown, twin, shorter, longer, worse, better, swung]
+    assert by_plus_minus_size(given) == (swung, better, worse, longer, shorter, unknown, twin)  # then as given
 
 
 def test_a_team_box_sums_its_players() -> None:

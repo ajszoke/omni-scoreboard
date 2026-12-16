@@ -12,7 +12,7 @@ words unless it names the pips.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from string import ascii_lowercase
 from typing import Any
@@ -98,8 +98,11 @@ def player(
     blk: int,
     tov: int,
     pf: int,
+    *,
+    minutes: int | None = None,
 ) -> PlayerLine:
-    """A player's line in the stat rows' order, its points added up from the makes."""
+    """A player's line in the stat rows' order, its points added up from the makes, and the minutes played (None
+    for not known)."""
     return PlayerLine(
         name=name,
         points=2 * fgm + tpm + ftm,
@@ -117,6 +120,7 @@ def player(
         turnovers=tov,
         fouls=pf,
         plus_minus=plus_minus,
+        minutes=minutes,
     )
 
 
@@ -231,22 +235,54 @@ _POR_MIN = (_POR, _MIN)
 
 _P = player  # name, +/-, FGM, FGA, 3PM, 3PA, FTM, FTA, OREB, DREB, AST, STL, BLK, TOV, PF
 
-# POR at MIN through Q3 7:18 (58-68).
+# POR at MIN through Q3 7:18 (58-68), with each player's minutes so far.
 POR_Q3 = (
-    _P("T.Camara", 3, 3, 5, 2, 3, 0, 0, 1, 3, 1, 2, 1, 0, 2),
-    _P("D.Avdija", -4, 6, 12, 2, 5, 2, 2, 1, 5, 4, 1, 0, 2, 2),
-    _P("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 1, 3),
-    _P("J.Grant", -8, 2, 7, 1, 3, 2, 2, 0, 2, 1, 0, 0, 1, 1),
-    _P("S.Sharpe", -9, 5, 13, 2, 6, 2, 3, 0, 2, 1, 1, 0, 3, 2),
-    _P("J.Holiday", -11, 3, 8, 1, 3, 0, 0, 1, 1, 5, 1, 0, 1, 2),
+    _P("T.Camara", 3, 3, 5, 2, 3, 0, 0, 1, 3, 1, 2, 1, 0, 2, minutes=22),
+    _P("D.Avdija", -4, 6, 12, 2, 5, 2, 2, 1, 5, 4, 1, 0, 2, 2, minutes=24),
+    _P("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 1, 3, minutes=19),
+    _P("J.Grant", -8, 2, 7, 1, 3, 2, 2, 0, 2, 1, 0, 0, 1, 1, minutes=21),
+    _P("S.Sharpe", -9, 5, 13, 2, 6, 2, 3, 0, 2, 1, 1, 0, 3, 2, minutes=23),
+    _P("J.Holiday", -11, 3, 8, 1, 3, 0, 0, 1, 1, 5, 1, 0, 1, 2, minutes=17),
 )
 MIN_Q3 = (
-    _P("A.Edwards", 15, 8, 15, 4, 9, 2, 2, 0, 4, 3, 1, 0, 2, 1),
-    _P("R.Gobert", 12, 4, 5, 0, 0, 0, 1, 3, 7, 1, 0, 2, 1, 2),
-    _P("J.Randle", 9, 4, 9, 1, 3, 3, 4, 1, 4, 4, 0, 0, 2, 3),
-    _P("J.McDaniels", 7, 4, 7, 1, 2, 0, 0, 1, 2, 1, 2, 1, 0, 2),
-    _P("N.Reid", 4, 4, 8, 2, 4, 1, 2, 1, 3, 2, 0, 1, 1, 1),
-    _P("M.Conley", 3, 2, 4, 2, 3, 0, 0, 0, 1, 6, 1, 0, 0, 1),
+    _P("A.Edwards", 15, 8, 15, 4, 9, 2, 2, 0, 4, 3, 1, 0, 2, 1, minutes=25),
+    _P("R.Gobert", 12, 4, 5, 0, 0, 0, 1, 3, 7, 1, 0, 2, 1, 2, minutes=23),
+    _P("J.Randle", 9, 4, 9, 1, 3, 3, 4, 1, 4, 4, 0, 0, 2, 3, minutes=22),
+    _P("J.McDaniels", 7, 4, 7, 1, 2, 0, 0, 1, 2, 1, 2, 1, 0, 2, minutes=21),
+    _P("N.Reid", 4, 4, 8, 2, 4, 1, 2, 1, 3, 2, 0, 1, 1, 1, minutes=14),
+    _P("M.Conley", 3, 2, 4, 2, 3, 0, 0, 0, 1, 6, 1, 0, 0, 1, minutes=18),
+)
+# The same game at the half (51-59).
+POR_HALF = (
+    _P("D.Avdija", 2, 5, 9, 1, 3, 2, 2, 1, 4, 3, 1, 0, 1, 1, minutes=18),
+    _P("T.Camara", -1, 3, 6, 2, 4, 0, 0, 1, 2, 1, 2, 1, 0, 2, minutes=17),
+    _P("S.Sharpe", -6, 4, 10, 2, 5, 2, 2, 0, 2, 1, 0, 0, 2, 1, minutes=16),
+    _P("D.Clingan", -7, 2, 3, 0, 0, 1, 2, 2, 5, 0, 0, 2, 1, 2, minutes=13),
+    _P("J.Holiday", -9, 2, 6, 1, 3, 0, 0, 0, 1, 4, 1, 0, 1, 1, minutes=15),
+    _P("J.Grant", -10, 3, 7, 1, 3, 1, 2, 0, 2, 1, 0, 0, 2, 1, minutes=17),
+)
+MIN_HALF = (
+    _P("A.Edwards", 12, 7, 12, 4, 7, 3, 3, 0, 3, 2, 1, 0, 1, 1, minutes=18),
+    _P("R.Gobert", 10, 3, 4, 0, 0, 0, 1, 2, 6, 1, 0, 2, 0, 1, minutes=17),
+    _P("J.Randle", 7, 3, 7, 1, 2, 2, 2, 1, 3, 3, 0, 0, 2, 2, minutes=16),
+    _P("N.Reid", 6, 3, 5, 1, 2, 1, 2, 1, 2, 1, 0, 1, 1, 1, minutes=10),
+    _P("J.McDaniels", 4, 3, 5, 1, 2, 0, 0, 1, 2, 1, 2, 1, 0, 1, minutes=15),
+    _P("M.Conley", 1, 2, 4, 2, 3, 2, 2, 0, 1, 5, 1, 0, 0, 0, minutes=14),
+)
+# ORL at BOS after the first quarter (20-17), each player's minutes so far.
+ORL_Q1 = (
+    _P("P.Banchero", 5, 3, 6, 0, 1, 2, 2, 0, 3, 1, 0, 0, 1, 0, minutes=10),
+    _P("J.Suggs", 4, 1, 3, 1, 2, 0, 0, 0, 1, 1, 2, 0, 0, 1, minutes=10),
+    _P("F.Wagner", 3, 2, 4, 1, 2, 0, 0, 0, 1, 2, 1, 0, 0, 1, minutes=9),
+    _P("W.Carter", 2, 1, 2, 0, 0, 0, 0, 2, 2, 0, 0, 1, 0, 1, minutes=8),
+    _P("K.Caldwell-Pope", 1, 1, 3, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0, minutes=9),
+)
+BOS_Q1 = (
+    _P("K.Porzingis", -1, 1, 2, 0, 1, 0, 0, 1, 2, 0, 0, 1, 0, 2, minutes=8),
+    _P("D.White", -2, 1, 3, 1, 3, 0, 0, 0, 1, 2, 0, 1, 0, 0, minutes=9),
+    _P("J.Tatum", -3, 3, 7, 1, 4, 2, 2, 0, 3, 2, 0, 0, 1, 1, minutes=10),
+    _P("J.Brown", -4, 1, 4, 0, 1, 1, 2, 0, 2, 0, 1, 0, 2, 1, minutes=10),
+    _P("P.Pritchard", -5, 0, 2, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, minutes=9),
 )
 # The final, 98-106. Plus-minus picks T.Camara (+1) for POR, not the top scorer, S.Sharpe (26).
 POR_FINAL = (
@@ -329,7 +365,14 @@ _EDWARDS_AND_ONE = _P("A.Edwards", 15, 9, 16, 4, 9, 7, 7, 0, 4, 3, 1, 0, 2, 1)  
 # Even players, whose plus-minus reads ±0: in a caption's second half, beside a signed one, and in the player lines.
 _GRANT_EVEN = _P("J.Grant", 0, 2, 7, 1, 3, 2, 2, 0, 2, 1, 0, 0, 2, 3)  # 7 PTS, his third foul and second turnover
 _CONLEY_DOWN = _P("M.Conley", -1, 2, 4, 2, 3, 0, 0, 0, 1, 6, 1, 0, 0, 1)
+# Players just checked in, nothing recorded yet: one with his minutes known and a plus, one without and level.
+_FRESH_IN = _P("J.Sochan", 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, minutes=2)
+_FRESH_UNKNOWN = _P("N.Reid", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 _POR_FINAL_EVEN = (*POR_FINAL[:5], _P("T.Camara", 0, 4, 8, 3, 6, 0, 0, 1, 4, 2, 2, 1, 1, 3))  # POR's best, level
+# A player's stats most impactful to his plus-minus first: a plus whose steals lead his points, and a minus whose
+# turnovers and fouls lead the points he scored.
+_GRANT_STEALS = _P("J.Grant", 8, 4, 10, 1, 4, 0, 0, 0, 3, 2, 4, 0, 1, 2, minutes=31)  # 4 STL, then 9 PTS 4/10
+_RANDLE_TURNOVERS = _P("J.Randle", -7, 6, 11, 1, 3, 3, 4, 1, 4, 4, 0, 0, 5, 3, minutes=29)  # 5 TO, 3 PF, 16 PTS
 _STATS_HOME = side(70, 5, True, (26, 33, 11))
 
 
@@ -353,6 +396,24 @@ def _with_players(key: str, event: BasketballCaption, *players: PlayerLine, **ch
 _TO_AWAY = side(58, 4, False, (26, 25, 7))
 _TO_HOME = side(68, 4, False, (26, 33, 9))
 _TO_NOW = _utc("2026-11-17T02:35:30Z")
+
+
+_HALF_NOW = _utc("2026-11-17T02:14:21Z")
+
+
+def _halftime(bottom: BottomPanel = LineScorePanel()) -> ScoreboardCard[BasketballGameCardPayload]:
+    payload = live(
+        side(51, 5, False, (26, 25)),
+        side(59, 4, True, (26, 33)),
+        2,
+        None,
+        home_win=74.0,
+        records=_POR_MIN,
+        phase=BasketballPhase.HALFTIME,
+        break_ends_at=_utc("2026-11-17T02:11:56Z") + timedelta(minutes=15),
+        bottom=bottom,
+    )
+    return game_card(payload)
 
 
 def _timeout(bottom: BottomPanel) -> ScoreboardCard[BasketballGameCardPayload]:
@@ -524,8 +585,8 @@ def _three(key: str, payload: BasketballGameCardPayload, **changes: Any) -> Spec
 # edge: MIL at HOU's player lines in Q3, and MIL at OKC's final. Each is drawn as a board draws it, every half second,
 # so a half's player scrolls from when he went up.
 _LONG_TICK = 0.5
-_ANTETOKOUNMPO = _P("G.Antetokounmpo", 4, 11, 19, 1, 3, 8, 11, 3, 9, 6, 1, 1, 3, 3)  # 31 PTS 11/19 FG
-_FINNEY_SMITH = _P("D.Finney-Smith", 0, 3, 7, 3, 6, 0, 0, 0, 4, 1, 1, 0, 0, 2)  # 9 PTS 3/7 FG
+_ANTETOKOUNMPO = _P("G.Antetokounmpo", 4, 11, 19, 1, 3, 8, 11, 3, 9, 6, 1, 1, 3, 3, minutes=29)  # 31 PTS 11/19 FG
+_FINNEY_SMITH = _P("D.Finney-Smith", 0, 3, 7, 3, 6, 0, 0, 0, 4, 1, 1, 0, 0, 2, minutes=24)  # 9 PTS 3/7 FG
 _LONG_LINES = live(
     side(71, 4, False, (24, 28, 19)),
     side(76, 3, True, (27, 26, 23)),
@@ -658,8 +719,21 @@ SPECIMENS: tuple[Specimen, ...] = (
         moments=(1.0, 11.5),
     ),
     Specimen(
+        "live-player-lines-impact",
+        _timeout(PlayerLinesPanel(rank=2, players=BySide(_GRANT_STEALS, _RANDLE_TURNOVERS))),
+        _TO_NOW,
+        profiles=_NO_SINGLE,
+        moments=(1.0, 11.5),
+    ),
+    Specimen(
         "live-even-player-lines",
         _timeout(PlayerLinesPanel(rank=3, players=BySide(_GRANT_EVEN, _CONLEY_DOWN))),
+        _TO_NOW,
+        profiles=_NO_SINGLE,
+    ),
+    Specimen(
+        "live-fresh-player-lines",
+        _timeout(PlayerLinesPanel(rank=4, players=BySide(_FRESH_IN, _FRESH_UNKNOWN))),
         _TO_NOW,
         profiles=_NO_SINGLE,
     ),
@@ -876,6 +950,21 @@ SPECIMENS: tuple[Specimen, ...] = (
         _utc("2026-03-20T04:12:00Z"),
     ),
     Specimen("end-q1", game_card(_END_Q1, away="ORL", home="BOS"), _utc("2026-11-17T00:36:46Z")),
+    # Every break rotates as the half does: a quarter's end, its box score and its players.
+    Specimen(
+        "end-q1-box-score",
+        game_card(replace(_END_Q1, bottom=TeamBoxPanel.of(ORL_Q1, BOS_Q1)), away="ORL", home="BOS"),
+        _utc("2026-11-17T00:36:46Z"),
+        profiles=_NO_SINGLE,
+        moments=_ONE,
+    ),
+    Specimen(
+        "end-q1-player-lines",
+        game_card(replace(_END_Q1, bottom=PlayerLinesPanel.ranked(0, ORL_Q1, BOS_Q1)), away="ORL", home="BOS"),
+        _utc("2026-11-17T00:36:46Z"),
+        profiles=_NO_SINGLE,
+        moments=(1.0, 11.5),
+    ),
     Specimen(
         "overtime",
         game_card(
@@ -908,22 +997,15 @@ SPECIMENS: tuple[Specimen, ...] = (
         ),
         _utc("2026-11-17T04:30:00Z"),
     ),
+    Specimen("halftime", _halftime(), _HALF_NOW, moments=_ONE),
+    # The rotation runs on through the break: the box scores, then the players, each a whole turn.
+    Specimen("halftime-box-score", _halftime(TeamBoxPanel.of(POR_HALF, MIN_HALF)), _HALF_NOW, profiles=_NO_SINGLE),
     Specimen(
-        "halftime",
-        game_card(
-            live(
-                side(51, 5, False, (26, 25)),
-                side(59, 4, True, (26, 33)),
-                2,
-                None,
-                home_win=74.0,
-                records=_POR_MIN,
-                phase=BasketballPhase.HALFTIME,
-                break_ends_at=_utc("2026-11-17T02:11:56Z") + timedelta(minutes=15),
-            )
-        ),
-        _utc("2026-11-17T02:14:21Z"),
-        moments=_ONE,
+        "halftime-player-lines",
+        _halftime(PlayerLinesPanel.ranked(0, POR_HALF, MIN_HALF)),
+        _HALF_NOW,
+        profiles=_NO_SINGLE,
+        moments=(1.0, 11.5),
     ),
     # The stack's final shows the winner's best player, then the loser's; the others name the teams all turn.
     Specimen(
@@ -938,6 +1020,23 @@ SPECIMENS: tuple[Specimen, ...] = (
         _utc("2026-11-17T03:56:15Z"),
         profiles=frozenset({QUAD, SINGLE}),
         moments=_ONE,
+    ),
+    # A final rotates as any break does, after its line score (the stack's best players): its box score, its players.
+    Specimen(
+        "final-box-score",
+        game_card(replace(_with_best(_FINAL, POR_FINAL, MIN_FINAL), bottom=TeamBoxPanel.of(POR_FINAL, MIN_FINAL))),
+        _utc("2026-11-17T03:56:15Z"),
+        profiles=_NO_SINGLE,
+        moments=_ONE,
+    ),
+    Specimen(
+        "final-player-lines",
+        game_card(
+            replace(_with_best(_FINAL, POR_FINAL, MIN_FINAL), bottom=PlayerLinesPanel.ranked(0, POR_FINAL, MIN_FINAL))
+        ),
+        _utc("2026-11-17T03:56:15Z"),
+        profiles=_NO_SINGLE,
+        moments=(1.0, 11.5),
     ),
     Specimen(
         "final-overtime",

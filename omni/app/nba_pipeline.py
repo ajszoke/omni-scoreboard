@@ -33,15 +33,15 @@ each once and in arrival order, through the game's own `BasketballFeedDeriver`, 
     pass: on with 6 points from two observed deltas while the other side's score stands, off 24 released seconds
     after its newest delta, at once when it ends, and while the game is late and close (the close-game alert has
     more use there). A host's gap ends it.
-- **final**: a result comes only from a slate read that itself says the game is over. The first is held for the TV
-  delay from its receipt; then a `FINAL` card, the same frame in its final state, with the line score, each club's
-  best player from the newest released lines, and records that include the night's game (its result, as that read
-  says it, is counted in the standings as it's revealed), lives out the post-game window (30 minutes). It names the
-  live card as the one it replaces, and the finals air in the order their games ended (by when the slate first said
-  so). Until it reveals, the live card carries on. Later reads drain into it: a different final result corrects it,
-  newer lines its best players, while its window lasts. A winner a later final read corrects moves the records once
-  that read clears the delay, after the window too. A host's gap drops a final not yet shown, which then reveals only
-  from a read after it (`interrupted`).
+- **final**: a result comes only from a slate read that itself says the game is over. The first is held for the TV delay
+  from its receipt; then a `FINAL` card, the same frame in its final state, with its own bottom panel rotating as at any
+  break from the line score (`omni.app.nba_panel`), each club's best player from the newest released lines, and records
+  that include the night's game (its result, as that read says it, is counted in the standings as it's revealed), lives
+  out the post-game window (30 minutes). It names the live card as the one it replaces, and the finals air in the order
+  their games ended (by when the slate first said so). Until it reveals, the live card carries on. Later reads drain
+  into it: a different final result corrects it, newer lines its best players, while its window lasts. A winner a later
+  final read corrects moves the records once that read clears the delay, after the window too. A host's gap drops a
+  final not yet shown, which then reveals only from a read after it (`interrupted`).
 
 **Release.** Every hold (a state, a lines read, a caption, a timeout's onset or end, a result) is pinned when it's
 admitted, on the monotonic clock, by the board's `ReleaseGuard` for NBA's own delay, at receipt + the delay:
@@ -90,7 +90,6 @@ from omni.cards.basketball import (
     BasketballPregameCardPayload,
     BestPlayers,
     BottomPanel,
-    LineScorePanel,
 )
 from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.enum import DisplayPriority, HomeAway
@@ -122,6 +121,7 @@ T = TypeVar("T")
 _FAVORITE_SCORE = 30.0  # the scheduler's favorite weight, as baseball's scorer gives it
 _NORMAL = CardPriority(band=DisplayPriority.NORMAL, score=0.0)
 _KNOCKOUT = frozenset({CupStage.QUARTERFINAL, CupStage.SEMIFINAL, CupStage.CHAMPIONSHIP})
+_PANELED = frozenset({CardKind.LIVE_GAME, CardKind.FINAL})  # the cards whose bottom panel the pipeline times
 _NO_FOULS: BySide[int | None] = BySide(None, None)
 
 
@@ -241,10 +241,11 @@ class _Pass:
 
 @dataclass(frozen=True, slots=True)
 class _Shown:
-    """A frame the display confirmed: the game whose live card it was (None for any other card), the card's turn on the
-    board, when it was shown, and its bottom panel."""
+    """A frame the display confirmed: the game whose live or final card it was (None for any other card), whether it
+    was the final's, the card's turn on the board, when it was shown, and its bottom panel."""
 
     game: LeagueScopedId | None
+    final: bool
     occurrence: int
     at: MonotonicTime
     bottom: BottomPanel | None
@@ -319,16 +320,17 @@ class LiveBasketballPipeline:
         )
 
     def presented(self, card: ScoreboardCard[Any], at: ClockReading, *, occurrence: int) -> None:
-        """The display confirmed a frame of ``card`` shown at ``at``, in that card's turn ``occurrence``: a live NBA
-        card's panel times its halves and starts what it carried; any other card ends the NBA cards' turns. Safe from
-        the frame thread; the next refresh takes it in."""
+        """The display confirmed a frame of ``card`` shown at ``at``, in that card's turn ``occurrence``: a live or
+        final NBA card's panel times its halves and starts what it carried; any other card ends the NBA cards' turns.
+        Safe from the frame thread; the next refresh takes it in."""
         payload = card.payload
-        live = card.kind is CardKind.LIVE_GAME and isinstance(payload, BasketballGameCardPayload)
+        ours = card.kind in _PANELED and isinstance(payload, BasketballGameCardPayload)
         shown = _Shown(
-            game=card.contest.id if live else None,
+            game=card.contest.id if ours else None,
+            final=card.kind is CardKind.FINAL,
             occurrence=occurrence,
             at=at.monotonic,
-            bottom=payload.bottom if live else None,
+            bottom=payload.bottom if ours else None,
         )
         with self._lock:
             self._presented.append(shown)
@@ -350,8 +352,10 @@ class LiveBasketballPipeline:
                 instants.append(live.panel.next_change(at.monotonic, live.view))
         for final in self._finals.values():
             instants += [final.answers.next_eligible(at)]
-            if final.live is not None:
-                instants.append(final.live.lines.next_eligible(at))
+            if final.live is not None:  # revealed: its panel is the final card's
+                view = final.live.view
+                assert view is not None  # its card's payload, drawn at the reveal, set it
+                instants += [final.live.lines.next_eligible(at), final.live.panel.next_change(at.monotonic, view)]
         instants += [since + self._policy.stale_for for since in self._stale.values()]
         instants += [until for game_id, until in self._current_until.items() if game_id not in self._stale]
         return min((instant for instant in instants if instant is not None and instant > at.monotonic), default=None)
@@ -384,6 +388,7 @@ class LiveBasketballPipeline:
             live = final.live
             assert live is not None  # a revealed final keeps its game's reads
             live.lines = DelayedFeed(self._guard)
+            live.panel.reset()
         for game_id, live in self._live.items():
             live.states, live.lines = DelayedFeed(self._guard), DelayedFeed(self._guard)
             live.fouls = DelayedFeed(self._guard)
@@ -402,15 +407,22 @@ class LiveBasketballPipeline:
     # --- what the display showed ------------------------------------------------------------------------------
 
     def _take_presented(self) -> None:
-        """Hand each confirmed frame to the panels: the card's own to its panel, any other ending the others' turns."""
+        """Hand each confirmed frame to the panels: the card's own to its panel (a live card's, or a revealed final's),
+        any other ending the others' turns."""
         with self._lock:
             presented, self._presented = self._presented, []
+        panels = [(game_id, False, live.panel) for game_id, live in self._live.items()]
+        panels += [
+            (game_id, True, final.live.panel)
+            for game_id, final in self._finals.items()
+            if final.key is not None and final.live is not None
+        ]
         for shown in presented:
-            for game_id, live in self._live.items():
-                if game_id == shown.game and shown.bottom is not None:
-                    live.panel.shown(shown.occurrence, shown.at, shown.bottom)
+            for game_id, final, panel in panels:
+                if game_id == shown.game and final is shown.final and shown.bottom is not None:
+                    panel.shown(shown.occurrence, shown.at, shown.bottom)
                 else:
-                    live.panel.off_air()
+                    panel.off_air()
 
     def _count_results(self, rows: list[tuple[TeamGame, SlateGame | None]], at: ClockReading) -> None:
         """The records, before any card this pass reads them. A game the pipeline holds (carded live, or over) or is
@@ -616,8 +628,8 @@ class LiveBasketballPipeline:
             live.halftime = None
         elif live.halftime is None:
             live.halftime = shown.arrival.received.utc
-        view = PanelView(
-            live=state.phase is BasketballPhase.LIVE,
+        view = PanelView.of(
+            state.phase,
             timeout=bool(live.open),
             lines=self._lines_of(live) if self._feeds.lines else None,
             shown=shown.arrival.received.monotonic,
@@ -701,6 +713,7 @@ class LiveBasketballPipeline:
             return
         ended = GameEnd(final.seen, EndBasis.FIRST_SEEN)
         available = at.project(final.reveal)
+        live.panel = BottomPanelQueue(self._policy.panel)  # the final's own: its rotation starts at the line score
         key = f"{game.id}:final"
         card = ScoreboardCard(
             id=CardId(key),
@@ -715,7 +728,7 @@ class LiveBasketballPipeline:
             priority=_NORMAL,
             layout_support=FINAL_LAYOUT,
             dedupe_key=DedupeKey(key),
-            payload=self._final_payload(game, shown, live),
+            payload=self._final_payload(game, shown, live, at),
             replaces=DedupeKey(live.card) if live.card is not None else None,
             ended=ended,
         )
@@ -724,11 +737,17 @@ class LiveBasketballPipeline:
         out.finals.append(card.id)
         out.ends.append((card.id, ended))
 
-    def _final_payload(self, game: TeamGame, state: BasketballGameState, live: _Live) -> BasketballGameCardPayload:
-        """A final as its card draws it: the line score, the records with the result, each club's best player."""
+    def _final_payload(
+        self, game: TeamGame, state: BasketballGameState, live: _Live, at: ClockReading
+    ) -> BasketballGameCardPayload:
+        """A final as its card draws it: the records with the result, each club's best player, and its bottom panel,
+        rotating as at any break from the line score."""
         lines = self._lines_of(live)
         best = BestPlayers.of(lines.away, lines.home) if lines is not None else None
-        return BasketballGameCardPayload(state=state, records=self._records(game), bottom=LineScorePanel(), best=best)
+        view = PanelView.of(state.phase, timeout=False, lines=lines if self._feeds.lines else None, shown=None)
+        live.view = view
+        bottom = live.panel.bottom(at.monotonic, view)
+        return BasketballGameCardPayload(state=state, records=self._records(game), bottom=bottom, best=best)
 
     def _settle(self, row: SlateGame, final: _Final, at: ClockReading) -> None:
         """Take a final's newest read to have cleared the delay, and count the result it says in the standings in
@@ -766,10 +785,11 @@ class LiveBasketballPipeline:
             live.shown_lines = lines
         assert final.shown is not None  # a revealed final has shown a read
         shown: BasketballGameCardPayload = card.payload
-        payload = self._final_payload(game, final.shown, live)
+        payload = self._final_payload(game, final.shown, live, at)
         if payload != shown:
             self._queue.ingest(replace(card, payload=payload), at)
-            out.corrections.append(card.id)
+            if replace(payload, bottom=shown.bottom) != shown:
+                out.corrections.append(card.id)  # its result, records or best players: the panel's turn is no news
 
     # --- staleness ------------------------------------------------------------------------------------------
 

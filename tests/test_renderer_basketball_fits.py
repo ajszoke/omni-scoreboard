@@ -2,7 +2,7 @@
 
 Each check draws a live card's away row the way the board does, with the widest NBA code, a five-character record
 ending in the widest digit, seven timeouts left, and its fouls boxed for the bonus (a single digit with the ×, and
-past nine), against a score whose ink starts as far left as a score can (a two-digit score with the leading digit
+from nine), against a score whose ink starts as far left as a score can (a two-digit score with the leading digit
 that reaches furthest left, or a 1xx), in both of the lanes' phases. An element on the score's rows must leave a
 blank column before its ink; one under the score must sit wholly below it. The blank columns are the design's.
 """
@@ -161,7 +161,7 @@ def _lane(profile: PanelProfile, three: bool, fouls: int = 7) -> tuple[dict[str,
 
 
 # Blank columns before the score's ink for each element on the score's rows; None for one wholly below it. The fouls
-# are boxed, at a single digit with the × (7) and past nine (10).
+# are boxed, at a single digit with the × (7) and from nine (10, drawn as nine is).
 _CLEAR: dict[tuple[PanelProfile, bool, int], dict[str, int | None]] = {
     (QUAD, False, 7): {"code": 24, "record": 17, "timeouts": 13, "fouls": 11},
     (QUAD, False, 10): {"code": 24, "record": 17, "timeouts": 13, "fouls": 12},
@@ -204,11 +204,11 @@ def test_the_quads_counts_are_6x10_at_any_score_their_times_sign_a_size_down_and
         assert len([op for op in ten if op.op == "set_pixel"]) == 5  # an even cross, three by three
 
 
-def test_the_boxed_fouls_sit_a_blank_row_under_the_stacks_score_and_against_the_singles_past_nine() -> None:
+def test_the_boxed_fouls_sit_a_blank_row_under_the_stacks_score_and_against_the_singles_from_nine() -> None:
     stack, stack_score = _lane(STACK, three=True, fouls=10)
     assert stack["fouls"].top - stack_score.bottom - 1 == 1
     single, single_score = _lane(SINGLE, three=True, fouls=10)
-    # COMPROMISE: a boxed count past nine under a 1xx score runs under its first column with no blank row between.
+    # COMPROMISE: a boxed count from nine under a 1xx score runs under its first column with no blank row between.
     assert single["fouls"].top - single_score.bottom - 1 == 0 and single["fouls"].right >= single_score.left
     four, _ = _lane(SINGLE, three=True, fouls=4)
     assert four["fouls"].right < single_score.left  # a single digit clears it

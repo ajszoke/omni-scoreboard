@@ -4,9 +4,9 @@ Two payloads cover a game's life:
 
 - `BasketballGameCardPayload` draws a game under way, at a break, and final. A final is the same frame as the live
   card (the marks, the scores, the line score) with the meter settled and the loser dimmed, so the game's card
-  can turn into its final in place, as football's does; only its bottom panel changes, to each team's best
-  player on the boards that show one. One payload keeps that one frame in one renderer, and its state's phase
-  says which moment it is.
+  can turn into its final in place, as football's does. Its bottom panel rotates as at any break, no caption among
+  it, from the line score, which the stack draws as each team's best player. One payload keeps that one frame in
+  one renderer, and its state's phase says which moment it is.
 - `BasketballPregameCardPayload` draws a game not yet under way, scheduled or postponed. It has no score, no
   clock and no state, but its own numbers: the tip, the standings and the betting line.
 
@@ -40,7 +40,7 @@ from omni.domain.basketball import (
     StandingRanks,
     TeamBox,
     best_player,
-    by_plus_minus,
+    by_plus_minus_size,
 )
 from omni.events.basketball import BasketballCaption, PlayerRole
 
@@ -115,8 +115,8 @@ class TeamBoxPanel:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PlayerLinesPanel:
-    """One player from each team at the same place in its plus-minus order (``rank`` 0 for the best), away and
-    home; a side is None when it has no player that far down."""
+    """One player from each team at the same place in its order by the size of the plus-minus (``rank`` 0 for the
+    largest, `by_plus_minus_size`), away and home; a side is None when it has no player that far down."""
 
     rank: int
     players: BySide[PlayerLine | None]
@@ -127,17 +127,17 @@ class PlayerLinesPanel:
 
     @classmethod
     def ranked(cls, rank: int, away: Sequence[PlayerLine], home: Sequence[PlayerLine]) -> PlayerLinesPanel:
-        """Each team's player at ``rank`` in its plus-minus order, points breaking a tie."""
+        """Each team's player at ``rank`` in its order by the size of the plus-minus."""
 
         def at(lines: Sequence[PlayerLine]) -> PlayerLine | None:
-            order = by_plus_minus(lines)
+            order = by_plus_minus_size(lines)
             return order[rank] if 0 <= rank < len(order) else None
 
         return cls(rank=rank, players=BySide(at(away), at(home)))
 
 
 BottomPanel = LineScorePanel | CaptionPanel | TeamBoxPanel | PlayerLinesPanel
-"""What the panel under a game card's divider shows this turn."""
+"""What the panel under a game card's team rows shows this turn."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -160,9 +160,9 @@ _NO_FOULS: BySide[int | None] = BySide(None, None)
 class BasketballGameCardPayload:
     """A game under way, at a break, or final: its state, each club's record, the win meter, and the bottom panel.
 
-    ``bottom`` is what the panel under the divider shows this turn; a caption only while play is on, and the line
-    score at a final. ``run`` is an observed scoring run on while play is on. ``break_ends_at`` is when halftime is
-    expected to end, for its countdown. ``best`` is each team's best player, at a final.
+    ``bottom`` is what the panel under the team rows shows this turn; a caption only while play is on. ``run`` is an
+    observed scoring run on while play is on. ``break_ends_at`` is when halftime is expected to end, for its
+    countdown. ``best`` is each team's best player, at a final.
 
     ``fouls`` is each team's personal fouls in the period on the card, as the pipeline counted them from the players'
     lines (`omni.app.nba_fouls`); None for a team whose count isn't known (no players' lines, or a period the board
@@ -186,8 +186,6 @@ class BasketballGameCardPayload:
         live = phase is BasketballPhase.LIVE
         if isinstance(self.bottom, CaptionPanel) and not live:
             raise ValueError("a caption shows only while play is on")
-        if phase is BasketballPhase.FINAL and not isinstance(self.bottom, LineScorePanel):
-            raise ValueError("a final's bottom panel is its line score")
         if self.run is not None and not live:
             raise ValueError("a run is on only while play is on")
         if self.break_ends_at is not None:
@@ -240,10 +238,13 @@ GAME_LAYOUT = LayoutSupport(
     compromise_notes=(
         _QUAD_RECORD,
         _STACK_RECORD,
-        "stack_64x64: the box score keeps FG% and rebounds, and a player's line its points and field goals",
+        "stack_64x64: the box score keeps FG% and rebounds, and a player's line, held still, its minutes and as many "
+        "of its stats as fit, the points without their shooting",
         "stack_64x64: a ruling's words split across the turn's halves",
         "stack_64x64: a play's second half shows one player's stats under the headline, without the name; two "
         "players take both lines, each one's name and the one stat that tells its part, the headline left out",
+        "stack_64x64: a play's pair leads with its clubs' codes only where both lines have room for them, before a "
+        "plus-minus; otherwise the names take the clubs' colors in their place",
         "stack_64x64: a run takes the bottom panel from the line score and the stat panels, though never a caption",
         "stack_64x64: the counts stack the timeouts left over the fouls, without the ×, the fouls in 4x6 under the score"
         " with two blank columns before their label; from 100 the timeouts left in 4x6 sit against theirs",
@@ -251,7 +252,7 @@ GAME_LAYOUT = LayoutSupport(
         "single_64x32: a timeout shows T/O over the team's code in place of the clock and the period",
         "single_64x32: the period is a size down, its number in 5x7 and its suffix in 4x6",
         "single_64x32: the counts stack the timeouts left over the fouls, without the ×, the fouls in 4x6 under the score;"
-        " boxed past nine, they run against a 1xx score's first column",
+        " boxed from nine (9+), they run against a 1xx score's first column",
     ),
 )
 """A live or break card's boards and compromises."""
@@ -261,7 +262,8 @@ FINAL_LAYOUT = LayoutSupport(
     compromise_notes=(
         _QUAD_RECORD,
         _STACK_RECORD,
-        "single_64x32: a big F stands for FINAL, with no line score or best players",
+        "stack_64x64: the final's line score gives its place to each team's best player, winner first",
+        "single_64x32: a big F stands for FINAL, with no line score, best players or stat panels",
     ),
 )
 """A final's boards and compromises."""
