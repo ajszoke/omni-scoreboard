@@ -9,9 +9,10 @@ The strip sits under the team rows and holds one panel at a time (`StripPanel`),
   and penalties with their yards (``7-55``).
 - **The passers**, away over home, and **the players in the latest plays**, one a side where both have one: each line
   modeled on the baseball card's pitcher line, the name in white with the stats a size smaller in teal beside it,
-  after the team's code in gray. A passer's line is ``18/27 241 YDS 2 TD 1 INT 104.1 RTG``, the rating once he has
-  thrown `RATING_MIN_ATTEMPTS` passes; anyone else's leads with what he mostly did. Stats too long for the room left
-  scroll, the name holding still, as NBA's player lines do.
+  after the team's code in gray. A passer's line is ``18/27 241 YDS 2 TD 1 INT 104.1 RTG``, his interceptions from
+  the first (a passer yet to throw one reads ``22/31 268 YDS 1 TD 108.0 RTG``) and the rating once he has thrown
+  `RATING_MIN_ATTEMPTS` passes; anyone else's leads with what he mostly did. Stats too long for the room left scroll,
+  the name holding still, as NBA's player lines do.
 
 A play with a winner and a loser (`PlayMatchup`) shows its two players by turns with its words, each 6 s from when the
 caption went up: the words first, then the two players as NBA's held caption shows its pair, each row the team's code
@@ -76,6 +77,12 @@ _MATCHUP_FONT = "5x7"
 
 def _stat(value: int | float | str, label: str) -> str:
     return f"{value}{_THIN}{label}"
+
+
+def _counted(count: int, label: str) -> list[str]:
+    """``count`` as a stat, or nothing when it's none: a count that only says a player hasn't done something yet is
+    no news on a line that has room for so little."""
+    return [_stat(count, label)] if count else []
 
 
 # --- the panels --------------------------------------------------------------------------------------------
@@ -182,13 +189,14 @@ def _player_rows(canvas: Canvas, context: RenderContext, game: TeamGame, *lines:
 
 
 def passer_stats(line: PlayerGameLine) -> str:
-    """A passer's line: completions over attempts, yards, touchdowns and interceptions, then his rating once he has
-    thrown enough to have one: ``18/27 241 YDS 2 TD 1 INT 104.1 RTG``."""
+    """A passer's line: completions over attempts, yards, touchdowns, his interceptions from the first, then his rating
+    once he has thrown enough to have one: ``18/27 241 YDS 2 TD 1 INT 104.1 RTG``, or ``22/31 268 YDS 1 TD 108.0 RTG``
+    before he has been picked off."""
     parts = [
         f"{line.completions}/{line.attempts}",
         _stat(line.passing_yards, "YDS"),
         _stat(line.passing_touchdowns, "TD"),
-        _stat(line.interceptions_thrown, "INT"),
+        *_counted(line.interceptions_thrown, "INT"),
     ]
     rating = line.passer_rating
     if rating is not None:
@@ -265,14 +273,15 @@ def role_stats(entry: MatchupLine) -> str:
     """The stats that tell a player's part in a play, its telling stat first: ``2 INT 14/22`` for a passer picked
     off, ``2 TD 241 YDS`` for one who threw a touchdown, ``1 TD 88 YDS`` for its receiver, ``1 INT 4 TKL`` for an
     interceptor, ``3 SKD 14/22`` for a passer sacked, ``1.5 SCK 4 TKL`` for a sacker, ``1 FUM 54 YDS`` for a
-    fumbler, ``1 FR 6 TKL`` for the recoverer. A count of tackles shows only once there's one."""
+    fumbler, ``1 FR 6 TKL`` for the recoverer. A count of tackles shows only once there's one, and a passer's
+    interceptions from his first."""
     line, role = entry.line, entry.role
     passing = f"{line.completions}/{line.attempts}"
     tackles = f" {_stat(line.tackles, 'TKL')}" if line.tackles else ""
     if role is PlayRole.PASSER:
         if entry.won:
             return f"{_stat(line.passing_touchdowns, 'TD')} {_stat(line.passing_yards, 'YDS')}"
-        return f"{_stat(line.interceptions_thrown, 'INT')} {passing}"
+        return " ".join([*_counted(line.interceptions_thrown, "INT"), passing])
     if role is PlayRole.RECEIVER:
         return f"{_stat(line.touchdowns, 'TD')} {_stat(line.receiving_yards, 'YDS')}"
     if role is PlayRole.INTERCEPTOR:

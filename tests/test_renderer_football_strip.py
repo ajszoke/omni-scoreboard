@@ -264,6 +264,20 @@ def test_a_passer_line_rates_him_only_from_his_fifth_attempt() -> None:
 @pytest.mark.parametrize(
     ("line", "stats"),
     [
+        (BURROW, "22/31 268 YDS 1 TD 108.0 RTG"),
+        (dataclasses.replace(BURROW, completions=3, attempts=4, passing_yards=40), "3/4 40 YDS 1 TD"),
+        (dataclasses.replace(BURROW, interceptions_thrown=1), "22/31 268 YDS 1 TD 1 INT 94.6 RTG"),
+        (dataclasses.replace(BURROW, interceptions_thrown=2), "22/31 268 YDS 1 TD 2 INT 81.1 RTG"),
+    ],
+)
+def test_a_passer_line_counts_his_interceptions_only_from_his_first(line: PlayerGameLine, stats: str) -> None:
+    assert passer_stats(line).replace(THIN, " ") == stats
+    assert player_stats(line).replace(THIN, " ") == stats
+
+
+@pytest.mark.parametrize(
+    ("line", "stats"),
+    [
         (ROGERS, f"18/27 241 YDS 2 TD 1 INT 104.1 RTG 2 CAR 6 YDS"),
         (METCALF, "6 REC 88 YDS 1 TD"),
         (PlayerGameLine(name="J.Warren", side=A, carries=14, rushing_yards=62, receptions=2, receiving_yards=11),
@@ -418,6 +432,7 @@ def test_a_name_too_long_for_its_row_scrolls_before_the_stats_held_still() -> No
         (True, PlayRole.RECEIVER, METCALF, "1 TD 88 YDS"),
         (True, PlayRole.INTERCEPTOR, BATTLE, "1 INT 4 TKL"),
         (True, PlayRole.INTERCEPTOR, dataclasses.replace(BATTLE, tackles=0), "1 INT"),
+        (False, PlayRole.PASSER, BURROW, "22/31"),  # beaten on a play without a pick: no ``0 INT``
         (False, PlayRole.SACKED, BURROW, "3 SKD 22/31"),
         (True, PlayRole.SACKER, PlayerGameLine(name="T.Watt", side=A, sacks=0.5), "0.5 SCK"),
         (False, PlayRole.FUMBLER, dataclasses.replace(BURROW, fumbles=1), "1 FUM 22/31"),
