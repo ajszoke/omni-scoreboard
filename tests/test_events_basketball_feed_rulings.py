@@ -1,5 +1,5 @@
-"""The NBA feed deriver's fouls and rulings: personal fouls and calls taken back, technicals told from their free
-throws, timeouts with their length class, onset and end, and won challenges."""
+"""The NBA feed deriver's fouls and rulings: personal fouls, the sixth that fouls a player out, and calls taken back,
+technicals told from their free throws, timeouts with their length class, onset and end, and won challenges."""
 
 from __future__ import annotations
 
@@ -10,11 +10,15 @@ from omni.domain.basketball import BasketballPhase, CallChange, GameClock, Playe
 from omni.events.basketball import (
     CallReversed,
     ChallengeWon,
+    FieldGoalMade,
+    FoulOut,
     FreeThrow,
     FreeThrows,
     PersonalFoul,
+    ShotValue,
     TechnicalFoul,
     TimeoutTaken,
+    Turnover,
 )
 from omni.events.basketball_feed import FeedUpdate, FoulCall, HeldCaption, HeldReason, TimeoutEnd, TimeoutOnset
 from tests.basketball_feed_game import A, H, Game, clock, told
@@ -59,6 +63,84 @@ def test_a_foul_is_told_with_the_players_count_and_a_substitute_who_enters_with_
     ]
     game.join(14, H, "J.Randle", pf=1)
     assert told(game.lines()) == [PersonalFoul(side=H, player="J.Randle", count=1)]
+
+
+# --- the sixth foul ------------------------------------------------------------------------------------------
+
+
+def _five(game: Game, key: int = 11) -> None:
+    """The player's five fouls, told, and the clock run on past the free throws they gave."""
+    game.bump(key, pf=5)
+    game.lines()
+    game.lines(at_clock=clock(5, 30))
+
+
+def test_the_sixth_foul_fouls_the_player_out_counts_for_the_team_and_gives_its_free_throws() -> None:
+    game = _game(period=4)
+    _five(game)
+    game.bump(11, pf=1)
+    update = game.lines()
+    assert told(update) == [FoulOut(side=H, player="A.Edwards")]
+    assert update.fouls == (FoulCall(side=H, period=4),)
+    assert [(line.name, line.fouls) for line in update.captions[0].players] == [("A.Edwards", 6)]
+    game.bump(1, fta=1, ftm=1)
+    assert told(game.lines()) == [_shot("S.Sharpe", 1, 1, 1)]  # the foul-out covers them: no technical
+
+
+def test_an_offensive_sixth_foul_fouls_out_once_with_no_turnover_caption_and_no_free_throws() -> None:
+    game = _game(period=4)
+    _five(game)
+    game.bump(11, pf=1, tov=1)
+    update = game.lines()
+    assert told(update) == [FoulOut(side=H, player="A.Edwards")]
+    assert update.fouls == (FoulCall(side=H, period=4),)
+    game.bump(1, fta=1, ftm=1)
+    game.lines()
+    game.bump(12, dreb=1)
+    assert told(game.lines()) == [_technical("S.Sharpe", 1, 1)]  # no foul for a free throw to claim
+
+
+def test_overtime_starts_no_count_over_and_a_two_foul_read_tells_the_fifth_then_the_foul_out() -> None:
+    game = _game(period=4)
+    game.bump(11, pf=4)
+    game.lines()
+    game.bump(11, pf=2)
+    update = game.lines(period=5, at_clock=clock(4, 30))
+    assert told(update) == [
+        PersonalFoul(side=H, player="A.Edwards", count=5),
+        FoulOut(side=H, player="A.Edwards"),
+    ]
+    assert update.fouls == (FoulCall(side=H, period=5), FoulCall(side=H, period=5))
+
+
+def test_a_foul_out_told_in_its_place_among_a_reads_other_plays() -> None:
+    game = _game(period=4)
+    _five(game, 12)
+    game.bump(2, fg=1)  # POR's basket, assisted
+    game.bump(3, ast=1)
+    game.bump(12, pf=1)  # Reid fouls out
+    game.bump(13, tov=1)  # and Gobert loses the ball
+    update = game.lines()
+    assert told(update) == [
+        FieldGoalMade(side=A, shooter="D.Avdija", value=ShotValue.TWO, assister="J.Grant"),
+        FoulOut(side=H, player="N.Reid"),
+        Turnover(side=H, player="R.Gobert"),
+    ]
+    assert update.fouls == (FoulCall(side=H, period=4),)
+
+
+def test_a_sixth_foul_taken_back_is_a_call_reversed_and_a_later_sixth_fouls_out_again() -> None:
+    game = _game(period=4)
+    _five(game)
+    game.bump(11, pf=1)
+    game.lines()
+    game.bump(11, pf=-1)
+    update = game.lines()
+    assert told(update) == [CallReversed(change=PlayerCallChange(change=CallChange.FOUL_OFF, player="A.Edwards"))]
+    assert update.fouls == (FoulCall(side=H, period=4, taken_back=True),)
+    assert game.players[11].line().fouls == 5 and not game.players[11].line().fouled_out
+    game.bump(11, pf=1)
+    assert told(game.lines()) == [FoulOut(side=H, player="A.Edwards")]
 
 
 @pytest.mark.parametrize(

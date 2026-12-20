@@ -7,6 +7,9 @@ has no state; its card carries the tip and the pregame numbers instead, and its 
 Beside the state sit the numbers the cards draw: a club's record and standing ranks, the favorite's betting line,
 each player's box-score line (as the stat rows carry it), a team's box summed from its players, and a scoring run.
 
+A player's sixth personal foul (`FOUL_LIMIT`) puts them out of the game, and their line says so
+(`PlayerLine.fouled_out`), so a board that began watching midway knows it as well as one that saw the foul.
+
 A player's stats are ranked for their line by Hollinger's Game Score (`by_impact`): each stat the board shows
 carries its terms of the score, and the ones that moved the player's plus-minus's way lead, unless the plus-minus is
 too near even to say which way that is; a stat worth less than a point never leads.
@@ -310,6 +313,12 @@ class PlayerLine:
     @property
     def rebounds(self) -> int:
         return self.offensive_rebounds + self.defensive_rebounds
+
+    @property
+    def fouled_out(self) -> bool:
+        """Whether the player has fouled out: their sixth personal foul puts them out for the rest of the game,
+        overtime included. A correction that takes it off puts them back in."""
+        return self.fouls >= FOUL_LIMIT
 
 
 class BoxStat(StrEnumMixin, str, Enum):

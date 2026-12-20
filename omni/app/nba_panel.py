@@ -6,8 +6,9 @@ halves and the team rows keep alternating underneath. What it shows, in order:
 
 - **The play queue.** A caption released through the delay waits its turn. One alone holds a whole 12 s turn. While
   two or more wait, they run, each for 6 s, and the run lasts until nothing eligible waits; plays that arrive during
-  it join it. A timeout's caption and a ruling (a won challenge, a call taken back, a technical) hold a whole turn
-  even in a run. A play that holds a whole turn carries its players' lines, for its second half.
+  it join it. A timeout's caption, a ruling (a won challenge, a call taken back, a technical) and a foul-out hold a
+  whole turn even in a run. A play that holds a whole turn carries its players' lines, for its second half: a
+  foul-out's is the fouled-out player's, the last of it the live player panels show.
 - **A turnover never holds up another play.** It goes up only with no other caption waiting beside it: one with a
   play waiting behind it is set aside, and said so (`set_aside`). Up, it gives way to a play that comes along as a
   stat panel does, at the next half boundary once it has had a half.
@@ -19,16 +20,22 @@ halves and the team rows keep alternating underneath. What it shows, in order:
   points (`by_plus_minus_size`). The players' panel first shows each team's first, then the next rank each time while
   no player's plus-minus has changed since the last showing; a change on either team (a basket, a free throw) starts
   it over at the first, as does going past `PanelPolicy.player_ranks` or the longer roster.
+- **A player who has fouled out** leaves the duel, but never ahead of the caption that says so: their line shows six
+  fouls, and their foul-out has had its turn (taken the panel, or been dropped) or none is on its way
+  (`PanelView.foul_outs_due`, or waiting here). So a board that began watching after the foul leaves them out from
+  its first showing, and a correction back to five fouls brings them back. A showing keeps the players it went up
+  with: the exclusion starts at the next one, which starts the duel over, as a plus-minus change does. A final's
+  panel ranks every player: their lines are the game's story.
 - **A break** (`at_break`): the end of a quarter, the half, the end of regulation, an overtime's intermission, and the
   final. Every one goes through the same rule: no caption shows, and the rotation runs on as in play, the line score
   included. A final's card has a panel of its own, its rotation starting at the line score (the stack's best
   players) and picking up where it left off on each of its turns, so its short repeats show the next panel.
 
 **Staging**, as the NFL caption's: a caption starts only when a frame carrying it is confirmed shown (`shown`), and
-only before its latest start (60 s after its release for a routine play, 120 s for a timeout or a ruling); one no
-confirmed frame carried by then is dropped, never shown late, and said so (`missed`). One shown is gone by its hard
-end (90 s, 150 s), and at a break, which shows no caption. A caption the players' lines told waits for a slate read
-that arrived no earlier than those lines, so the score beside it has caught up with it.
+only before its latest start (60 s after its release for a routine play, 120 s for a timeout, a ruling or a
+foul-out); one no confirmed frame carried by then is dropped, never shown late, and said so (`missed`). One shown is
+gone by its hard end (90 s, 150 s), and at a break, which shows no caption. A caption the players' lines told waits
+for a slate read that arrived no earlier than those lines, so the score beside it has caught up with it.
 
 A turn the card spends off the board spends nothing: a slot starts only on a confirmed frame, and the card's next
 turn on the board starts its halves afresh, its run anew.
@@ -59,6 +66,7 @@ from omni.events.basketball import (
     BasketballCaption,
     CallReversed,
     ChallengeWon,
+    FoulOut,
     TechnicalFoul,
     TimeoutTaken,
     Turnover,
@@ -76,7 +84,7 @@ __all__ = [
     "whole_turn",
 ]
 
-_WHOLE_TURN = (TimeoutTaken, ChallengeWon, CallReversed, TechnicalFoul)
+_WHOLE_TURN = (TimeoutTaken, ChallengeWon, CallReversed, TechnicalFoul, FoulOut)
 
 # The phases a carded game rests in between plays: a period's end (the quarters', regulation's, an overtime's), the
 # half, and the final. A timeout isn't one: play is on around it, and its captions still show.
@@ -89,7 +97,9 @@ def at_break(phase: BasketballPhase) -> bool:
 
 
 def whole_turn(caption: BasketballCaption) -> bool:
-    """Whether a caption holds a whole turn even in a run, and has the longer bounds: a timeout, or a ruling."""
+    """Whether a caption holds a whole turn even in a run, and has the longer bounds: a timeout, a ruling, or a
+    foul-out, which stays true for the rest of the game and whose second half is the player's last line on the live
+    panels."""
     return isinstance(caption, _WHOLE_TURN)
 
 
@@ -152,12 +162,17 @@ class QueuedCaption:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PanelView:
     """What the card shows beside the panel this pass: whether play is on (a caption shows only then), whether a
-    timeout is on, each team's players' lines (None without them), and the arrival of the slate read on the card."""
+    timeout is on, each team's players' lines (None without them), the arrival of the slate read on the card,
+    whether the game is final, and the foul-outs on their way to the panel, not yet waiting here (told and still inside
+    the delay, or held by the deriver with an and-one's basket): each keeps its player in the duel until it has had its
+    turn."""
 
     live: bool
     timeout: bool
     lines: BySide[tuple[PlayerLine, ...]] | None
     shown: MonotonicTime | None
+    final: bool = False
+    foul_outs_due: frozenset[FoulOut] = frozenset()
 
     @classmethod
     def of(
@@ -167,10 +182,32 @@ class PanelView:
         timeout: bool,
         lines: BySide[tuple[PlayerLine, ...]] | None,
         shown: MonotonicTime | None,
+        foul_outs_due: frozenset[FoulOut] = frozenset(),
     ) -> PanelView:
         """The view of a card in ``phase``: play is on unless it's at a break (`at_break`), the one rule every break
         goes through."""
-        return cls(live=not at_break(phase), timeout=timeout, lines=lines, shown=shown)
+        final = phase is BasketballPhase.FINAL
+        return cls(
+            live=not at_break(phase),
+            timeout=timeout,
+            lines=lines,
+            shown=shown,
+            final=final,
+            foul_outs_due=foul_outs_due,
+        )
+
+
+_NONE_OUT: BySide[frozenset[str]] = BySide(frozenset(), frozenset())
+
+
+def _in_game(lines: BySide[tuple[PlayerLine, ...]], out: BySide[frozenset[str]]) -> BySide[tuple[PlayerLine, ...]]:
+    """Each team's players the duel ranks: all but those ``out`` names who have fouled out. A name and a line both, so
+    a teammate sharing the short name stays, and a correction back to five fouls puts the player back."""
+
+    def kept(side: HomeAway) -> tuple[PlayerLine, ...]:
+        return tuple(line for line in lines[side] if not (line.fouled_out and line.name in out[side]))
+
+    return BySide(kept(HomeAway.AWAY), kept(HomeAway.HOME))
 
 
 _Standing = dict[str, tuple[int, ...]]  # a team's plus-minus by name: a tuple, for players sharing a short name
@@ -188,12 +225,11 @@ def _standings(lines: BySide[tuple[PlayerLine, ...]]) -> BySide[_Standing]:
 
 
 def _moved(before: BySide[_Standing], lines: BySide[tuple[PlayerLine, ...]]) -> bool:
-    """Whether a player's plus-minus has changed since ``before``, on either team. A player new to the lines has none
-    that changed."""
+    """Whether the duel has changed since ``before``, on either team: a player's plus-minus, or a player gone from it
+    (fouled out), which moves those below up a rank. A player new to it (a first line, or one back from a correction)
+    has none that changed."""
     now = _standings(lines)
-    return any(
-        name in now[side] and now[side][name] != values for side in HomeAway for name, values in before[side].items()
-    )
+    return any(now[side].get(name) != values for side in HomeAway for name, values in before[side].items())
 
 
 @dataclass(slots=True)
@@ -207,6 +243,7 @@ class _Slot:
     stat: StatPanel | None = None
     rank: int = 0
     standing: BySide[_Standing] | None = None  # the players' panel's: each player's plus-minus as it went up
+    out: BySide[frozenset[str]] = _NONE_OUT  # the players' panel's: those out of the game as it went up
     started: MonotonicTime | None = None
     occurrence: int | None = None
 
@@ -403,12 +440,29 @@ class BottomPanelQueue:
         self._next = stat
         if stat is not StatPanel.PLAYER_LINES:
             return _Slot(halves=2, stat=stat)
-        lines = view.lines
-        assert lines is not None  # the players' panel is in the rotation only with the lines
+        assert view.lines is not None  # the players' panel is in the rotation only with the lines
+        out = self._out(view.lines, view)
+        lines = _in_game(view.lines, out)
         depth = min(self._policy.player_ranks, max(len(lines.away), len(lines.home)))
         moved = self._standing is not None and _moved(self._standing, lines)
         rank = self._rank = 0 if moved or self._rank >= depth else self._rank
-        return _Slot(halves=2, stat=stat, rank=rank, standing=_standings(lines))
+        return _Slot(halves=2, stat=stat, rank=rank, standing=_standings(lines), out=out)
+
+    def _out(self, lines: BySide[tuple[PlayerLine, ...]], view: PanelView) -> BySide[frozenset[str]]:
+        """Each team's players out of the duel as a showing goes up: until the final, those whose ``lines`` show they've
+        fouled out, but for one whose foul-out is still to have its turn, on its way (`PanelView.foul_outs_due`) or
+        waiting here. A foul-out that took the panel, or was dropped, has had it; so has one never told, for a board
+        that began watching after the foul."""
+        if view.final:
+            return _NONE_OUT
+        due = view.foul_outs_due | {each.caption for each in self._waiting if isinstance(each.caption, FoulOut)}
+
+        def out(side: HomeAway) -> frozenset[str]:
+            return frozenset(
+                line.name for line in lines[side] if line.fouled_out and FoulOut(side=side, player=line.name) not in due
+            )
+
+        return BySide(out(HomeAway.AWAY), out(HomeAway.HOME))
 
     def _eligible(self, view: PanelView) -> list[QueuedCaption]:
         """The waiting captions that may go up beside the card as it is: only while play is on, and one the players'
@@ -440,10 +494,10 @@ class BottomPanelQueue:
             return BlankPanel()
         if slot.stat is StatPanel.LINE_SCORE or view.lines is None:
             return LineScorePanel()
-        away, home = view.lines.away, view.lines.home
         if slot.stat is StatPanel.TEAM_BOX:
-            return TeamBoxPanel.of(away, home)
-        return PlayerLinesPanel.ranked(slot.rank, away, home)
+            return TeamBoxPanel.of(view.lines.away, view.lines.home)
+        players = _in_game(view.lines, slot.out)  # the players out as it went up: none goes mid-showing
+        return PlayerLinesPanel.ranked(slot.rank, players.away, players.home)
 
     # --- the card's halves ------------------------------------------------------------------------------------
 

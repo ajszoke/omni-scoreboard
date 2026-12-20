@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from omni.domain.basketball import BasketballPhase
-from omni.events.basketball import FieldGoalMade, FreeThrow, FreeThrows, PersonalFoul, ShotValue
+from omni.events.basketball import FieldGoalMade, FoulOut, FreeThrow, FreeThrows, PersonalFoul, ShotValue
 from omni.events.basketball_feed import FeedUpdate, FoulCall, HeldReason
 from tests.basketball_feed_game import A, H, Game, clock, told, told_as
 
@@ -210,3 +210,18 @@ def test_an_and_one_s_free_throws_as_a_trip_are_unchanged_by_the_join() -> None:
     missed = FreeThrow(side=H, shooter="A.Edwards", place=1, made=False, game_made=0, game_attempted=1)
     assert told(update) == [_AND_ONE, missed]
     assert not told_as(update, FreeThrows)
+
+
+def test_an_and_one_whose_foul_fouls_its_player_out_is_told_apart_basket_foul_out_then_free_throw() -> None:
+    game = _game(period=4)
+    game.bump(GRANT, pf=5)
+    game.lines()
+    held = _scored_and_fouled(game)
+    assert told(held) == [] and _held(held) == [HeldReason.AND_ONE, HeldReason.AND_ONE]
+    assert held.held[1].caption == FoulOut(side=A, player="J.Grant")
+    assert held.fouls == (FoulCall(side=A, period=4),)
+    game.bump(EDWARDS, fta=1, ftm=1)
+    update = game.lines()
+    assert told(update) == [_BASKET, FoulOut(side=A, player="J.Grant"), _FREE_THROW]
+    assert [line.fouls for line in update.captions[1].players] == [6]
+    assert update.held == ()

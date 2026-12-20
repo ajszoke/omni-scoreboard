@@ -260,6 +260,11 @@ def test_a_player_lines_minutes_are_not_known_until_given() -> None:
     assert PlayerLine(**_GOOD, minutes=0).minutes == 0  # a player yet to play: known, and none
 
 
+def test_a_sixth_foul_puts_a_player_out() -> None:
+    lines = tuple(PlayerLine(**{**_GOOD, "fouls": fouls}) for fouls in (0, 5, 6))
+    assert [line.fouled_out for line in lines] == [False, False, True]
+
+
 # --- Game Score: a player's stats by their impact -------------------------------------------------------------
 
 PTS, REB, AST, STL, BLK, TO, PF = (

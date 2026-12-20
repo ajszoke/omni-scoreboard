@@ -1,5 +1,5 @@
 """The three recorded BALLDONTLIE games read back through the feed deriver: the moments each fixture's README names,
-and each game's captions by kind."""
+a real foul-out, and each game's captions by kind."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from omni.events.basketball import (
     CallReversed,
     ChallengeWon,
     FieldGoalMade,
+    FoulOut,
     FreeThrow,
     FreeThrows,
     PersonalFoul,
@@ -23,7 +24,14 @@ from omni.events.basketball import (
     TechnicalFoul,
     TimeoutTaken,
 )
-from omni.events.basketball_feed import BasketballFeedDeriver, FeedCaption, FeedUpdate, TimeoutEnd, TimeoutOnset
+from omni.events.basketball_feed import (
+    BasketballFeedDeriver,
+    FeedCaption,
+    FeedUpdate,
+    FoulCall,
+    TimeoutEnd,
+    TimeoutOnset,
+)
 from tests.basketball_replay import DET_NOP, GAMES, HOU_IND, UTA_LAL, replay
 
 A, H = HomeAway.AWAY, HomeAway.HOME
@@ -122,7 +130,9 @@ def test_det_at_nop_a_basket_credited_to_a_teammate_is_no_new_caption() -> None:
 
 def test_det_at_nop_a_lone_shooter_ahead_of_a_pair_took_the_technical_and_a_late_free_throw_is_its_trips() -> None:
     assert [
-        caption for caption in _at(DET_NOP, 4, "5:56") if not isinstance(caption, (FieldGoalMade, PersonalFoul))
+        caption
+        for caption in _at(DET_NOP, 4, "5:56")
+        if not isinstance(caption, (FieldGoalMade, PersonalFoul, FoulOut))
     ] == [
         FreeThrow(side=A, shooter="K.Huerter", place=1, made=True, game_made=5, game_attempted=5),
         TechnicalFoul(side=H, shooter="K.Huerter", made=True, game_made=5, game_attempted=5),
@@ -133,6 +143,20 @@ def test_det_at_nop_a_lone_shooter_ahead_of_a_pair_took_the_technical_and_a_late
     assert [caption for caption in _at(DET_NOP, 1, "2:21") if isinstance(caption, (FreeThrow, TechnicalFoul))] == [
         FreeThrow(side=H, shooter="J.Fears", place=2, made=True, game_made=2, game_attempted=2)
     ]
+
+
+def test_det_at_nop_fears_s_sixth_foul_fouls_him_out_counts_for_nop_and_his_line_says_so_from_then_on() -> None:
+    (told,) = [told for told in _captions(DET_NOP) if isinstance(told.caption, FoulOut)]
+    assert told.caption == FoulOut(side=H, player="J.Fears")
+    assert (told.period, told.clock) == (4, GameClock.of(5, 56))
+    assert [(line.name, line.fouls) for line in told.players] == [("J.Fears", 6)]
+    (update,) = [
+        update for update in _updates(DET_NOP) if any(each.caption == told.caption for each in update.captions)
+    ]
+    assert update.fouls == (FoulCall(side=H, period=4),)  # the sixth counts toward NOP's fouls like any other
+    # His line says so to the end, as a board that began watching after it reads: he alone has fouled out.
+    last = [read for read in replay(DET_NOP) if isinstance(read, LinesRead)][-1]
+    assert [roster.line.name for roster in last.lines if roster.line.fouled_out] == ["J.Fears"]
 
 
 def test_hou_at_ind_the_technical_inside_a_two_shooter_trip() -> None:
@@ -187,7 +211,8 @@ _TOTALS = {
     DET_NOP: {
         "FieldGoalMade": 68,
         "FreeThrow": 51,
-        "PersonalFoul": 40,
+        "PersonalFoul": 39,
+        "FoulOut": 1,
         "Turnover": 18,
         "TechnicalFoul": 2,
         "TimeoutTaken": 7,

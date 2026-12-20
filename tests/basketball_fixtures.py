@@ -56,6 +56,7 @@ from omni.events.basketball import (
     CallReversed,
     ChallengeWon,
     FieldGoalMade,
+    FoulOut,
     FreeThrow,
     FreeThrows,
     PersonalFoul,
@@ -361,6 +362,7 @@ _REID = _P("N.Reid", 5, 4, 8, 2, 4, 1, 2, 1, 3, 6, 0, 1, 1, 1)
 _REID_STEAL = _P("N.Reid", 5, 4, 8, 2, 4, 1, 2, 1, 3, 3, 2, 1, 1, 1)  # his second steal counted
 _CLINGAN = _P("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 1, 4)  # his fourth foul counted
 _CLINGAN_TO = _P("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 3, 3)  # his third turnover counted
+_CLINGAN_OUT = _P("D.Clingan", -9, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 1, 6)  # his sixth foul: out of the game
 _EDWARDS_AT_THE_LINE = _P("A.Edwards", 15, 8, 15, 4, 9, 6, 7, 0, 4, 3, 1, 0, 2, 1)  # his first free throw in
 _EDWARDS_AND_ONE = _P("A.Edwards", 15, 9, 16, 4, 9, 7, 7, 0, 4, 3, 1, 0, 2, 1)  # the basket and its free throw
 # Even players, whose plus-minus reads ±0: in a caption's second half, beside a signed one, and in the player lines.
@@ -784,6 +786,15 @@ SPECIMENS: tuple[Specimen, ...] = (
         profiles=_NO_SINGLE,
         moments=(1.0, 11.5),
     ),
+    # Holiday, POR's largest plus-minus, has fouled out and his foul-out has had its turn: the live duel's first
+    # showing goes to Sharpe, next in line.
+    Specimen(
+        "live-player-lines-fouled-out",
+        _timeout(PlayerLinesPanel.ranked(0, POR_Q3[:5], MIN_Q3)),
+        _TO_NOW,
+        profiles=_NO_SINGLE,
+        moments=(1.0, 11.5),
+    ),
     Specimen(
         "live-player-lines-impact",
         _timeout(PlayerLinesPanel(rank=2, players=BySide(_GRANT_STEALS, _RANDLE_TURNOVERS))),
@@ -912,6 +923,24 @@ SPECIMENS: tuple[Specimen, ...] = (
         _REID,
     ),
     _with_players("live-foul-stats", PersonalFoul(side=A, player="D.Clingan", count=4), _CLINGAN),
+    # A sixth foul: the player fouls out, a whole turn, his line with its six fouls for the second half. The single
+    # has no panel, so it shows the live card as ever, POR's fouls in its lane's counts.
+    Specimen(
+        "live-foul-out",
+        game_card(
+            live(
+                side(58, 4, False, (26, 25, 7)),
+                _STATS_HOME,
+                3,
+                3610,
+                home_win=86.0,
+                records=_POR_MIN,
+                bottom=caption(FoulOut(side=A, player="D.Clingan"), _CLINGAN_OUT),
+                fouls=(5, 3),
+            )
+        ),
+        _utc("2026-11-17T02:42:30Z"),
+    ),
     _with_players(
         "live-free-throw-stats",
         FreeThrow(side=H, shooter="A.Edwards", place=1, made=True, game_made=6, game_attempted=7),

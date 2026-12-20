@@ -1,19 +1,20 @@
 """Basketball's events: the taxonomy, and the plays and rulings a board captions.
 
 A caption says only what the data can establish: a made basket (with its assister when one is known), a free throw
-as it lands or a whole trip to the line, a personal foul and the player's count, a turnover (with the steal behind
-it when one is known), a technical foul seen through its free throw, a timeout and what's left, a won challenge, and
-a call taken back with no challenge signal. Each is a typed event, and its words on the board (the headline, the
-detail and the tone they're drawn in) come from the event, never from free text.
+as it lands or a whole trip to the line, a personal foul and the player's count, a sixth that fouls the player out,
+a turnover (with the steal behind it when one is known), a technical foul seen through its free throw, a timeout and
+what's left, a won challenge, and a call taken back with no challenge signal. Each is a typed event, and its words
+on the board (the headline, the detail and the tone they're drawn in) come from the event, never from free text.
 
 A headline that belongs to a side leads with the code the card draws for it: the scorer's (``MIN: 3-POINT FG
-GOOD``, or for an and-one ``MIN: 2PT FG + FOUL``), the shooter's, the fouler's, the stealer's (``MIN: STEAL``) or
-else the side that lost the ball, the side a technical is charged to (``LAL: TECHNICAL``), and the side whose
-timeout or challenge it was. A call taken back with no challenge belongs to no side, and names none.
+GOOD``, or for an and-one ``MIN: 2PT FG + FOUL``), the shooter's, the fouler's (``LAL: FOULED OUT`` for a sixth),
+the stealer's (``MIN: STEAL``) or else the side that lost the ball, the side a technical is charged to
+(``LAL: TECHNICAL``), and the side whose timeout or challenge it was. A call taken back with no challenge belongs to
+no side, and names none.
 
 Every headline fits the quad's 6x10 lane (21 characters). One too long for a 16-character lane also comes in fewer
 words for one, and a ruling's full lines don't fit one either, so it comes as a pair of lines for each 6 s half of
-its turn (`CaptionWords.narrow`).
+its turn (`CaptionWords.narrow`); a foul-out's keeps its headline there, over the player alone.
 
 A play features the players it names (`featured`), the main one first, each in the part they played
 (`PlayerRole`): the scorer and then the assister (or, for an and-one, the fouler), the shooter, the fouler, the
@@ -40,6 +41,7 @@ __all__ = [
     "ChallengeWon",
     "FeaturedPlayer",
     "FieldGoalMade",
+    "FoulOut",
     "FreeThrow",
     "FreeThrows",
     "PersonalFoul",
@@ -48,6 +50,7 @@ __all__ = [
     "TechnicalFoul",
     "TimeoutTaken",
     "Turnover",
+    "personal_foul",
     "points_scored",
     "scoring_side",
 ]
@@ -341,7 +344,7 @@ class TechnicalFoul:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PersonalFoul:
     """A personal foul, with the player's count for the game: ``POR: PERSONAL FOUL`` over ``D.Clingan (4th foul)``;
-    ``POR: FOUL`` on a 16-character lane. It features the player."""
+    ``POR: FOUL`` on a 16-character lane. It features the player. The sixth is a `FoulOut`."""
 
     side: HomeAway
     player: str
@@ -349,8 +352,8 @@ class PersonalFoul:
 
     def __post_init__(self) -> None:
         _named(self.player)
-        if not 1 <= self.count <= FOUL_LIMIT:
-            raise ValueError(f"a player's foul count is 1..{FOUL_LIMIT}")
+        if not 1 <= self.count < FOUL_LIMIT:
+            raise ValueError(f"a personal foul's count is 1..{FOUL_LIMIT - 1}: the {_ordinal(FOUL_LIMIT)} fouls out")
 
     @property
     def featured(self) -> tuple[FeaturedPlayer, ...]:
@@ -363,6 +366,42 @@ class PersonalFoul:
             _headline(codes, self.side, "FOUL"),
             f"{self.player} ({_ordinal(self.count)} foul)",
         )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FoulOut:
+    """A player's sixth personal foul, which puts them out of the game: ``LAL: FOULED OUT`` over
+    ``L.Doncic (6th foul)``. The headline fits a 16-character lane whole, so a narrow lane keeps it, over the player
+    alone. An offensive foul that is the sixth is one as well, and overtime starts no count over. It features the
+    player, as the fouler: held a whole turn, its second half shows their line with its six fouls, the last of it the
+    live player panels show. It reads in a foul's alert tone."""
+
+    side: HomeAway
+    player: str
+
+    def __post_init__(self) -> None:
+        _named(self.player)
+
+    @property
+    def featured(self) -> tuple[FeaturedPlayer, ...]:
+        return (FeaturedPlayer(self.player, PlayerRole.FOULER),)
+
+    def words(self, codes: BySide[str]) -> CaptionWords:
+        headline = _headline(codes, self.side, "FOULED OUT")
+        lines = CaptionLines(headline, self.player)
+        return CaptionWords(
+            tone=PlayTone.ALERT,
+            headline=headline,
+            detail=f"{self.player} ({_ordinal(FOUL_LIMIT)} foul)",
+            narrow=(lines, lines),
+        )
+
+
+def personal_foul(side: HomeAway, player: str, count: int) -> PersonalFoul | FoulOut:
+    """A player's ``count``-th personal foul as it's told: a `PersonalFoul`, or the sixth, a `FoulOut`."""
+    if count >= FOUL_LIMIT:
+        return FoulOut(side=side, player=player)
+    return PersonalFoul(side=side, player=player, count=count)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -500,6 +539,7 @@ BasketballCaption = (
     | FreeThrow
     | FreeThrows
     | PersonalFoul
+    | FoulOut
     | Turnover
     | TechnicalFoul
     | TimeoutTaken
