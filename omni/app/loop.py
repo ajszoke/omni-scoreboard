@@ -31,8 +31,8 @@ The board refreshes and paints on separate cadences:
   held by its dwell, or an explicit frame (idle, held, offline). It draws that through the
   `RendererRegistry`, a stale card dimmed, and hands it to the display. The display's word that the frame is
   on the panel starts a card's dwell, books its turn in the queue and starts its lines scrolling (each line's
-  start is kept by the card's time on the board and its lane), so a card that never reached the panel spends
-  none of its turn. All three count from when the display showed the frame:
+  start is kept by the card's time on the board and its lane, while every frame shown draws it), so a card that
+  never reached the panel spends none of its turn. All three count from when the display showed the frame:
   - a display whose commit puts the frame up before it returns (the emulator's `MatrixDisplaySink`): given the
     clock, the paint reads it again once the commit returns, so a slow draw or swap doesn't eat into the card's
     time;

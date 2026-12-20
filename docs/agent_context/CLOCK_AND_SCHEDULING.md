@@ -40,7 +40,7 @@ has to be handled like flights at a control tower:
 | The play strip, a `Lane` of segments (`omni/tower`) | frames (10 s min, 20 s max each), stoppage holds, invalidation on a field change, close-out; availability, latest start, expiry, edits by revision. On the NFL strip: a latest start of 60 s routine and 120 s major, a late routine play (written over 2 min before it arrived) dropped, at most 3 routine entries waiting, and the strip cleared after a wall-clock jump of over 30 s | dwell on monotonic time from each frame's first commit; `next_deadline` |
 | `NflMetaLiveProvider` | halftime hold (13 minutes by default, `--halftime-hold`; plus its grace, after a short drain when the half's last read failed), correction watch, score backstop, injury news window | private datetimes on per-game state |
 | Market (`PolymarketUsProvider`, the market-service client, the heartbeat thread, the cloud poller; the live meter is on by default on the shared board, `--no-meter` turning it off, and opt-in on the NFL runner, `--odds`) | 30 s REST refresh; 10 s/60 s freshness; 30 s retry; 300 s heartbeat; 1 min cloud schedule | each its own |
-| Rendering (`text_lane.py`, `LaneClock`, the halftime countdown) | marquee offsets, line start times, the colon blink | a line's start on monotonic time, by presentation (a card's time on the board, a strip frame) and lane, kept once its frame is committed; the countdown and its blink off `RenderContext.now` |
+| Rendering (`text_lane.py`, `LaneClock`, the halftime countdown) | marquee offsets, line start times, the colon blink | a line's start on monotonic time, by presentation (a card's time on the board, a strip frame) and lane, kept once its frame is committed and only while every committed frame draws it; the countdown and its blink off `RenderContext.now` |
 | Launchers | time itself | `SystemClock` in both, read two ways (`ClockReading`: UTC and monotonic); loops paced by `Pacer` on monotonic time |
 
 ### What that adds up to
@@ -187,6 +187,9 @@ Round 4 groups the first five as A1a:
    - **The marquee epoch at commit (R4-6):** a line's start is kept on the monotonic clock by
      presentation (the board's card occurrence, or the strip frame) and lane, and stands only once its
      frame is committed. A new presentation starts its lines at their heads; there is no 5 s forgetting.
+     Within a presentation a line is kept only while every committed frame draws it (2026-12-15): one back in
+     its lane after a frame without it (a player panel the rotation comes back to, a play's words after its
+     players) starts at its head again, rather than resuming its old cycle mid-scroll, its hold cut short.
    - **Import order:** the clock moved to `omni/core/clock.py`, with every import updated and no
      re-export left behind.
    - **Checked on an MLB slate replay** (`tests/mlb_slate.py`): six games over 55 minutes behind a 45 s

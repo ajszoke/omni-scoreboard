@@ -19,8 +19,11 @@ lane starts with that frame; a lane whose text changes starts over, and a scroll
 replaced leaves the lane blank for a beat first, so the change reads as a new line rather than the old
 one jerking back. The starts a frame chooses stand only once the display took it (`LaneFrame.commit`),
 so a frame that failed to draw starts nothing; and a new presentation starts every line at its head,
-even one whose text and place match a line before it. Without a clock (a still preview, a golden image),
-the cycle runs off the render clock itself.
+even one whose text and place match a line before it. A line runs on only while every frame taken draws
+it: a frame taken without it ends it, so the same text back in the same lane later (a player panel the
+rotation comes back to, a caption's words after its players) starts over at its head and holds there,
+rather than picking up its old cycle wherever the time away left it. Without a clock (a still preview, a
+golden image), the cycle runs off the render clock itself.
 
 The clock also keeps when its presentation went up, the moment its first frame was taken, so a card that changes
 what it shows as it stays up (a live basketball card's two 6 s halves) can ask a frame how long that has been
@@ -224,12 +227,13 @@ class LaneClock:
 
     A board keeps one for as long as it runs. For each frame it draws, it asks `frame` for the view its
     renderer draws through, naming the presentation the frame belongs to and the frame's monotonic
-    moment. Only one presentation is remembered: a new one starts every line afresh.
+    moment. Only one presentation is remembered: a new one starts every line afresh. Within it, only the
+    lines the last frame taken drew are remembered: a lane that frame left undrawn starts afresh too.
     """
 
     def __init__(self) -> None:
         self._presentation: Hashable | None = None
-        self._lines: dict[_LaneKey, _Line] = {}
+        self._lines: dict[_LaneKey, _Line] = {}  # the lines the last frame taken drew
         self._parts: dict[Hashable, MonotonicTime] = {}  # when each part the last frame asked after went up
         self._since: MonotonicTime | None = None  # when the presentation's first frame was taken
 
@@ -257,8 +261,8 @@ class LaneClock:
 class LaneFrame:
     """One frame's view of a `LaneClock`: how long each of its lines has been up, as of the frame's moment.
 
-    A line new to its lane, or changed, starts with this frame; the starts stand once `commit` says the
-    display took the frame.
+    A line new to its lane, or changed, or back in a lane the last frame taken left undrawn, starts with this
+    frame; the starts stand once `commit` says the display took the frame.
     """
 
     def __init__(
@@ -272,19 +276,25 @@ class LaneFrame:
         self._clock = clock
         self._presentation = presentation
         self._at = at
-        self._lines = dict(lines)  # this frame's own: the clock keeps its lines until the commit
-        self._before = parts  # the parts the last frame taken asked after
+        self._before_lines = lines  # the lines the last frame taken drew
+        self._lines: dict[_LaneKey, _Line] = {}  # the ones this frame draws, kept at its commit
+        self._before_parts = parts  # the parts the last frame taken asked after
         self._parts: dict[Hashable, MonotonicTime] = {}  # the ones this frame asks after, kept at its commit
         self._since = clock._up_since(presentation, at)
 
     def elapsed(self, lane: TextLane, text: str, *, overflows: bool) -> float | None:
-        """Seconds since ``text`` went up in ``lane``, or None during the beat before it shows."""
+        """Seconds since ``text`` went up in ``lane``, or None during the beat before it shows.
+
+        A line keeps its start only while every frame taken draws it. One the last frame taken didn't draw starts
+        here, at its head, even with the text and the place it had before: whatever time it spent away would
+        otherwise carry it into its cycle, so it would come back already moving, its hold at the head cut short or
+        skipped."""
         key = (lane.x, lane.y, lane.width, lane.font)
-        line = self._lines.get(key)
+        line = self._lines.get(key, self._before_lines.get(key))
         if line is None or line.text != text:
             gap = _SWAP_GAP if line is not None and line.overflows else timedelta(0)
             line = _Line(text=text, since=self._at + gap, overflows=overflows)
-            self._lines[key] = line
+        self._lines[key] = line
         seconds = self._at.since(line.since).total_seconds()
         return seconds if seconds >= 0 else None
 
@@ -297,7 +307,7 @@ class LaneFrame:
         """Seconds into the presentation that ``part`` of it went up: in the earliest frame of the run of frames
         taken that each asked after it, up to this one; this frame's moment for a part the last frame taken didn't
         ask after. A part is the same part wherever it's equal."""
-        since = self._parts.get(part, self._before.get(part, self._at))
+        since = self._parts.get(part, self._before_parts.get(part, self._at))
         self._parts[part] = since
         return since.since(self._since).total_seconds()
 
