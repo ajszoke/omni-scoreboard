@@ -425,6 +425,30 @@ def test_a_name_too_long_for_its_row_scrolls_before_the_stats_held_still() -> No
 
 
 @pytest.mark.parametrize(
+    ("name", "still", "stats_x"),
+    [
+        ("T.Bridgewater", True, 18 + 65 + 5),  # beside ``3 SKD 22/31`` it scrolled; beside ``3 SKD`` it fits
+        ("T.Bridgewater-Jr", True, 18 + 80 + 5),  # the longest that fits, 16 letters
+        ("D.Thompson-Robins", False, 128 - 22),  # one letter more scrolls, the stats held at the right edge
+    ],
+)
+def test_a_sacked_passer_s_short_stats_leave_his_name_the_room_they_give_up(
+    name: str, still: bool, stats_x: int
+) -> None:
+    sack = MATCHUPS["sack"]
+    assert sack.matchup is not None
+    sacked = dataclasses.replace(sack.matchup.first, line=dataclasses.replace(sack.matchup.first.line, name=name))
+    matchup = dataclasses.replace(sack.matchup, first=sacked)
+    card = live_football_card(DRIVE, last_play=dataclasses.replace(sack, matchup=matchup))
+    canvas = RecordingCanvas(128, 64)
+    _draw(card, canvas, QUAD, 6.0)
+    (stats,) = [op for op in canvas.texts() if op.text.replace(THIN, " ") == "3 SKD"]
+    (shown,) = [op.text for op in canvas.texts() if op.x == 18 and op.y == 44]
+    assert stats.x == stats_x and stats.y == 44
+    assert (shown == name) is still and shown in name
+
+
+@pytest.mark.parametrize(
     ("won", "role", "line", "stats"),
     [
         (False, PlayRole.PASSER, ROGERS, "1 INT 18/27"),
@@ -433,7 +457,9 @@ def test_a_name_too_long_for_its_row_scrolls_before_the_stats_held_still() -> No
         (True, PlayRole.INTERCEPTOR, BATTLE, "1 INT 4 TKL"),
         (True, PlayRole.INTERCEPTOR, dataclasses.replace(BATTLE, tackles=0), "1 INT"),
         (False, PlayRole.PASSER, BURROW, "22/31"),  # beaten on a play without a pick: no ``0 INT``
-        (False, PlayRole.SACKED, BURROW, "3 SKD 22/31"),
+        (False, PlayRole.SACKED, BURROW, "3 SKD"),
+        (False, PlayRole.SACKED, dataclasses.replace(BURROW, fumbles=1), "3 SKD 1 FUM"),
+        (False, PlayRole.SACKED, dataclasses.replace(BURROW, fumbles=2, interceptions_thrown=1), "3 SKD 2 FUM"),
         (True, PlayRole.SACKER, PlayerGameLine(name="T.Watt", side=A, sacks=0.5), "0.5 SCK"),
         (False, PlayRole.FUMBLER, dataclasses.replace(BURROW, fumbles=1), "1 FUM 22/31"),
         (False, PlayRole.FUMBLER, PlayerGameLine(name="J.Warren", side=A, rushing_yards=54, fumbles=1), "1 FUM 54 YDS"),

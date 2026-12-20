@@ -272,9 +272,9 @@ def _matchup_row(canvas: Canvas, context: RenderContext, y: int, entry: MatchupL
 def role_stats(entry: MatchupLine) -> str:
     """The stats that tell a player's part in a play, its telling stat first: ``2 INT 14/22`` for a passer picked
     off, ``2 TD 241 YDS`` for one who threw a touchdown, ``1 TD 88 YDS`` for its receiver, ``1 INT 4 TKL`` for an
-    interceptor, ``3 SKD 14/22`` for a passer sacked, ``1.5 SCK 4 TKL`` for a sacker, ``1 FUM 54 YDS`` for a
-    fumbler, ``1 FR 6 TKL`` for the recoverer. A count of tackles shows only once there's one, and a passer's
-    interceptions from his first."""
+    interceptor, ``3 SKD`` for a passer sacked (``3 SKD 1 FUM`` once he has fumbled), ``1.5 SCK 4 TKL`` for a
+    sacker, ``1 FUM 54 YDS`` for a fumbler, ``1 FR 6 TKL`` for the recoverer. A count of tackles shows only once
+    there's one, and a passer's interceptions from his first."""
     line, role = entry.line, entry.role
     passing = f"{line.completions}/{line.attempts}"
     tackles = f" {_stat(line.tackles, 'TKL')}" if line.tackles else ""
@@ -286,8 +286,8 @@ def role_stats(entry: MatchupLine) -> str:
         return f"{_stat(line.touchdowns, 'TD')} {_stat(line.receiving_yards, 'YDS')}"
     if role is PlayRole.INTERCEPTOR:
         return _stat(line.interceptions, "INT") + tackles
-    if role is PlayRole.SACKED:
-        return f"{_stat(line.times_sacked, 'SKD')} {passing}"
+    if role is PlayRole.SACKED:  # what the sack did to him, not how his passing has gone
+        return " ".join([_stat(line.times_sacked, "SKD"), *_counted(line.fumbles, "FUM")])
     if role is PlayRole.SACKER:
         return _stat(f"{line.sacks:g}", "SCK") + tackles
     if role is PlayRole.FUMBLER:
