@@ -24,6 +24,14 @@ period's start: the kickoff is done then, whatever the plays haven't caught up w
 plays owe, the 1st and 10 a kickoff leaves, and a spot from a kick's words defer to a down line the provider takes in
 the same way (`_with_plays`). Each answer says what its field rests on (`NflLiveSnapshot.basis`).
 
+**The clock.** The scoreboard's clock is the one at the snap of the play it last posted (``play_sync``), beside the
+next snap's line. After a play that stopped the clock (an incompletion, late out of bounds), it shows where the play
+before it left the clock, a play behind the line. No column carries a play's end: the feed names where a stopped clock
+stands only in a row it writes after the play, a club's timeout ("Timeout #2 by CIN at 01:46") or a row led by its
+clock tag ("(1:46)": a pre-snap foul, the next snap ahead of the scoreboard). So the newest such row in the period,
+after the play the scoreboard posted, stands for the clock (`_newest_clock`): placed by the match's number, never at a
+break. With no row after the play, the clock waits for the next snap's: nothing the feed sends sooner reads it.
+
 Breaks drain the feed too:
 - **Halftime**, until the half's last play is in, for up to `HALFTIME_GRACE`. A board that starts
   mid-break drains too, when its first read of the game didn't finish. The hold runs from the break's
@@ -598,7 +606,7 @@ class NflMetaLiveProvider:
             call = ledger.kickoff_call(state.period) if tracked.caught_up_plays else None
             passed = call is not None and _kickoff_passed(tracked, call)
             state = _with_plays(
-                state,
+                _newest_clock(state, row, ledger),
                 ledger,
                 postseason=postseason,
                 known=tracked.caught_up_plays,
@@ -833,6 +841,29 @@ def _sync(row: Mapping[str, Any]) -> tuple[PlaySyncStatus, str | None]:
     sync = row.get("play_sync") or {}
     play_id = sync.get("last_play_id")
     return PlaySyncStatus(sync.get("status")), play_id if isinstance(play_id, str) else None
+
+
+def _posted(row: Mapping[str, Any]) -> int | None:
+    """The number of the play the scoreboard last posted, when the feed has that play's row to place it by (a match,
+    by its number); None otherwise."""
+    number = (row.get("play_sync") or {}).get("last_play_number")
+    matched = _sync(row)[0] is PlaySyncStatus.MATCHED
+    return number if matched and isinstance(number, int) else None
+
+
+def _newest_clock(state: FootballGameState, row: Mapping[str, Any], ledger: PlayLedger) -> FootballGameState:
+    """The state with the newest reading of the game clock the feed has given (the module's "The clock").
+
+    The scoreboard's clock is the one at the snap of the play it last posted, so a row the feed wrote after that play
+    that reads the clock (`PlayLedger.clock_after`) is newer: where a stopped clock stands, or the next snap's. Only a
+    row placed after the posted play counts (by the match's number), and none at a break."""
+    posted = _posted(row)
+    if state.interval is not None or posted is None:
+        return state
+    reading = ledger.clock_after(posted, state.period)
+    if reading is None:
+        return state
+    return _marked(state, {FootballField.CLOCK: FieldCoverage.REPORTED}, clock_seconds=reading)
 
 
 def _left_behind(tracked: _TrackedGame, row: Mapping[str, Any], state: FootballGameState) -> ScorePosting | None:
