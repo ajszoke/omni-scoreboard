@@ -129,17 +129,18 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
    380.0  card    nba:balldontlie:21718141:pregame  (pregame) | why: Lakers: starting soon
    388.0  down    nba:balldontlie:21718141:pregame  (ran its time, 8.0s)
    388.0  up      nba:balldontlie:21718137:live  (rotation)
-   388.0  panel   nba:balldontlie:21718137  PersonalFoul
+   388.0  panel   nba:balldontlie:21718137  team box
    388.0  base    nba:balldontlie:21718137:live  (weighted) | G 0.317 proxy F 1.00 T 1.000 Q 0.500 | target 52.97% (league 100.00%, 52.97% within) | actual 51.72% | debt +1.27s (league -0.00s) | why: Pistons at Pelicans: in rotation
-   394.0  panel   nba:balldontlie:21718137  FieldGoalMade
    400.0  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
    400.0  up      nba:balldontlie:21718132:live  (rotation)
    400.0  panel   nba:balldontlie:21718132  players #2
    400.0  base    nba:balldontlie:21718132:live  (weighted) | G 0.207 proxy F 1.00 T 1.000 Q 0.500 | target 47.00% (league 100.00%, 47.00% within) | actual 46.67% | debt +4.38s (league -0.00s) | why: Rockets at Pacers: in rotation
    412.0  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
    412.0  up      nba:balldontlie:21718137:live  (rotation)
-   412.0  panel   nba:balldontlie:21718137  Turnover
+   412.0  panel   nba:balldontlie:21718137  FieldGoalMade
    412.0  base    nba:balldontlie:21718137:live  (weighted) | G 0.319 proxy F 1.00 T 1.000 Q 0.500 | target 53.00% (league 100.00%, 53.00% within) | actual 51.61% | debt +1.98s (league -0.00s) | why: Pistons at Pelicans: in rotation
+   418.0  panel   nba:balldontlie:21718137  PersonalFoul
+   424.0  skip    nba:balldontlie:21718137: caption 9 (Turnover) set aside for a play behind it
    424.0  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
    424.0  up      nba:balldontlie:21718132:live  (rotation)
    424.0  panel   nba:balldontlie:21718132  team box
@@ -174,6 +175,8 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
    508.0  up      nba:balldontlie:21718137:live  (rotation)
    508.0  panel   nba:balldontlie:21718137  FieldGoalMade
    508.0  base    nba:balldontlie:21718137:live  (weighted) | G 0.320 proxy F 1.00 T 1.000 Q 0.500 | target 53.03% (league 100.00%, 53.03% within) | actual 51.28% | debt +4.91s (league -0.00s) | why: Pistons at Pelicans: in rotation
+   510.0  panel   nba:balldontlie:21718137  blank
+   514.0  panel   nba:balldontlie:21718137  players #1
    515.0  break   nba:balldontlie:21718132 nba team timeout @ timeout period 3 8:17 away  (ended)
    520.0  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
    520.0  up      nba:balldontlie:21718132:live  (rotation)
@@ -185,7 +188,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
    532.0  panel   nba:balldontlie:21718137  FieldGoalMade
    532.0  base    nba:balldontlie:21718137:live  (weighted) | G 0.326 proxy F 1.00 T 1.000 Q 0.500 | target 53.17% (league 100.00%, 53.17% within) | actual 51.22% | debt +5.65s (league -0.00s) | why: Pistons at Pelicans: in rotation
    538.0  panel   nba:balldontlie:21718137  PersonalFoul
-   544.0  panel   nba:balldontlie:21718137  team box
+   544.0  panel   nba:balldontlie:21718137  line score
    544.0  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.326 proxy F 1.00 T 1.000 Q 0.500 | target 53.17% (league 100.00%, 53.17% within) | actual 52.38% | debt +0.03s (league -0.00s) | why: Pistons at Pelicans: in rotation
    556.0  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
    556.0  up      nba:balldontlie:21718132:live  (rotation)
@@ -201,7 +204,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
    580.0  base    nba:balldontlie:21718132:live  (weighted) | G 0.208 proxy F 1.00 T 1.000 Q 0.500 | target 46.87% (league 100.00%, 46.87% within) | actual 46.67% | debt +4.83s (league -0.00s) | why: Rockets at Pacers: in rotation
    592.0  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
    592.0  up      nba:balldontlie:21718137:live  (rotation)
-   592.0  panel   nba:balldontlie:21718137  players #1
+   592.0  panel   nba:balldontlie:21718137  team box
    592.0  base    nba:balldontlie:21718137:live  (weighted) | G 0.326 proxy F 1.00 T 1.000 Q 0.500 | target 53.14% (league 100.00%, 53.14% within) | actual 52.17% | debt +1.55s (league -0.00s) | why: Pistons at Pelicans: in rotation
    604.0  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
    604.0  up      nba:balldontlie:21718132:live  (rotation)
@@ -212,6 +215,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
    616.0  panel   nba:balldontlie:21718137  FieldGoalMade
    616.0  base    nba:balldontlie:21718137:live  (weighted) | G 0.328 proxy F 1.00 T 1.000 Q 0.500 | target 53.21% (league 100.00%, 53.21% within) | actual 52.08% | debt +2.30s (league -0.00s) | why: Pistons at Pelicans: in rotation
    622.0  panel   nba:balldontlie:21718137  FreeThrow
+   625.0  panel   nba:balldontlie:21718137  blank
    628.0  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
    628.0  up      nba:balldontlie:21718132:live  (rotation)
    628.0  panel   nba:balldontlie:21718132  players #5
@@ -226,7 +230,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
    652.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.245 proxy F 1.00 T 1.000 Q 0.500 | target 47.86% (league 100.00%, 47.86% within) | actual 47.06% | debt +2.80s (league -0.00s) | why: Rockets at Pacers: in rotation
    664.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
    664.1  up      nba:balldontlie:21718137:live  (rotation)
-   664.1  panel   nba:balldontlie:21718137  line score
+   664.1  panel   nba:balldontlie:21718137  players #1
    664.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.326 proxy F 1.00 T 1.000 Q 0.500 | target 52.14% (league 100.00%, 52.14% within) | actual 51.92% | debt +3.45s (league -0.00s) | why: Pistons at Pelicans: in rotation
    670.1  panel   nba:balldontlie:21718137  Turnover
    676.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
@@ -258,7 +262,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
    738.1  panel   nba:balldontlie:21718132  Turnover
    744.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
    744.1  up      nba:balldontlie:21718137:live  (rotation)
-   744.1  panel   nba:balldontlie:21718137  team box
+   744.1  panel   nba:balldontlie:21718137  line score
    744.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.323 proxy F 1.00 T 1.000 Q 0.500 | target 48.84% (league 100.00%, 48.84% within) | actual 51.72% | debt +3.15s (league -0.00s) | why: Pistons at Pelicans: in rotation
    750.1  panel   nba:balldontlie:21718137  FreeThrow
    752.1  lease   lapsed nba:balldontlie:21718132 nba team timeout @ timeout period 3 6:15 away
@@ -277,7 +281,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
    780.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.369 proxy F 1.00 T 1.000 Q 0.500 | target 51.30% (league 100.00%, 51.30% within) | actual 47.54% | debt +3.27s (league -0.00s) | why: Rockets at Pacers: in rotation
    792.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
    792.1  up      nba:balldontlie:21718137:live  (rotation)
-   792.1  panel   nba:balldontlie:21718137  players #1
+   792.1  panel   nba:balldontlie:21718137  team box
    792.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.317 proxy F 1.00 T 1.000 Q 0.500 | target 48.70% (league 100.00%, 48.70% within) | actual 51.61% | debt +2.58s (league -0.00s) | why: Pistons at Pelicans: in rotation
    798.1  panel   nba:balldontlie:21718137  FreeThrow
    804.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
@@ -294,7 +298,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
    828.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.369 proxy F 1.00 T 1.000 Q 0.500 | target 50.90% (league 100.00%, 50.90% within) | actual 47.69% | debt +3.82s (league -0.00s) | why: Rockets at Pacers: in rotation
    840.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
    840.1  up      nba:balldontlie:21718137:live  (rotation)
-   840.1  panel   nba:balldontlie:21718137  line score
+   840.1  panel   nba:balldontlie:21718137  players #1
    840.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.333 proxy F 1.00 T 1.000 Q 0.500 | target 49.11% (league 100.00%, 49.11% within) | actual 51.52% | debt +2.07s (league -0.00s) | why: Pistons at Pelicans: in rotation
    852.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
    852.1  up      nba:balldontlie:21718132:live  (rotation)
@@ -302,7 +306,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
    852.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.369 proxy F 1.00 T 1.000 Q 0.500 | target 50.89% (league 100.00%, 50.89% within) | actual 47.76% | debt +4.04s (league -0.00s) | why: Rockets at Pacers: in rotation
    864.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
    864.1  up      nba:balldontlie:21718137:live  (rotation)
-   864.1  panel   nba:balldontlie:21718137  team box
+   864.1  panel   nba:balldontlie:21718137  line score
    864.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.333 proxy F 1.00 T 1.000 Q 0.500 | target 49.11% (league 100.00%, 49.11% within) | actual 51.47% | debt +1.86s (league -0.00s) | why: Pistons at Pelicans: in rotation
    876.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
    876.1  up      nba:balldontlie:21718132:live  (rotation)
@@ -310,7 +314,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
    876.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.369 proxy F 1.00 T 1.000 Q 0.500 | target 50.83% (league 100.00%, 50.83% within) | actual 47.83% | debt +4.25s (league -0.00s) | why: Rockets at Pacers: in rotation
    888.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
    888.1  up      nba:balldontlie:21718137:live  (rotation)
-   888.1  panel   nba:balldontlie:21718137  players #1
+   888.1  panel   nba:balldontlie:21718137  team box
    888.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.336 proxy F 1.00 T 1.000 Q 0.500 | target 49.17% (league 100.00%, 49.17% within) | actual 51.43% | debt +1.65s (league -0.00s) | why: Pistons at Pelicans: in rotation
    900.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
    900.1  up      nba:balldontlie:21718132:live  (rotation)
@@ -320,7 +324,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
    906.1  panel   nba:balldontlie:21718132  PersonalFoul
    912.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
    912.1  up      nba:balldontlie:21718137:live  (rotation)
-   912.1  panel   nba:balldontlie:21718137  line score
+   912.1  panel   nba:balldontlie:21718137  players #2
    912.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.338 proxy F 1.00 T 1.000 Q 0.500 | target 49.16% (league 100.00%, 49.16% within) | actual 51.39% | debt +1.45s (league -0.00s) | why: Pistons at Pelicans: in rotation
    924.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
    924.1  up      nba:balldontlie:21718132:live  (rotation)
@@ -336,7 +340,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
    948.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.373 proxy F 1.00 T 1.000 Q 0.500 | target 50.88% (league 100.00%, 50.88% within) | actual 48.00% | debt +4.86s (league -0.00s) | why: Rockets at Pacers: in rotation
    960.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
    960.1  up      nba:balldontlie:21718137:live  (rotation)
-   960.1  panel   nba:balldontlie:21718137  team box
+   960.1  panel   nba:balldontlie:21718137  line score
    960.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.338 proxy F 1.00 T 1.000 Q 0.500 | target 49.14% (league 100.00%, 49.14% within) | actual 51.32% | debt +1.04s (league -0.00s) | why: Pistons at Pelicans: in rotation
    972.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
    972.1  up      nba:balldontlie:21718132:live  (rotation)
@@ -358,7 +362,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1004.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.380 proxy F 1.00 T 1.000 Q 0.500 | target 50.87% (league 100.00%, 50.87% within) | actual 48.10% | debt +5.60s (league -0.00s) | why: Rockets at Pacers: in rotation
   1016.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1016.1  up      nba:balldontlie:21718137:live  (rotation)
-  1016.1  panel   nba:balldontlie:21718137  players #1
+  1016.1  panel   nba:balldontlie:21718137  team box
   1016.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.344 proxy F 1.00 T 1.000 Q 0.500 | target 50.53% (league 100.00%, 50.53% within) | actual 51.25% | debt +0.29s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1028.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1028.1  up      nba:balldontlie:21718132:live  (rotation)
@@ -366,7 +370,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1028.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.322 proxy F 1.00 T 1.000 Q 0.500 | target 49.47% (league 100.00%, 49.47% within) | actual 48.15% | debt +5.64s (league -0.00s) | why: Rockets at Pacers: in rotation
   1040.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1040.1  up      nba:balldontlie:21718137:live  (rotation)
-  1040.1  panel   nba:balldontlie:21718137  line score
+  1040.1  panel   nba:balldontlie:21718137  players #1
   1040.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.344 proxy F 1.00 T 1.000 Q 0.500 | target 50.53% (league 100.00%, 50.53% within) | actual 51.22% | debt +0.42s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1052.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1052.1  up      nba:balldontlie:21718132:live  (rotation)
@@ -374,7 +378,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1052.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.322 proxy F 1.00 T 1.000 Q 0.500 | target 49.47% (league 100.00%, 49.47% within) | actual 48.19% | debt +5.51s (league -0.00s) | why: Rockets at Pacers: in rotation
   1064.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1064.1  up      nba:balldontlie:21718137:live  (rotation)
-  1064.1  panel   nba:balldontlie:21718137  team box
+  1064.1  panel   nba:balldontlie:21718137  line score
   1064.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.344 proxy F 1.00 T 1.000 Q 0.500 | target 50.52% (league 100.00%, 50.52% within) | actual 51.19% | debt +0.55s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1076.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1076.1  up      nba:balldontlie:21718132:live  (rotation)
@@ -382,7 +386,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1076.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.323 proxy F 1.00 T 1.000 Q 0.500 | target 49.48% (league 100.00%, 49.48% within) | actual 48.24% | debt +5.39s (league -0.00s) | why: Rockets at Pacers: in rotation
   1088.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1088.1  up      nba:balldontlie:21718137:live  (rotation)
-  1088.1  panel   nba:balldontlie:21718137  players #2
+  1088.1  panel   nba:balldontlie:21718137  team box
   1088.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.344 proxy F 1.00 T 1.000 Q 0.500 | target 50.52% (league 100.00%, 50.52% within) | actual 51.16% | debt +0.68s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1095.0  break   nba:balldontlie:21718137 nba quarter break @ end of period 1  (ended)
   1095.0  lease   ended nba:balldontlie:21718137 nba quarter break @ end of period 1
@@ -392,7 +396,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1100.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.323 proxy F 1.00 T 1.000 Q 0.500 | target 49.48% (league 100.00%, 49.48% within) | actual 48.28% | debt +5.26s (league -0.00s) | why: Rockets at Pacers: in rotation
   1112.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1112.1  up      nba:balldontlie:21718137:live  (rotation)
-  1112.1  panel   nba:balldontlie:21718137  line score
+  1112.1  panel   nba:balldontlie:21718137  players #2
   1112.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.344 proxy F 1.00 T 1.000 Q 0.500 | target 51.20% (league 100.00%, 51.20% within) | actual 51.14% | debt +0.80s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1124.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1124.1  up      nba:balldontlie:21718132:live  (rotation)
@@ -401,12 +405,13 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1130.1  panel   nba:balldontlie:21718132  FreeThrow
   1136.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1136.1  up      nba:balldontlie:21718137:live  (rotation)
-  1136.1  panel   nba:balldontlie:21718137  team box
+  1136.1  panel   nba:balldontlie:21718137  line score
   1136.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.344 proxy F 1.00 T 1.000 Q 0.500 | target 51.21% (league 100.00%, 51.21% within) | actual 51.11% | debt +1.09s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1148.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1148.1  up      nba:balldontlie:21718132:live  (rotation)
   1148.1  panel   nba:balldontlie:21718132  FreeThrow
   1148.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.296 proxy F 1.00 T 1.000 Q 0.500 | target 48.75% (league 100.00%, 48.75% within) | actual 48.35% | debt +4.77s (league -0.00s) | why: Rockets at Pacers: in rotation
+  1155.0  panel   nba:balldontlie:21718132  blank
   1160.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1160.1  up      nba:balldontlie:21718137:live  (rotation)
   1160.1  panel   nba:balldontlie:21718137  FieldGoalMade
@@ -419,15 +424,17 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1184.1  up      nba:balldontlie:21718137:live  (rotation)
   1184.1  panel   nba:balldontlie:21718137  FieldGoalMade
   1184.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.350 proxy F 1.00 T 1.000 Q 0.500 | target 51.99% (league 100.00%, 51.99% within) | actual 51.06% | debt +1.81s (league -0.00s) | why: Pistons at Pelicans: in rotation
+  1190.0  panel   nba:balldontlie:21718137  blank
+  1190.1  panel   nba:balldontlie:21718137  FieldGoalMade
   1196.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1196.1  up      nba:balldontlie:21718132:live  (rotation)
   1196.1  panel   nba:balldontlie:21718132  FieldGoalMade
   1196.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.251 proxy F 1.00 T 1.000 Q 0.500 | target 47.67% (league 100.00%, 47.67% within) | actual 48.42% | debt +3.95s (league -0.00s) | why: Rockets at Pacers: in rotation
   1208.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1208.1  up      nba:balldontlie:21718137:live  (rotation)
-  1208.1  panel   nba:balldontlie:21718137  FieldGoalMade
+  1208.1  panel   nba:balldontlie:21718137  Turnover
   1208.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.341 proxy F 1.00 T 1.000 Q 0.500 | target 51.08% (league 100.00%, 51.08% within) | actual 51.04% | debt +2.33s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  1214.1  panel   nba:balldontlie:21718137  Turnover
+  1220.0  panel   nba:balldontlie:21718137  blank
   1220.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1220.1  up      nba:balldontlie:21718132:live  (rotation)
   1220.1  panel   nba:balldontlie:21718132  FieldGoalMade
@@ -436,10 +443,14 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1232.1  up      nba:balldontlie:21718137:live  (rotation)
   1232.1  panel   nba:balldontlie:21718137  FieldGoalMade
   1232.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.356 proxy F 1.00 T 1.000 Q 0.500 | target 49.23% (league 100.00%, 49.23% within) | actual 51.02% | debt +2.37s (league -0.00s) | why: Pistons at Pelicans: in rotation
+  1235.0  panel   nba:balldontlie:21718137  blank
+  1238.1  panel   nba:balldontlie:21718137  team box
   1244.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1244.1  up      nba:balldontlie:21718132:live  (rotation)
   1244.1  panel   nba:balldontlie:21718132  FieldGoalMade
   1244.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.388 proxy F 1.00 T 1.000 Q 0.500 | target 50.87% (league 100.00%, 50.87% within) | actual 48.48% | debt +3.72s (league -0.00s) | why: Rockets at Pacers: in rotation
+  1250.0  panel   nba:balldontlie:21718132  blank
+  1250.1  panel   nba:balldontlie:21718132  team box
   1256.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1256.1  up      nba:balldontlie:21718137:live  (rotation)
   1256.1  panel   nba:balldontlie:21718137  FieldGoalMade
@@ -452,10 +463,11 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1280.1  up      nba:balldontlie:21718137:live  (rotation)
   1280.1  panel   nba:balldontlie:21718137  Turnover
   1280.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.357 proxy F 1.00 T 1.000 Q 0.500 | target 51.45% (league 100.00%, 51.45% within) | actual 50.98% | debt +2.50s (league -0.00s) | why: Pistons at Pelicans: in rotation
+  1285.0  panel   nba:balldontlie:21718137  blank
   1286.1  panel   nba:balldontlie:21718137  FieldGoalMade
   1292.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1292.1  up      nba:balldontlie:21718132:live  (rotation)
-  1292.1  panel   nba:balldontlie:21718132  team box
+  1292.1  panel   nba:balldontlie:21718132  players #1
   1292.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.299 proxy F 1.00 T 1.000 Q 0.500 | target 48.39% (league 100.00%, 48.39% within) | actual 48.54% | debt +3.32s (league -0.00s) | why: Rockets at Pacers: in rotation
   1304.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1304.1  up      nba:balldontlie:21718141:pregame  (rotation)
@@ -466,11 +478,11 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1312.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.365 proxy F 1.00 T 1.000 Q 0.500 | target 51.64% (league 100.00%, 51.64% within) | actual 50.96% | debt +2.87s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1324.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1324.1  up      nba:balldontlie:21718132:live  (rotation)
-  1324.1  panel   nba:balldontlie:21718132  players #1
+  1324.1  panel   nba:balldontlie:21718132  line score
   1324.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.300 proxy F 1.00 T 1.000 Q 0.500 | target 48.36% (league 100.00%, 48.36% within) | actual 48.57% | debt +2.93s (league -0.00s) | why: Rockets at Pacers: in rotation
   1336.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1336.1  up      nba:balldontlie:21718137:live  (rotation)
-  1336.1  panel   nba:balldontlie:21718137  players #1
+  1336.1  panel   nba:balldontlie:21718137  players #3
   1336.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.365 proxy F 1.00 T 1.000 Q 0.500 | target 51.64% (league 100.00%, 51.64% within) | actual 50.94% | debt +3.26s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1348.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1348.1  up      nba:balldontlie:21718132:live  (rotation)
@@ -482,7 +494,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1360.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.370 proxy F 1.00 T 1.000 Q 0.500 | target 51.76% (league 100.00%, 51.76% within) | actual 50.93% | debt +3.66s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1372.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1372.1  up      nba:balldontlie:21718132:live  (rotation)
-  1372.1  panel   nba:balldontlie:21718132  line score
+  1372.1  panel   nba:balldontlie:21718132  team box
   1372.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.300 proxy F 1.00 T 1.000 Q 0.500 | target 48.24% (league 100.00%, 48.24% within) | actual 48.62% | debt +2.13s (league -0.00s) | why: Rockets at Pacers: in rotation
   1375.0  break   nba:balldontlie:21718132 nba team timeout @ timeout period 3 2:31 home
   1375.0  lease   refused nba:balldontlie:21718132 nba team timeout @ timeout period 3 2:31 home  (backfill) | age 45.0s local_read | 45.0s of its ceiling gone
@@ -493,15 +505,15 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1384.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.370 proxy F 1.00 T 1.000 Q 0.500 | target 51.76% (league 100.00%, 51.76% within) | actual 50.91% | debt +4.09s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1396.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1396.1  up      nba:balldontlie:21718132:live  (rotation)
-  1396.1  panel   nba:balldontlie:21718132  team box
+  1396.1  panel   nba:balldontlie:21718132  players #2
   1396.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.300 proxy F 1.00 T 1.000 Q 0.500 | target 48.24% (league 100.00%, 48.24% within) | actual 48.65% | debt +1.70s (league -0.00s) | why: Rockets at Pacers: in rotation
   1408.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1408.1  up      nba:balldontlie:21718137:live  (rotation)
-  1408.1  panel   nba:balldontlie:21718137  players #2
+  1408.1  panel   nba:balldontlie:21718137  players #4
   1408.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.374 proxy F 1.00 T 1.000 Q 0.500 | target 51.84% (league 100.00%, 51.84% within) | actual 50.89% | debt +4.51s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1420.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1420.1  up      nba:balldontlie:21718132:live  (rotation)
-  1420.1  panel   nba:balldontlie:21718132  players #2
+  1420.1  panel   nba:balldontlie:21718132  team box
   1420.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.300 proxy F 1.00 T 1.000 Q 0.500 | target 48.16% (league 100.00%, 48.16% within) | actual 48.67% | debt +1.27s (league -0.00s) | why: Rockets at Pacers: in rotation
   1432.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1432.1  up      nba:balldontlie:21718137:live  (rotation)
@@ -509,7 +521,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1432.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.375 proxy F 1.00 T 1.000 Q 0.500 | target 51.88% (league 100.00%, 51.88% within) | actual 50.88% | debt +4.95s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1444.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1444.1  up      nba:balldontlie:21718132:live  (rotation)
-  1444.1  panel   nba:balldontlie:21718132  team box
+  1444.1  panel   nba:balldontlie:21718132  players #3
   1444.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.300 proxy F 1.00 T 1.000 Q 0.500 | target 48.12% (league 100.00%, 48.12% within) | actual 48.70% | debt +0.82s (league -0.00s) | why: Rockets at Pacers: in rotation
   1456.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1456.1  up      nba:balldontlie:21718137:live  (rotation)
@@ -517,16 +529,18 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1456.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.375 proxy F 1.00 T 1.000 Q 0.500 | target 51.88% (league 100.00%, 51.88% within) | actual 50.86% | debt +5.40s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1468.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1468.1  up      nba:balldontlie:21718132:live  (rotation)
-  1468.1  panel   nba:balldontlie:21718132  players #3
+  1468.1  panel   nba:balldontlie:21718132  team box
   1468.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.300 proxy F 1.00 T 1.000 Q 0.500 | target 48.12% (league 100.00%, 48.12% within) | actual 48.72% | debt +0.37s (league -0.00s) | why: Rockets at Pacers: in rotation
   1480.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1480.1  up      nba:balldontlie:21718137:live  (rotation)
   1480.1  panel   nba:balldontlie:21718137  FreeThrow
   1480.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.375 proxy F 1.00 T 1.000 Q 0.500 | target 51.88% (league 100.00%, 51.88% within) | actual 50.85% | debt +5.85s (league -0.00s) | why: Pistons at Pelicans: in rotation
+  1490.0  panel   nba:balldontlie:21718137  blank
+  1492.1  panel   nba:balldontlie:21718137  FreeThrow
   1492.1  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.370 proxy F 1.00 T 1.000 Q 0.500 | target 51.77% (league 100.00%, 51.77% within) | actual 51.26% | debt +0.08s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1504.1  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   1504.1  up      nba:balldontlie:21718132:live  (rotation)
-  1504.1  panel   nba:balldontlie:21718132  team box
+  1504.1  panel   nba:balldontlie:21718132  players #4
   1504.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.300 proxy F 1.00 T 1.000 Q 0.500 | target 48.23% (league 100.00%, 48.23% within) | actual 48.33% | debt +5.71s (league -0.00s) | why: Rockets at Pacers: in rotation
   1516.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1516.1  up      nba:balldontlie:21718137:live  (rotation)
@@ -555,7 +569,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1564.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.377 proxy F 1.00 T 1.000 Q 0.500 | target 51.90% (league 100.00%, 51.90% within) | actual 51.20% | debt +1.66s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1576.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1576.1  up      nba:balldontlie:21718132:live  (rotation)
-  1576.1  panel   nba:balldontlie:21718132  players #4
+  1576.1  panel   nba:balldontlie:21718132  team box
   1576.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.300 proxy F 1.00 T 1.000 Q 0.500 | target 48.10% (league 100.00%, 48.10% within) | actual 48.41% | debt +4.11s (league -0.00s) | why: Rockets at Pacers: in rotation
   1588.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1588.1  up      nba:balldontlie:21718137:live  (rotation)
@@ -576,7 +590,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1620.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.377 proxy F 1.00 T 1.000 Q 0.500 | target 50.38% (league 100.00%, 50.38% within) | actual 51.16% | debt +2.21s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1632.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1632.1  up      nba:balldontlie:21718132:live  (rotation)
-  1632.1  panel   nba:balldontlie:21718132  line score
+  1632.1  panel   nba:balldontlie:21718132  players #1
   1632.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.361 proxy F 1.00 T 1.000 Q 0.500 | target 49.62% (league 100.00%, 49.62% within) | actual 48.46% | debt +3.75s (league -0.00s) | why: Rockets at Pacers: in rotation
   1638.1  panel   nba:balldontlie:21718132  FreeThrow
   1644.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
@@ -602,7 +616,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1700.1  lease   lapsed nba:balldontlie:21718137 nba tv timeout @ timeout period 2 7:27 home
   1704.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1704.1  up      nba:balldontlie:21718132:live  (rotation)
-  1704.1  panel   nba:balldontlie:21718132  team box
+  1704.1  panel   nba:balldontlie:21718132  line score
   1704.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.330 proxy F 1.00 T 1.000 Q 0.500 | target 48.86% (league 100.00%, 48.86% within) | actual 48.53% | debt +3.11s (league -0.00s) | why: Rockets at Pacers: in rotation
   1716.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1716.1  up      nba:balldontlie:21718137:live  (rotation)
@@ -618,7 +632,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1740.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.377 proxy F 1.00 T 1.000 Q 0.500 | target 52.57% (league 100.00%, 52.57% within) | actual 51.08% | debt +3.56s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1752.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1752.1  up      nba:balldontlie:21718132:live  (rotation)
-  1752.1  panel   nba:balldontlie:21718132  players #1
+  1752.1  panel   nba:balldontlie:21718132  team box
   1752.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.251 proxy F 1.00 T 1.000 Q 0.500 | target 46.80% (league 100.00%, 46.80% within) | actual 48.57% | debt +2.13s (league -0.00s) | why: Rockets at Pacers: in rotation
   1758.1  panel   nba:balldontlie:21718132  TechnicalFoul
   1764.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
@@ -641,7 +655,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1812.1  panel   nba:balldontlie:21718132  FieldGoalMade
   1812.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.192 proxy F 1.00 T 1.000 Q 0.500 | target 44.84% (league 100.00%, 44.84% within) | actual 48.28% | debt +5.67s (league -0.00s) | why: Rockets at Pacers: in rotation
   1820.0  break   nba:balldontlie:21718132 nba quarter break @ end of period 3
-  1820.0  panel   nba:balldontlie:21718132  line score
+  1820.0  panel   nba:balldontlie:21718132  players #1
   1820.0  lease   opened nba:balldontlie:21718132 nba quarter break @ end of period 3 | 120.0s left | any guests that fit | provisional
   1824.1  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1824.1  up      nba:balldontlie:21718137:live  (rotation)
@@ -649,7 +663,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1824.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.392 proxy F 1.00 T 1.000 Q 0.500 | target 55.22% (league 100.00%, 55.22% within) | actual 51.37% | debt +0.95s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1836.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1836.1  up      nba:balldontlie:21718132:live  (rotation)
-  1836.1  panel   nba:balldontlie:21718132  team box
+  1836.1  panel   nba:balldontlie:21718132  line score
   1836.1  base    nba:balldontlie:21718132:live  (weighted) | G 0.192 proxy F 1.00 T 1.000 Q 0.500 | target 44.89% (league 100.00%, 44.89% within) | actual 48.30% | debt +4.43s (league -0.00s) | why: Rockets at Pacers: in rotation
   1848.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1848.2  up      nba:balldontlie:21718137:live  (rotation)
@@ -658,7 +672,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1854.2  panel   nba:balldontlie:21718137  FieldGoalMade
   1860.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1860.2  up      nba:balldontlie:21718132:live  (rotation)
-  1860.2  panel   nba:balldontlie:21718132  players #1
+  1860.2  panel   nba:balldontlie:21718132  team box
   1860.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.192 proxy F 1.00 T 1.000 Q 0.500 | target 44.89% (league 100.00%, 44.89% within) | actual 48.32% | debt +3.20s (league -0.00s) | why: Rockets at Pacers: in rotation
   1872.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1872.2  up      nba:balldontlie:21718137:live  (rotation)
@@ -666,7 +680,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1872.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.392 proxy F 1.00 T 1.000 Q 0.500 | target 55.23% (league 100.00%, 55.23% within) | actual 51.33% | debt +3.41s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1884.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1884.2  up      nba:balldontlie:21718132:live  (rotation)
-  1884.2  panel   nba:balldontlie:21718132  line score
+  1884.2  panel   nba:balldontlie:21718132  players #2
   1884.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.192 proxy F 1.00 T 1.000 Q 0.500 | target 44.77% (league 100.00%, 44.77% within) | actual 48.34% | debt +1.96s (league -0.00s) | why: Rockets at Pacers: in rotation
   1896.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1896.2  up      nba:balldontlie:21718137:live  (rotation)
@@ -674,7 +688,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1896.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.392 proxy F 1.00 T 1.000 Q 0.500 | target 55.23% (league 100.00%, 55.23% within) | actual 51.32% | debt +4.67s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1908.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1908.2  up      nba:balldontlie:21718132:live  (rotation)
-  1908.2  panel   nba:balldontlie:21718132  team box
+  1908.2  panel   nba:balldontlie:21718132  line score
   1908.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.192 proxy F 1.00 T 1.000 Q 0.500 | target 44.72% (league 100.00%, 44.72% within) | actual 48.37% | debt +0.71s (league -0.00s) | why: Rockets at Pacers: in rotation
   1920.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1920.2  up      nba:balldontlie:21718141:pregame  (rotation)
@@ -687,7 +701,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1940.2  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.373 proxy F 1.00 T 1.000 Q 0.500 | target 54.79% (league 100.00%, 54.79% within) | actual 51.61% | debt +0.52s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1952.2  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   1952.2  up      nba:balldontlie:21718132:live  (rotation)
-  1952.2  panel   nba:balldontlie:21718132  players #2
+  1952.2  panel   nba:balldontlie:21718132  team box
   1952.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.192 proxy F 1.00 T 1.000 Q 0.500 | target 45.20% (league 100.00%, 45.20% within) | actual 48.08% | debt +4.90s (league -0.00s) | why: Rockets at Pacers: in rotation
   1960.0  break   nba:balldontlie:21718132 nba quarter break @ end of period 3  (ended)
   1964.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
@@ -696,7 +710,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1964.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.377 proxy F 1.00 T 1.000 Q 0.500 | target 54.88% (league 100.00%, 54.88% within) | actual 51.59% | debt +1.67s (league -0.00s) | why: Pistons at Pelicans: in rotation
   1976.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   1976.2  up      nba:balldontlie:21718132:live  (rotation)
-  1976.2  panel   nba:balldontlie:21718132  line score
+  1976.2  panel   nba:balldontlie:21718132  players #3
   1976.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.192 proxy F 1.00 T 1.000 Q 0.500 | target 45.12% (league 100.00%, 45.12% within) | actual 48.10% | debt +3.74s (league -0.00s) | why: Rockets at Pacers: in rotation
   1988.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   1988.2  up      nba:balldontlie:21718137:live  (rotation)
@@ -704,7 +718,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   1988.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.379 proxy F 1.00 T 1.000 Q 0.500 | target 54.93% (league 100.00%, 54.93% within) | actual 51.57% | debt +2.84s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2000.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   2000.2  up      nba:balldontlie:21718132:live  (rotation)
-  2000.2  panel   nba:balldontlie:21718132  team box
+  2000.2  panel   nba:balldontlie:21718132  line score
   2000.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.192 proxy F 1.00 T 1.000 Q 0.500 | target 44.97% (league 100.00%, 44.97% within) | actual 48.12% | debt +2.56s (league -0.00s) | why: Rockets at Pacers: in rotation
   2012.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   2012.2  up      nba:balldontlie:21718137:live  (rotation)
@@ -714,6 +728,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2024.2  up      nba:balldontlie:21718132:live  (rotation)
   2024.2  panel   nba:balldontlie:21718132  Turnover
   2024.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.191 proxy F 1.00 T 1.000 Q 0.500 | target 44.94% (league 100.00%, 44.94% within) | actual 48.15% | debt +1.36s (league -0.00s) | why: Rockets at Pacers: in rotation
+  2025.0  panel   nba:balldontlie:21718132  blank
   2030.2  panel   nba:balldontlie:21718132  FieldGoalMade
   2036.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   2036.2  up      nba:balldontlie:21718137:live  (rotation)
@@ -749,7 +764,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2126.2  panel   nba:balldontlie:21718137  FieldGoalMade
   2132.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   2132.2  up      nba:balldontlie:21718132:live  (rotation)
-  2132.2  panel   nba:balldontlie:21718132  players #1
+  2132.2  panel   nba:balldontlie:21718132  team box
   2132.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.159 proxy F 1.00 T 1.000 Q 0.500 | target 44.96% (league 100.00%, 44.96% within) | actual 47.95% | debt +1.85s (league -0.00s) | why: Rockets at Pacers: in rotation
   2144.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   2144.2  up      nba:balldontlie:21718137:live  (rotation)
@@ -764,12 +779,13 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2168.2  panel   nba:balldontlie:21718137  PersonalFoul
   2168.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.346 proxy F 1.00 T 1.000 Q 0.500 | target 54.68% (league 100.00%, 54.68% within) | actual 51.72% | debt +5.87s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2180.0  break   nba:balldontlie:21718137 nba tv timeout @ timeout period 2 3:21 home
+  2180.0  panel   nba:balldontlie:21718137  blank
   2180.0  lease   opened nba:balldontlie:21718137 nba tv timeout @ timeout period 2 3:21 home | 165.0s left | any guests that fit
   2180.2  panel   nba:balldontlie:21718137  TimeoutTaken
   2180.2  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.308 proxy F 1.00 T 1.000 Q 0.500 | target 53.79% (league 100.00%, 53.79% within) | actual 52.00% | debt +0.43s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2192.2  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   2192.2  up      nba:balldontlie:21718132:live  (rotation)
-  2192.2  panel   nba:balldontlie:21718132  line score
+  2192.2  panel   nba:balldontlie:21718132  players #1
   2192.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.171 proxy F 1.00 T 1.000 Q 0.500 | target 46.21% (league 100.00%, 46.21% within) | actual 47.73% | debt +5.11s (league -0.00s) | why: Rockets at Pacers: in rotation
   2204.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   2204.2  up      nba:balldontlie:21718137:live  (rotation)
@@ -796,7 +812,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2260.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.308 proxy F 1.00 T 1.000 Q 0.500 | target 54.66% (league 100.00%, 54.66% within) | actual 51.93% | debt +3.47s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2272.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   2272.2  up      nba:balldontlie:21718132:live  (rotation)
-  2272.2  panel   nba:balldontlie:21718132  team box
+  2272.2  panel   nba:balldontlie:21718132  line score
   2272.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.142 proxy F 1.00 T 1.000 Q 0.500 | target 45.34% (league 100.00%, 45.34% within) | actual 47.80% | debt +1.97s (league -0.00s) | why: Rockets at Pacers: lopsided game
   2284.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   2284.2  up      nba:balldontlie:21718137:live  (rotation)
@@ -804,7 +820,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2284.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.308 proxy F 1.00 T 1.000 Q 0.500 | target 54.70% (league 100.00%, 54.70% within) | actual 51.91% | debt +4.59s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2296.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   2296.2  up      nba:balldontlie:21718132:live  (rotation)
-  2296.2  panel   nba:balldontlie:21718132  players #1
+  2296.2  panel   nba:balldontlie:21718132  team box
   2296.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.141 proxy F 1.00 T 1.000 Q 0.500 | target 45.30% (league 100.00%, 45.30% within) | actual 47.83% | debt +0.85s (league -0.00s) | why: Rockets at Pacers: lopsided game
   2308.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   2308.2  up      nba:balldontlie:21718137:live  (rotation)
@@ -814,7 +830,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2320.2  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.308 proxy F 1.00 T 1.000 Q 0.500 | target 54.70% (league 100.00%, 54.70% within) | actual 52.15% | debt +0.28s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2332.2  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   2332.2  up      nba:balldontlie:21718132:live  (rotation)
-  2332.2  panel   nba:balldontlie:21718132  line score
+  2332.2  panel   nba:balldontlie:21718132  players #1
   2332.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.140 proxy F 1.00 T 1.000 Q 0.500 | target 45.28% (league 100.00%, 45.28% within) | actual 47.59% | debt +5.16s (league -0.00s) | why: Rockets at Pacers: lopsided game
   2344.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   2344.2  up      nba:balldontlie:21718137:live  (rotation)
@@ -831,7 +847,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2368.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.308 proxy F 1.00 T 1.000 Q 0.500 | target 54.74% (league 100.00%, 54.74% within) | actual 52.11% | debt +2.54s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2380.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   2380.2  up      nba:balldontlie:21718132:live  (rotation)
-  2380.2  panel   nba:balldontlie:21718132  team box
+  2380.2  panel   nba:balldontlie:21718132  line score
   2380.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.164 proxy F 1.00 T 1.000 Q 0.500 | target 46.01% (league 100.00%, 46.01% within) | actual 47.64% | debt +2.89s (league -0.00s) | why: Rockets at Pacers: in rotation
   2392.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   2392.2  up      nba:balldontlie:21718137:live  (rotation)
@@ -858,7 +874,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2452.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.372 proxy F 1.00 T 1.000 Q 0.500 | target 56.20% (league 100.00%, 56.20% within) | actual 52.28% | debt +0.98s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2464.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   2464.2  up      nba:balldontlie:21718132:live  (rotation)
-  2464.2  panel   nba:balldontlie:21718132  players #1
+  2464.2  panel   nba:balldontlie:21718132  team box
   2464.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.143 proxy F 1.00 T 1.000 Q 0.500 | target 43.80% (league 100.00%, 43.80% within) | actual 47.47% | debt +4.28s (league -0.00s) | why: Rockets at Pacers: lopsided game
   2470.2  panel   nba:balldontlie:21718132  PersonalFoul
   2476.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
@@ -867,7 +883,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2476.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.372 proxy F 1.00 T 1.000 Q 0.500 | target 56.22% (league 100.00%, 56.22% within) | actual 52.26% | debt +2.46s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2488.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   2488.2  up      nba:balldontlie:21718132:live  (rotation)
-  2488.2  panel   nba:balldontlie:21718132  line score
+  2488.2  panel   nba:balldontlie:21718132  players #1
   2488.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.142 proxy F 1.00 T 1.000 Q 0.500 | target 43.78% (league 100.00%, 43.78% within) | actual 47.50% | debt +2.79s (league -0.00s) | why: Rockets at Pacers: lopsided game
   2500.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   2500.2  up      nba:balldontlie:21718137:live  (rotation)
@@ -951,6 +967,8 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2720.2  lease   lapsed nba:balldontlie:21718132 nba tv timeout @ timeout period 4 6:35 home
   2724.2  panel   nba:balldontlie:21718137  Turnover
   2724.2  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.534 proxy F 1.00 T 1.000 Q 0.500 | target 59.86% (league 100.00%, 59.86% within) | actual 52.97% | debt +0.76s (league -0.00s) | why: Pistons at Pelicans: in rotation
+  2730.0  panel   nba:balldontlie:21718137  blank
+  2730.2  panel   nba:balldontlie:21718137  line score
   2736.2  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   2736.2  up      nba:balldontlie:21718132:live  (rotation)
   2736.2  panel   nba:balldontlie:21718132  CallReversed
@@ -959,6 +977,9 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2748.2  up      nba:balldontlie:21718137:live  (rotation)
   2748.2  panel   nba:balldontlie:21718137  FieldGoalMade
   2748.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.742 proxy F 1.00 T 1.000 Q 0.500 | target 63.63% (league 100.00%, 63.63% within) | actual 52.94% | debt +3.57s (league -0.00s) | why: Pistons at Pelicans: close late game
+  2750.0  panel   nba:balldontlie:21718137  blank
+  2754.2  panel   nba:balldontlie:21718137  team box
+  2760.2  panel   nba:balldontlie:21718137  FieldGoalMade
   2760.2  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.512 proxy F 1.00 T 1.000 Q 0.500 | target 59.42% (league 100.00%, 59.42% within) | actual 53.15% | debt -0.79s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2772.2  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   2772.2  up      nba:balldontlie:21718132:live  (rotation)
@@ -966,9 +987,10 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2772.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.138 proxy F 1.00 T 1.000 Q 0.500 | target 40.58% (league 100.00%, 40.58% within) | actual 46.64% | debt +5.66s (league -0.00s) | why: Rockets at Pacers: lopsided game
   2784.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   2784.2  up      nba:balldontlie:21718137:live  (rotation)
-  2784.2  panel   nba:balldontlie:21718137  line score
+  2784.2  panel   nba:balldontlie:21718137  players #5
   2784.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.512 proxy F 1.00 T 1.000 Q 0.500 | target 59.42% (league 100.00%, 59.42% within) | actual 53.12% | debt +1.47s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2790.2  panel   nba:balldontlie:21718137  PersonalFoul
+  2795.0  panel   nba:balldontlie:21718137  blank
   2796.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   2796.2  up      nba:balldontlie:21718132:live  (rotation)
   2796.2  panel   nba:balldontlie:21718132  team box
@@ -977,10 +999,8 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2808.2  up      nba:balldontlie:21718137:live  (rotation)
   2808.2  panel   nba:balldontlie:21718137  FreeThrow
   2808.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.603 proxy F 1.00 T 1.000 Q 0.500 | target 61.84% (league 100.00%, 61.84% within) | actual 53.10% | debt +4.02s (league -0.00s) | why: Pistons at Pelicans: close late game
-  2814.2  panel   nba:balldontlie:21718137  PersonalFoul
-  2820.2  panel   nba:balldontlie:21718137  FieldGoalMade
+  2820.2  panel   nba:balldontlie:21718137  line score
   2820.2  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.603 proxy F 1.00 T 1.000 Q 0.500 | target 61.84% (league 100.00%, 61.84% within) | actual 53.30% | debt -0.56s (league -0.00s) | why: Pistons at Pelicans: close late game
-  2826.2  panel   nba:balldontlie:21718137  team box
   2830.0  break   nba:balldontlie:21718132 nba tv timeout @ timeout period 4 6:35 home  (ended)
   2832.2  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   2832.2  up      nba:balldontlie:21718132:live  (rotation)
@@ -991,8 +1011,11 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2844.2  card    nba:balldontlie:21718141:pregame  (pregame) | why: Lakers: starting soon
   2852.2  down    nba:balldontlie:21718141:pregame  (ran its time, 8.0s)
   2852.2  up      nba:balldontlie:21718137:live  (rotation)
-  2852.2  panel   nba:balldontlie:21718137  FreeThrow
+  2852.2  panel   nba:balldontlie:21718137  FieldGoalMade
   2852.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.716 proxy F 1.00 T 1.000 Q 0.500 | target 63.29% (league 100.00%, 63.29% within) | actual 53.28% | debt +2.46s (league -0.00s) | why: Pistons at Pelicans: close late game
+  2855.0  panel   nba:balldontlie:21718137  blank
+  2858.2  panel   nba:balldontlie:21718137  FreeThrow
+  2860.0  panel   nba:balldontlie:21718137  blank
   2864.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   2864.2  up      nba:balldontlie:21718132:live  (rotation)
   2864.2  panel   nba:balldontlie:21718132  FieldGoalMade
@@ -1001,18 +1024,19 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2876.2  up      nba:balldontlie:21718137:live  (rotation)
   2876.2  panel   nba:balldontlie:21718137  FieldGoalMade
   2876.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.349 proxy F 1.00 T 1.000 Q 0.500 | target 54.80% (league 100.00%, 54.80% within) | actual 53.25% | debt +4.61s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  2882.2  skip    nba:balldontlie:21718137: caption 80 (Turnover) set aside for a play behind it
+  2882.2  skip    nba:balldontlie:21718137: caption 79 (Turnover) set aside for a play behind it
   2882.2  panel   nba:balldontlie:21718137  PersonalFoul
   2888.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   2888.2  up      nba:balldontlie:21718132:live  (rotation)
   2888.2  panel   nba:balldontlie:21718132  Turnover
   2888.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.171 proxy F 1.00 T 1.000 Q 0.500 | target 45.20% (league 100.00%, 45.20% within) | actual 46.55% | debt +0.81s (league -0.00s) | why: Rockets at Pacers: in rotation
+  2890.0  panel   nba:balldontlie:21718132  blank
   2894.2  panel   nba:balldontlie:21718132  PersonalFoul
   2900.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   2900.2  up      nba:balldontlie:21718137:live  (rotation)
   2900.2  panel   nba:balldontlie:21718137  FieldGoalMade
   2900.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.349 proxy F 1.00 T 1.000 Q 0.500 | target 53.76% (league 100.00%, 53.76% within) | actual 53.22% | debt +5.76s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  2912.2  panel   nba:balldontlie:21718137  players #1
+  2912.2  panel   nba:balldontlie:21718137  team box
   2912.2  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.349 proxy F 1.00 T 1.000 Q 0.500 | target 53.76% (league 100.00%, 53.76% within) | actual 53.42% | debt +0.22s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2915.0  break   nba:balldontlie:21718132 nba tv timeout @ timeout period 4 5:06 home
   2915.0  lease   opened nba:balldontlie:21718132 nba tv timeout @ timeout period 4 5:06 home | 140.0s left | any guests that fit
@@ -1035,7 +1059,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2960.0  lease   opened nba:balldontlie:21718137 nba halftime @ halftime | 825.0s left | any guests that fit | provisional
   2960.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   2960.2  up      nba:balldontlie:21718137:live  (rotation)
-  2960.2  panel   nba:balldontlie:21718137  line score
+  2960.2  panel   nba:balldontlie:21718137  players #1
   2960.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 54.40% (league 100.00%, 54.40% within) | actual 53.36% | debt +2.10s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2972.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   2972.2  up      nba:balldontlie:21718132:live  (rotation)
@@ -1043,7 +1067,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2972.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.207 proxy F 1.00 T 1.000 Q 0.500 | target 45.60% (league 100.00%, 45.60% within) | actual 46.44% | debt +3.37s (league -0.00s) | why: Rockets at Pacers: in rotation
   2984.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   2984.2  up      nba:balldontlie:21718137:live  (rotation)
-  2984.2  panel   nba:balldontlie:21718137  team box
+  2984.2  panel   nba:balldontlie:21718137  line score
   2984.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 54.40% (league 100.00%, 54.40% within) | actual 53.33% | debt +3.16s (league -0.00s) | why: Pistons at Pelicans: in rotation
   2996.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   2996.2  up      nba:balldontlie:21718132:live  (rotation)
@@ -1051,7 +1075,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   2996.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.207 proxy F 1.00 T 1.000 Q 0.500 | target 45.60% (league 100.00%, 45.60% within) | actual 46.47% | debt +2.31s (league -0.00s) | why: Rockets at Pacers: in rotation
   3008.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3008.2  up      nba:balldontlie:21718137:live  (rotation)
-  3008.2  panel   nba:balldontlie:21718137  players #1
+  3008.2  panel   nba:balldontlie:21718137  team box
   3008.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 54.40% (league 100.00%, 54.40% within) | actual 53.31% | debt +4.21s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3020.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3020.2  up      nba:balldontlie:21718132:live  (rotation)
@@ -1059,9 +1083,9 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3020.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.207 proxy F 1.00 T 1.000 Q 0.500 | target 45.60% (league 100.00%, 45.60% within) | actual 46.50% | debt +1.26s (league -0.00s) | why: Rockets at Pacers: in rotation
   3032.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3032.2  up      nba:balldontlie:21718137:live  (rotation)
-  3032.2  panel   nba:balldontlie:21718137  line score
+  3032.2  panel   nba:balldontlie:21718137  players #2
   3032.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 54.40% (league 100.00%, 54.40% within) | actual 53.28% | debt +5.27s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  3044.2  panel   nba:balldontlie:21718137  team box
+  3044.2  panel   nba:balldontlie:21718137  line score
   3044.2  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 54.40% (league 100.00%, 54.40% within) | actual 53.47% | debt -0.20s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3055.0  lease   lapsed nba:balldontlie:21718132 nba tv timeout @ timeout period 4 5:06 home
   3056.2  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
@@ -1070,7 +1094,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3056.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.207 proxy F 1.00 T 1.000 Q 0.500 | target 45.60% (league 100.00%, 45.60% within) | actual 46.34% | debt +5.67s (league -0.00s) | why: Rockets at Pacers: in rotation
   3068.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3068.2  up      nba:balldontlie:21718137:live  (rotation)
-  3068.2  panel   nba:balldontlie:21718137  players #2
+  3068.2  panel   nba:balldontlie:21718137  team box
   3068.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 54.40% (league 100.00%, 54.40% within) | actual 53.44% | debt +0.85s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3080.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3080.2  up      nba:balldontlie:21718132:live  (rotation)
@@ -1079,7 +1103,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3085.0  break   nba:balldontlie:21718132 nba tv timeout @ timeout period 4 5:06 home  (ended)
   3092.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3092.2  up      nba:balldontlie:21718137:live  (rotation)
-  3092.2  panel   nba:balldontlie:21718137  line score
+  3092.2  panel   nba:balldontlie:21718137  players #3
   3092.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 54.42% (league 100.00%, 54.42% within) | actual 53.41% | debt +1.91s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3104.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3104.2  up      nba:balldontlie:21718132:live  (rotation)
@@ -1088,7 +1112,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3110.2  panel   nba:balldontlie:21718132  Turnover
   3116.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3116.2  up      nba:balldontlie:21718137:live  (rotation)
-  3116.2  panel   nba:balldontlie:21718137  team box
+  3116.2  panel   nba:balldontlie:21718137  line score
   3116.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 54.51% (league 100.00%, 54.51% within) | actual 53.39% | debt +2.97s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3128.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3128.2  up      nba:balldontlie:21718132:live  (rotation)
@@ -1096,7 +1120,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3128.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.203 proxy F 1.00 T 1.000 Q 0.500 | target 45.49% (league 100.00%, 45.49% within) | actual 46.43% | debt +2.49s (league -0.00s) | why: Rockets at Pacers: in rotation
   3140.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3140.2  up      nba:balldontlie:21718137:live  (rotation)
-  3140.2  panel   nba:balldontlie:21718137  players #3
+  3140.2  panel   nba:balldontlie:21718137  team box
   3140.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 55.78% (league 100.00%, 55.78% within) | actual 53.36% | debt +4.05s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3152.2  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3152.2  up      nba:balldontlie:21718141:pregame  (rotation)
@@ -1107,9 +1131,9 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3160.2  base    nba:balldontlie:21718132:live  (weighted) | G 0.125 proxy F 1.00 T 1.000 Q 0.500 | target 43.18% (league 100.00%, 43.18% within) | actual 46.46% | debt +1.26s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3172.2  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3172.2  up      nba:balldontlie:21718137:live  (rotation)
-  3172.2  panel   nba:balldontlie:21718137  line score
+  3172.2  panel   nba:balldontlie:21718137  players #4
   3172.2  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.82% (league 100.00%, 56.82% within) | actual 53.33% | debt +5.56s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  3184.3  panel   nba:balldontlie:21718137  team box
+  3184.3  panel   nba:balldontlie:21718137  line score
   3184.3  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.02% (league 100.00%, 56.02% within) | actual 53.52% | debt +0.38s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3196.3  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   3196.3  up      nba:balldontlie:21718132:live  (rotation)
@@ -1117,42 +1141,44 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3196.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.152 proxy F 1.00 T 1.000 Q 0.500 | target 43.98% (league 100.00%, 43.98% within) | actual 46.30% | debt +4.90s (league -0.00s) | why: Rockets at Pacers: in rotation
   3208.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3208.3  up      nba:balldontlie:21718137:live  (rotation)
-  3208.3  panel   nba:balldontlie:21718137  players #4
+  3208.3  panel   nba:balldontlie:21718137  team box
   3208.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.02% (league 100.00%, 56.02% within) | actual 53.49% | debt +1.83s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3220.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3220.3  up      nba:balldontlie:21718132:live  (rotation)
   3220.3  panel   nba:balldontlie:21718132  PersonalFoul
   3220.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.152 proxy F 1.00 T 1.000 Q 0.500 | target 43.98% (league 100.00%, 43.98% within) | actual 46.33% | debt +3.45s (league -0.00s) | why: Rockets at Pacers: in rotation
+  3225.0  panel   nba:balldontlie:21718132  blank
+  3226.3  panel   nba:balldontlie:21718132  FreeThrow
   3232.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3232.3  up      nba:balldontlie:21718137:live  (rotation)
-  3232.3  panel   nba:balldontlie:21718137  line score
+  3232.3  panel   nba:balldontlie:21718137  players #5
   3232.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 55.51% (league 100.00%, 55.51% within) | actual 53.46% | debt +3.27s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3244.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3244.3  up      nba:balldontlie:21718132:live  (rotation)
-  3244.3  panel   nba:balldontlie:21718132  FreeThrow
+  3244.3  panel   nba:balldontlie:21718132  team box
   3244.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.165 proxy F 1.00 T 1.000 Q 0.500 | target 44.37% (league 100.00%, 44.37% within) | actual 46.36% | debt +2.07s (league -0.00s) | why: Rockets at Pacers: in rotation
   3256.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3256.3  up      nba:balldontlie:21718137:live  (rotation)
-  3256.3  panel   nba:balldontlie:21718137  team box
+  3256.3  panel   nba:balldontlie:21718137  line score
   3256.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 55.70% (league 100.00%, 55.70% within) | actual 53.44% | debt +4.61s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3268.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3268.3  up      nba:balldontlie:21718132:live  (rotation)
-  3268.3  panel   nba:balldontlie:21718132  team box
+  3268.3  panel   nba:balldontlie:21718132  players #1
   3268.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.162 proxy F 1.00 T 1.000 Q 0.500 | target 44.30% (league 100.00%, 44.30% within) | actual 46.39% | debt +0.71s (league -0.00s) | why: Rockets at Pacers: in rotation
   3280.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3280.3  up      nba:balldontlie:21718137:live  (rotation)
-  3280.3  panel   nba:balldontlie:21718137  players #5
+  3280.3  panel   nba:balldontlie:21718137  team box
   3280.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 55.70% (league 100.00%, 55.70% within) | actual 53.41% | debt +5.97s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  3292.3  panel   nba:balldontlie:21718137  line score
+  3292.3  panel   nba:balldontlie:21718137  players #1
   3292.3  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 55.70% (league 100.00%, 55.70% within) | actual 53.58% | debt +0.66s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3304.3  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   3304.3  up      nba:balldontlie:21718132:live  (rotation)
-  3304.3  panel   nba:balldontlie:21718132  players #1
+  3304.3  panel   nba:balldontlie:21718132  line score
   3304.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.162 proxy F 1.00 T 1.000 Q 0.500 | target 44.30% (league 100.00%, 44.30% within) | actual 46.24% | debt +4.66s (league -0.00s) | why: Rockets at Pacers: in rotation
   3310.3  panel   nba:balldontlie:21718132  FieldGoalMade
   3316.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3316.3  up      nba:balldontlie:21718137:live  (rotation)
-  3316.3  panel   nba:balldontlie:21718137  team box
+  3316.3  panel   nba:balldontlie:21718137  line score
   3316.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 55.97% (league 100.00%, 55.97% within) | actual 53.56% | debt +2.03s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3328.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3328.3  up      nba:balldontlie:21718132:live  (rotation)
@@ -1160,7 +1186,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3328.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.120 proxy F 1.00 T 1.000 Q 0.500 | target 43.00% (league 100.00%, 43.00% within) | actual 46.27% | debt +3.26s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3340.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3340.3  up      nba:balldontlie:21718137:live  (rotation)
-  3340.3  panel   nba:balldontlie:21718137  players #1
+  3340.3  panel   nba:balldontlie:21718137  team box
   3340.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 57.18% (league 100.00%, 57.18% within) | actual 53.53% | debt +3.58s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3350.0  break   nba:balldontlie:21718132 nba team timeout @ timeout period 4 2:23 away
   3350.0  lease   opened nba:balldontlie:21718132 nba team timeout @ timeout period 4 2:23 away | 45.0s left | any guests that fit
@@ -1170,9 +1196,9 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3352.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.114 proxy F 1.00 T 1.000 Q 0.500 | target 42.82% (league 100.00%, 42.82% within) | actual 46.30% | debt +1.56s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3364.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3364.3  up      nba:balldontlie:21718137:live  (rotation)
-  3364.3  panel   nba:balldontlie:21718137  line score
+  3364.3  panel   nba:balldontlie:21718137  players #2
   3364.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 57.18% (league 100.00%, 57.18% within) | actual 53.51% | debt +5.31s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  3376.3  panel   nba:balldontlie:21718137  team box
+  3376.3  panel   nba:balldontlie:21718137  line score
   3376.3  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 57.18% (league 100.00%, 57.18% within) | actual 53.68% | debt +0.17s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3388.3  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   3388.3  up      nba:balldontlie:21718132:live  (rotation)
@@ -1181,7 +1207,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3396.3  lease   lapsed nba:balldontlie:21718132 nba team timeout @ timeout period 4 2:23 away
   3400.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3400.3  up      nba:balldontlie:21718137:live  (rotation)
-  3400.3  panel   nba:balldontlie:21718137  players #2
+  3400.3  panel   nba:balldontlie:21718137  team box
   3400.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 57.18% (league 100.00%, 57.18% within) | actual 53.65% | debt +1.89s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3412.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3412.3  up      nba:balldontlie:21718132:live  (rotation)
@@ -1189,7 +1215,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3412.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.114 proxy F 1.00 T 1.000 Q 0.500 | target 42.82% (league 100.00%, 42.82% within) | actual 46.18% | debt +3.25s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3424.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3424.3  up      nba:balldontlie:21718137:live  (rotation)
-  3424.3  panel   nba:balldontlie:21718137  line score
+  3424.3  panel   nba:balldontlie:21718137  players #3
   3424.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 57.18% (league 100.00%, 57.18% within) | actual 53.62% | debt +3.61s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3436.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3436.3  up      nba:balldontlie:21718132:live  (rotation)
@@ -1197,14 +1223,14 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3436.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.114 proxy F 1.00 T 1.000 Q 0.500 | target 42.82% (league 100.00%, 42.82% within) | actual 46.21% | debt +1.53s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3448.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3448.3  up      nba:balldontlie:21718137:live  (rotation)
-  3448.3  panel   nba:balldontlie:21718137  team box
+  3448.3  panel   nba:balldontlie:21718137  line score
   3448.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 57.18% (league 100.00%, 57.18% within) | actual 53.60% | debt +5.34s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3460.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3460.3  up      nba:balldontlie:21718141:pregame  (rotation)
   3460.3  card    nba:balldontlie:21718141:pregame  (pregame) | why: Lakers: starting soon
   3468.3  down    nba:balldontlie:21718141:pregame  (ran its time, 8.0s)
   3468.3  up      nba:balldontlie:21718137:live  (rotation)
-  3468.3  panel   nba:balldontlie:21718137  players #3
+  3468.3  panel   nba:balldontlie:21718137  team box
   3468.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 57.18% (league 100.00%, 57.18% within) | actual 53.76% | debt +0.20s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3480.0  break   nba:balldontlie:21718132 nba team timeout @ timeout period 4 2:23 away  (ended)
   3480.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
@@ -1214,25 +1240,27 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3486.3  panel   nba:balldontlie:21718132  FieldGoalMade
   3492.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3492.3  up      nba:balldontlie:21718137:live  (rotation)
-  3492.3  panel   nba:balldontlie:21718137  line score
+  3492.3  panel   nba:balldontlie:21718137  players #4
   3492.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.62% (league 100.00%, 56.62% within) | actual 53.74% | debt +1.85s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3504.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3504.3  up      nba:balldontlie:21718132:live  (rotation)
   3504.3  panel   nba:balldontlie:21718132  PersonalFoul
   3504.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.132 proxy F 1.00 T 1.000 Q 0.500 | target 43.38% (league 100.00%, 43.38% within) | actual 46.10% | debt +3.35s (league -0.00s) | why: Rockets at Pacers: lopsided game
+  3510.0  panel   nba:balldontlie:21718132  blank
+  3510.3  panel   nba:balldontlie:21718132  FreeThrow
   3516.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3516.3  up      nba:balldontlie:21718137:live  (rotation)
-  3516.3  panel   nba:balldontlie:21718137  team box
+  3516.3  panel   nba:balldontlie:21718137  line score
   3516.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.14% (league 100.00%, 56.14% within) | actual 53.71% | debt +3.44s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3528.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3528.3  up      nba:balldontlie:21718132:live  (rotation)
-  3528.3  panel   nba:balldontlie:21718132  FreeThrow
+  3528.3  panel   nba:balldontlie:21718132  players #1
   3528.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.146 proxy F 1.00 T 1.000 Q 0.500 | target 43.80% (league 100.00%, 43.80% within) | actual 46.13% | debt +1.82s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3540.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3540.3  up      nba:balldontlie:21718137:live  (rotation)
-  3540.3  panel   nba:balldontlie:21718137  players #4
+  3540.3  panel   nba:balldontlie:21718137  team box
   3540.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.55% (league 100.00%, 56.55% within) | actual 53.68% | debt +4.92s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  3552.3  panel   nba:balldontlie:21718137  line score
+  3552.3  panel   nba:balldontlie:21718137  players #5
   3552.3  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.55% (league 100.00%, 56.55% within) | actual 53.85% | debt -0.29s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3564.3  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   3564.3  up      nba:balldontlie:21718132:live  (rotation)
@@ -1240,17 +1268,17 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3564.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.128 proxy F 1.00 T 1.000 Q 0.500 | target 43.26% (league 100.00%, 43.26% within) | actual 45.99% | debt +5.51s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3576.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3576.3  up      nba:balldontlie:21718137:live  (rotation)
-  3576.3  panel   nba:balldontlie:21718137  team box
+  3576.3  panel   nba:balldontlie:21718137  line score
   3576.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.96% (league 100.00%, 56.96% within) | actual 53.82% | debt +1.30s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3588.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3588.3  up      nba:balldontlie:21718132:live  (rotation)
-  3588.3  panel   nba:balldontlie:21718132  players #1
+  3588.3  panel   nba:balldontlie:21718132  line score
   3588.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.121 proxy F 1.00 T 1.000 Q 0.500 | target 43.04% (league 100.00%, 43.04% within) | actual 46.02% | debt +3.86s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3600.0  break   nba:balldontlie:21718132 nba team timeout @ timeout period 4 1:07 away
   3600.0  lease   opened nba:balldontlie:21718132 nba team timeout @ timeout period 4 1:07 away | 30.0s left | any guests that fit
   3600.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3600.3  up      nba:balldontlie:21718137:live  (rotation)
-  3600.3  panel   nba:balldontlie:21718137  players #5
+  3600.3  panel   nba:balldontlie:21718137  team box
   3600.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.96% (league 100.00%, 56.96% within) | actual 53.79% | debt +2.97s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3612.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3612.3  up      nba:balldontlie:21718132:live  (rotation)
@@ -1258,10 +1286,10 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3612.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.121 proxy F 1.00 T 1.000 Q 0.500 | target 43.04% (league 100.00%, 43.04% within) | actual 46.05% | debt +2.19s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3624.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3624.3  up      nba:balldontlie:21718137:live  (rotation)
-  3624.3  panel   nba:balldontlie:21718137  line score
+  3624.3  panel   nba:balldontlie:21718137  players #1
   3624.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.96% (league 100.00%, 56.96% within) | actual 53.77% | debt +4.64s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3632.3  lease   lapsed nba:balldontlie:21718132 nba team timeout @ timeout period 4 1:07 away
-  3636.3  panel   nba:balldontlie:21718137  team box
+  3636.3  panel   nba:balldontlie:21718137  line score
   3636.3  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.96% (league 100.00%, 56.96% within) | actual 53.92% | debt -0.52s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3648.3  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   3648.3  up      nba:balldontlie:21718132:live  (rotation)
@@ -1269,7 +1297,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3648.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.121 proxy F 1.00 T 1.000 Q 0.500 | target 43.04% (league 100.00%, 43.04% within) | actual 45.92% | debt +5.68s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3660.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3660.3  up      nba:balldontlie:21718137:live  (rotation)
-  3660.3  panel   nba:balldontlie:21718137  players #1
+  3660.3  panel   nba:balldontlie:21718137  team box
   3660.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.96% (league 100.00%, 56.96% within) | actual 53.90% | debt +1.15s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3672.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3672.3  up      nba:balldontlie:21718132:live  (rotation)
@@ -1277,7 +1305,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3672.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.121 proxy F 1.00 T 1.000 Q 0.500 | target 43.04% (league 100.00%, 43.04% within) | actual 45.95% | debt +4.01s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3684.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3684.3  up      nba:balldontlie:21718137:live  (rotation)
-  3684.3  panel   nba:balldontlie:21718137  line score
+  3684.3  panel   nba:balldontlie:21718137  players #2
   3684.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.96% (league 100.00%, 56.96% within) | actual 53.87% | debt +2.82s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3696.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3696.3  up      nba:balldontlie:21718132:live  (rotation)
@@ -1285,9 +1313,9 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3696.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.121 proxy F 1.00 T 1.000 Q 0.500 | target 43.04% (league 100.00%, 43.04% within) | actual 45.97% | debt +2.34s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3708.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3708.3  up      nba:balldontlie:21718137:live  (rotation)
-  3708.3  panel   nba:balldontlie:21718137  team box
+  3708.3  panel   nba:balldontlie:21718137  line score
   3708.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.96% (league 100.00%, 56.96% within) | actual 53.85% | debt +4.49s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  3720.3  panel   nba:balldontlie:21718137  players #2
+  3720.3  panel   nba:balldontlie:21718137  team box
   3720.3  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.96% (league 100.00%, 56.96% within) | actual 54.00% | debt -0.67s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3732.3  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   3732.3  up      nba:balldontlie:21718132:live  (rotation)
@@ -1295,7 +1323,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3732.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.121 proxy F 1.00 T 1.000 Q 0.500 | target 43.04% (league 100.00%, 43.04% within) | actual 45.85% | debt +5.84s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3744.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3744.3  up      nba:balldontlie:21718137:live  (rotation)
-  3744.3  panel   nba:balldontlie:21718137  line score
+  3744.3  panel   nba:balldontlie:21718137  players #3
   3744.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.96% (league 100.00%, 56.96% within) | actual 53.97% | debt +1.00s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3756.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3756.3  up      nba:balldontlie:21718132:live  (rotation)
@@ -1306,7 +1334,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3768.3  card    nba:balldontlie:21718141:pregame  (pregame) | why: Lakers: starting soon
   3776.3  down    nba:balldontlie:21718141:pregame  (ran its time, 8.0s)
   3776.3  up      nba:balldontlie:21718137:live  (rotation)
-  3776.3  panel   nba:balldontlie:21718137  team box
+  3776.3  panel   nba:balldontlie:21718137  line score
   3776.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.94% (league 100.00%, 56.94% within) | actual 53.95% | debt +2.67s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3785.0  lease   lapsed nba:balldontlie:21718137 nba halftime @ halftime
   3788.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
@@ -1315,28 +1343,29 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3788.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.121 proxy F 1.00 T 1.000 Q 0.500 | target 43.06% (league 100.00%, 43.06% within) | actual 45.90% | debt +2.50s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3800.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3800.3  up      nba:balldontlie:21718137:live  (rotation)
-  3800.3  panel   nba:balldontlie:21718137  players #3
+  3800.3  panel   nba:balldontlie:21718137  team box
   3800.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 56.94% (league 100.00%, 56.94% within) | actual 53.92% | debt +4.34s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3805.0  break   nba:balldontlie:21718132 nba team timeout @ timeout period 4 1:07 away  (ended)
-  3812.3  panel   nba:balldontlie:21718137  line score
+  3812.3  panel   nba:balldontlie:21718137  players #4
   3812.3  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 57.23% (league 100.00%, 57.23% within) | actual 54.07% | debt -0.83s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  3820.0  skip    nba:balldontlie:21718132: caption 93 (Turnover) set aside for a play behind it
   3824.3  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   3824.3  up      nba:balldontlie:21718132:live  (rotation)
-  3824.3  panel   nba:balldontlie:21718132  PersonalFoul
+  3824.3  panel   nba:balldontlie:21718132  Turnover
   3824.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.112 proxy F 1.00 T 1.000 Q 0.500 | target 42.77% (league 100.00%, 42.77% within) | actual 45.78% | debt +5.96s (league -0.00s) | why: Rockets at Pacers: lopsided game
-  3830.3  panel   nba:balldontlie:21718132  FieldGoalMade
+  3825.0  panel   nba:balldontlie:21718132  blank
+  3830.3  panel   nba:balldontlie:21718132  team box
   3836.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3836.3  up      nba:balldontlie:21718137:live  (rotation)
-  3836.3  panel   nba:balldontlie:21718137  team box
+  3836.3  panel   nba:balldontlie:21718137  line score
   3836.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 57.99% (league 100.00%, 57.99% within) | actual 54.05% | debt +0.90s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3848.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3848.3  up      nba:balldontlie:21718132:live  (rotation)
-  3848.3  panel   nba:balldontlie:21718132  FreeThrow
+  3848.3  panel   nba:balldontlie:21718132  FieldGoalMade
   3848.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.078 proxy F 1.00 T 1.000 Q 0.500 | target 41.68% (league 100.00%, 41.68% within) | actual 45.81% | debt +4.14s (league -0.00s) | why: Rockets at Pacers: lopsided game
+  3854.3  panel   nba:balldontlie:21718132  FreeThrow
   3860.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3860.3  up      nba:balldontlie:21718137:live  (rotation)
-  3860.3  panel   nba:balldontlie:21718137  players #4
+  3860.3  panel   nba:balldontlie:21718137  team box
   3860.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 58.66% (league 100.00%, 58.66% within) | actual 54.02% | debt +2.86s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3872.3  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   3872.3  up      nba:balldontlie:21718132:live  (rotation)
@@ -1344,14 +1373,14 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3872.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.082 proxy F 1.00 T 1.000 Q 0.500 | target 41.79% (league 100.00%, 41.79% within) | actual 45.83% | debt +2.10s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3884.3  down    nba:balldontlie:21718132:live  (ran its time, 12.0s)
   3884.3  up      nba:balldontlie:21718137:live  (rotation)
-  3884.3  panel   nba:balldontlie:21718137  line score
+  3884.3  panel   nba:balldontlie:21718137  players #5
   3884.3  base    nba:balldontlie:21718137:live  (weighted) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 58.21% (league 100.00%, 58.21% within) | actual 53.99% | debt +4.88s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  3896.3  panel   nba:balldontlie:21718137  team box
+  3896.3  panel   nba:balldontlie:21718137  line score
   3896.3  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 58.21% (league 100.00%, 58.21% within) | actual 54.14% | debt -0.13s (league -0.00s) | why: Pistons at Pelicans: in rotation
   3900.0  break   nba:balldontlie:21718137 nba halftime @ halftime  (ended)
   3908.3  down    nba:balldontlie:21718137:live  (ran its time, 24.0s)
   3908.3  up      nba:balldontlie:21718132:live  (rotation)
-  3908.3  panel   nba:balldontlie:21718132  team box
+  3908.3  panel   nba:balldontlie:21718132  players #1
   3908.3  base    nba:balldontlie:21718132:live  (weighted) | G 0.054 proxy F 1.00 T 1.000 Q 0.500 | target 40.88% (league 100.00%, 40.88% within) | actual 45.71% | debt +5.15s (league -0.00s) | why: Rockets at Pacers: lopsided game
   3920.0  final   nba:balldontlie:21718132:final  (ended 3890.0, first seen final)
   3920.0  down    nba:balldontlie:21718132:live  (no longer current, 11.7s)
@@ -1359,42 +1388,42 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   3920.0  card    nba:balldontlie:21718132:final  (result) | why: Rockets at Pacers: final
   3928.0  down    nba:balldontlie:21718132:final  (ran its time, 8.0s)
   3928.0  up      nba:balldontlie:21718137:live  (rotation)
-  3928.0  panel   nba:balldontlie:21718137  players #5
+  3928.0  panel   nba:balldontlie:21718137  team box
   3928.0  base    nba:balldontlie:21718137:live  (only candidate) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 100.00% (league 100.00%, 100.00% within) | actual 54.12% | debt +1.77s (league -0.00s) | why: Pistons at Pelicans: the only game on
-  3940.0  panel   nba:balldontlie:21718137  line score
-  3952.0  panel   nba:balldontlie:21718137  team box
-  3964.0  panel   nba:balldontlie:21718137  players #1
+  3940.0  panel   nba:balldontlie:21718137  players #1
+  3952.0  panel   nba:balldontlie:21718137  line score
+  3964.0  panel   nba:balldontlie:21718137  team box
   3976.0  down    nba:balldontlie:21718137:live  (ran its time, 48.0s)
   3976.0  up      nba:balldontlie:21718141:pregame  (rotation)
   3976.0  card    nba:balldontlie:21718141:pregame  (pregame) | why: Lakers: starting soon
   3984.0  down    nba:balldontlie:21718141:pregame  (ran its time, 8.0s)
   3984.0  up      nba:balldontlie:21718137:live  (rotation)
-  3984.0  panel   nba:balldontlie:21718137  line score
+  3984.0  panel   nba:balldontlie:21718137  players #2
   3984.0  base    nba:balldontlie:21718137:live  (only candidate) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 100.00% (league 100.00%, 100.00% within) | actual 54.69% | debt +1.77s (league -0.00s) | why: Pistons at Pelicans: the only game on
-  3996.0  panel   nba:balldontlie:21718137  team box
-  4008.0  panel   nba:balldontlie:21718137  players #2
-  4020.0  panel   nba:balldontlie:21718137  line score
-  4032.0  panel   nba:balldontlie:21718137  team box
-  4044.0  panel   nba:balldontlie:21718137  players #3
-  4056.0  panel   nba:balldontlie:21718137  line score
-  4068.0  panel   nba:balldontlie:21718137  team box
-  4080.0  panel   nba:balldontlie:21718137  players #4
-  4092.0  panel   nba:balldontlie:21718137  line score
+  3996.0  panel   nba:balldontlie:21718137  line score
+  4008.0  panel   nba:balldontlie:21718137  team box
+  4020.0  panel   nba:balldontlie:21718137  players #3
+  4032.0  panel   nba:balldontlie:21718137  line score
+  4044.0  panel   nba:balldontlie:21718137  team box
+  4056.0  panel   nba:balldontlie:21718137  players #4
+  4068.0  panel   nba:balldontlie:21718137  line score
+  4080.0  panel   nba:balldontlie:21718137  team box
+  4092.0  panel   nba:balldontlie:21718137  players #5
   4104.0  down    nba:balldontlie:21718137:live  (ran its time, 120.0s)
   4104.0  up      nba:balldontlie:21718141:pregame  (rotation)
   4104.0  card    nba:balldontlie:21718141:pregame  (pregame) | why: Lakers: starting soon
   4112.0  down    nba:balldontlie:21718141:pregame  (ran its time, 8.0s)
   4112.0  up      nba:balldontlie:21718137:live  (rotation)
-  4112.0  panel   nba:balldontlie:21718137  team box
+  4112.0  panel   nba:balldontlie:21718137  line score
   4112.0  base    nba:balldontlie:21718137:live  (only candidate) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 100.00% (league 100.00%, 100.00% within) | actual 56.06% | debt +1.77s (league -0.00s) | why: Pistons at Pelicans: the only game on
-  4124.0  panel   nba:balldontlie:21718137  players #5
-  4136.0  panel   nba:balldontlie:21718137  line score
-  4148.0  panel   nba:balldontlie:21718137  team box
-  4160.0  panel   nba:balldontlie:21718137  players #1
-  4172.0  panel   nba:balldontlie:21718137  line score
+  4124.0  panel   nba:balldontlie:21718137  team box
+  4136.0  panel   nba:balldontlie:21718137  players #1
+  4148.0  panel   nba:balldontlie:21718137  line score
+  4160.0  panel   nba:balldontlie:21718137  team box
+  4172.0  panel   nba:balldontlie:21718137  players #2
   4184.0  panel   nba:balldontlie:21718137  PersonalFoul
-  4196.0  panel   nba:balldontlie:21718137  team box
-  4208.0  panel   nba:balldontlie:21718137  players #2
+  4196.0  panel   nba:balldontlie:21718137  line score
+  4208.0  panel   nba:balldontlie:21718137  team box
   4220.0  down    nba:balldontlie:21718137:live  (ran its time, 108.0s)
   4220.0  up      nba:balldontlie:21718132:final  (rotation)
   4220.0  card    nba:balldontlie:21718132:final  (repeat) | why: Rockets at Pacers: final, again
@@ -1403,86 +1432,86 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   4228.0  card    nba:balldontlie:21718141:pregame  (pregame) | why: Lakers: starting soon
   4236.0  down    nba:balldontlie:21718141:pregame  (ran its time, 8.0s)
   4236.0  up      nba:balldontlie:21718137:live  (rotation)
-  4236.0  panel   nba:balldontlie:21718137  line score
+  4236.0  panel   nba:balldontlie:21718137  players #3
   4236.0  base    nba:balldontlie:21718137:live  (only candidate) | G 0.383 proxy F 1.00 T 1.000 Q 0.500 | target 100.00% (league 100.00%, 100.00% within) | actual 57.23% | debt +1.77s (league -0.00s) | why: Pistons at Pelicans: the only game on
   4248.0  panel   nba:balldontlie:21718137  FieldGoalMade
-  4260.0  panel   nba:balldontlie:21718137  team box
-  4272.0  panel   nba:balldontlie:21718137  players #1
+  4260.0  panel   nba:balldontlie:21718137  line score
+  4272.0  panel   nba:balldontlie:21718137  team box
   4284.0  panel   nba:balldontlie:21718137  FieldGoalMade
-  4296.0  panel   nba:balldontlie:21718137  line score
+  4296.0  panel   nba:balldontlie:21718137  players #1
   4302.0  panel   nba:balldontlie:21718137  FieldGoalMade
-  4314.0  panel   nba:balldontlie:21718137  team box
-  4326.0  panel   nba:balldontlie:21718137  players #1
-  4338.0  panel   nba:balldontlie:21718137  line score
-  4350.0  panel   nba:balldontlie:21718137  team box
+  4314.0  panel   nba:balldontlie:21718137  line score
+  4326.0  panel   nba:balldontlie:21718137  team box
+  4338.0  panel   nba:balldontlie:21718137  players #1
+  4350.0  panel   nba:balldontlie:21718137  line score
   4356.0  down    nba:balldontlie:21718137:live  (ran its time, 120.0s)
   4356.0  up      nba:balldontlie:21718141:pregame  (rotation)
   4356.0  card    nba:balldontlie:21718141:pregame  (pregame) | why: Lakers: starting soon
   4364.0  down    nba:balldontlie:21718141:pregame  (ran its time, 8.0s)
   4364.0  up      nba:balldontlie:21718137:live  (rotation)
-  4364.0  panel   nba:balldontlie:21718137  players #2
+  4364.0  panel   nba:balldontlie:21718137  team box
   4364.0  base    nba:balldontlie:21718137:live  (only candidate) | G 0.421 proxy F 1.00 T 1.000 Q 0.500 | target 100.00% (league 100.00%, 100.00% within) | actual 58.46% | debt +1.77s (league -0.00s) | why: Pistons at Pelicans: the only game on
-  4376.0  panel   nba:balldontlie:21718137  line score
+  4376.0  panel   nba:balldontlie:21718137  players #2
   4382.0  panel   nba:balldontlie:21718137  FieldGoalMade
   4388.0  panel   nba:balldontlie:21718137  PersonalFoul
   4394.0  panel   nba:balldontlie:21718137  FieldGoalMade
-  4400.0  panel   nba:balldontlie:21718137  team box
-  4412.0  panel   nba:balldontlie:21718137  players #3
-  4424.0  panel   nba:balldontlie:21718137  line score
+  4400.0  panel   nba:balldontlie:21718137  line score
+  4412.0  panel   nba:balldontlie:21718137  team box
+  4424.0  panel   nba:balldontlie:21718137  players #3
   4430.0  panel   nba:balldontlie:21718137  PersonalFoul
-  4442.0  panel   nba:balldontlie:21718137  team box
+  4442.0  panel   nba:balldontlie:21718137  line score
   4454.0  panel   nba:balldontlie:21718137  Turnover
-  4466.0  panel   nba:balldontlie:21718137  players #4
-  4478.0  panel   nba:balldontlie:21718137  line score
+  4466.0  panel   nba:balldontlie:21718137  team box
+  4478.0  panel   nba:balldontlie:21718137  players #4
   4484.0  down    nba:balldontlie:21718137:live  (ran its time, 120.0s)
   4484.0  up      nba:balldontlie:21718141:pregame  (rotation)
   4484.0  card    nba:balldontlie:21718141:pregame  (pregame) | why: Lakers: starting soon
   4492.0  down    nba:balldontlie:21718141:pregame  (ran its time, 8.0s)
   4492.0  up      nba:balldontlie:21718137:live  (rotation)
-  4492.0  panel   nba:balldontlie:21718137  team box
+  4492.0  panel   nba:balldontlie:21718137  line score
   4492.0  base    nba:balldontlie:21718137:live  (only candidate) | G 0.443 proxy F 1.00 T 1.000 Q 0.500 | target 100.00% (league 100.00%, 100.00% within) | actual 59.61% | debt +1.77s (league -0.00s) | why: Pistons at Pelicans: the only game on
   4498.0  panel   nba:balldontlie:21718137  FieldGoalMade
-  4510.0  panel   nba:balldontlie:21718137  players #1
+  4510.0  panel   nba:balldontlie:21718137  team box
   4522.0  panel   nba:balldontlie:21718137  FieldGoalMade
-  4534.0  panel   nba:balldontlie:21718137  line score
+  4534.0  panel   nba:balldontlie:21718137  players #5
   4546.0  panel   nba:balldontlie:21718137  FieldGoalMade
-  4558.0  panel   nba:balldontlie:21718137  team box
-  4570.0  panel   nba:balldontlie:21718137  players #1
+  4558.0  panel   nba:balldontlie:21718137  line score
+  4570.0  panel   nba:balldontlie:21718137  team box
   4580.0  break   nba:balldontlie:21718137 nba tv timeout @ timeout period 3 6:14 home
   4580.0  lease   opened nba:balldontlie:21718137 nba tv timeout @ timeout period 3 6:14 home | 145.0s left | any guests that fit
   4582.0  panel   nba:balldontlie:21718137  TimeoutTaken
-  4594.0  panel   nba:balldontlie:21718137  team box
-  4606.0  panel   nba:balldontlie:21718137  players #2
+  4594.0  panel   nba:balldontlie:21718137  players #1
+  4606.0  panel   nba:balldontlie:21718137  team box
   4612.0  down    nba:balldontlie:21718137:live  (ran its time, 120.0s)
   4612.0  up      nba:balldontlie:21718141:pregame  (rotation)
   4612.0  card    nba:balldontlie:21718141:pregame  (pregame) | why: Lakers: starting soon
   4620.0  down    nba:balldontlie:21718141:pregame  (ran its time, 8.0s)
   4620.0  up      nba:balldontlie:21718137:live  (rotation)
-  4620.0  panel   nba:balldontlie:21718137  team box
+  4620.0  panel   nba:balldontlie:21718137  players #2
   4620.0  base    nba:balldontlie:21718137:live  (only candidate) | G 0.370 proxy F 1.00 T 1.000 Q 0.500 | target 100.00% (league 100.00%, 100.00% within) | actual 60.71% | debt +1.77s (league -0.00s) | why: Pistons at Pelicans: the only game on
-  4632.0  panel   nba:balldontlie:21718137  players #3
-  4644.0  panel   nba:balldontlie:21718137  team box
-  4656.0  panel   nba:balldontlie:21718137  players #4
-  4668.0  panel   nba:balldontlie:21718137  team box
-  4680.0  panel   nba:balldontlie:21718137  players #5
-  4692.0  panel   nba:balldontlie:21718137  team box
-  4704.0  panel   nba:balldontlie:21718137  players #1
-  4716.0  panel   nba:balldontlie:21718137  team box
+  4632.0  panel   nba:balldontlie:21718137  team box
+  4644.0  panel   nba:balldontlie:21718137  players #3
+  4656.0  panel   nba:balldontlie:21718137  team box
+  4668.0  panel   nba:balldontlie:21718137  players #4
+  4680.0  panel   nba:balldontlie:21718137  team box
+  4692.0  panel   nba:balldontlie:21718137  players #5
+  4704.0  panel   nba:balldontlie:21718137  team box
+  4716.0  panel   nba:balldontlie:21718137  players #1
   4725.0  lease   lapsed nba:balldontlie:21718137 nba tv timeout @ timeout period 3 6:14 home
-  4728.0  panel   nba:balldontlie:21718137  players #2
+  4728.0  panel   nba:balldontlie:21718137  team box
   4740.0  down    nba:balldontlie:21718137:live  (ran its time, 120.0s)
   4740.0  up      nba:balldontlie:21718141:pregame  (rotation)
   4740.0  card    nba:balldontlie:21718141:pregame  (pregame) | why: Lakers: starting soon
   4748.0  down    nba:balldontlie:21718141:pregame  (ran its time, 8.0s)
   4748.0  up      nba:balldontlie:21718137:live  (rotation)
-  4748.0  panel   nba:balldontlie:21718137  team box
+  4748.0  panel   nba:balldontlie:21718137  players #2
   4748.0  base    nba:balldontlie:21718137:live  (only candidate) | G 0.370 proxy F 1.00 T 1.000 Q 0.500 | target 100.00% (league 100.00%, 100.00% within) | actual 61.75% | debt +1.77s (league -0.00s) | why: Pistons at Pelicans: the only game on
-  4760.0  panel   nba:balldontlie:21718137  players #3
-  4772.0  panel   nba:balldontlie:21718137  team box
-  4784.0  panel   nba:balldontlie:21718137  players #4
+  4760.0  panel   nba:balldontlie:21718137  team box
+  4772.0  panel   nba:balldontlie:21718137  players #3
+  4784.0  panel   nba:balldontlie:21718137  team box
   4785.0  break   nba:balldontlie:21718137 nba tv timeout @ timeout period 3 6:14 home  (ended)
-  4796.0  panel   nba:balldontlie:21718137  line score
-  4808.0  panel   nba:balldontlie:21718137  team box
+  4796.0  panel   nba:balldontlie:21718137  players #4
+  4808.0  panel   nba:balldontlie:21718137  line score
   4820.0  down    nba:balldontlie:21718137:live  (ran its time, 72.0s)
   4820.0  up      nba:balldontlie:21718132:final  (rotation)
   4820.0  card    nba:balldontlie:21718132:final  (repeat) | why: Rockets at Pacers: final, again
@@ -1490,24 +1519,24 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   4828.0  up      nba:balldontlie:21718137:live  (rotation)
   4828.0  panel   nba:balldontlie:21718137  FieldGoalMade
   4828.0  base    nba:balldontlie:21718137:live  (only candidate) | G 0.376 proxy F 1.00 T 1.000 Q 0.500 | target 100.00% (league 100.00%, 100.00% within) | actual 62.34% | debt +1.77s (league -0.00s) | why: Pistons at Pelicans: the only game on
-  4840.0  panel   nba:balldontlie:21718137  players #5
-  4852.0  panel   nba:balldontlie:21718137  line score
+  4840.0  panel   nba:balldontlie:21718137  team box
+  4852.0  panel   nba:balldontlie:21718137  players #5
   4864.0  down    nba:balldontlie:21718137:live  (ran its time, 36.0s)
   4864.0  up      nba:balldontlie:21718141:pregame  (rotation)
   4864.0  card    nba:balldontlie:21718141:pregame  (pregame) | why: Lakers: starting soon
   4872.0  down    nba:balldontlie:21718141:pregame  (ran its time, 8.0s)
   4872.0  up      nba:balldontlie:21718137:live  (rotation)
-  4872.0  panel   nba:balldontlie:21718137  team box
+  4872.0  panel   nba:balldontlie:21718137  line score
   4872.0  base    nba:balldontlie:21718137:live  (only candidate) | G 0.379 proxy F 1.00 T 1.000 Q 0.500 | target 100.00% (league 100.00%, 100.00% within) | actual 62.63% | debt +1.77s (league -0.00s) | why: Pistons at Pelicans: the only game on
   4884.0  panel   nba:balldontlie:21718137  PersonalFoul
-  4896.0  panel   nba:balldontlie:21718137  players #1
-  4908.0  panel   nba:balldontlie:21718137  line score
-  4920.0  panel   nba:balldontlie:21718137  team box
+  4896.0  panel   nba:balldontlie:21718137  team box
+  4908.0  panel   nba:balldontlie:21718137  players #1
+  4920.0  panel   nba:balldontlie:21718137  line score
   4926.0  panel   nba:balldontlie:21718137  PersonalFoul
-  4938.0  panel   nba:balldontlie:21718137  players #2
+  4938.0  panel   nba:balldontlie:21718137  team box
   4944.0  panel   nba:balldontlie:21718137  FreeThrow
-  4956.0  panel   nba:balldontlie:21718137  line score
-  4968.0  panel   nba:balldontlie:21718137  team box
+  4956.0  panel   nba:balldontlie:21718137  players #1
+  4968.0  panel   nba:balldontlie:21718137  line score
   4980.0  panel   nba:balldontlie:21718137  FreeThrow
   4992.0  down    nba:balldontlie:21718137:live  (ran its time, 120.0s)
   4992.0  up      nba:balldontlie:21718141:pregame  (rotation)
@@ -1516,17 +1545,17 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   5000.0  up      nba:balldontlie:21718137:live  (rotation)
   5000.0  panel   nba:balldontlie:21718137  PersonalFoul
   5000.0  base    nba:balldontlie:21718137:live  (only candidate) | G 0.352 proxy F 1.00 T 1.000 Q 0.500 | target 100.00% (league 100.00%, 100.00% within) | actual 63.57% | debt +1.77s (league -0.00s) | why: Pistons at Pelicans: the only game on
-  5012.0  panel   nba:balldontlie:21718137  players #1
-  5024.0  panel   nba:balldontlie:21718137  line score
-  5036.0  panel   nba:balldontlie:21718137  team box
-  5048.0  panel   nba:balldontlie:21718137  players #2
-  5060.0  panel   nba:balldontlie:21718137  line score
-  5072.0  panel   nba:balldontlie:21718137  team box
-  5084.0  panel   nba:balldontlie:21718137  players #3
-  5090.0  panel   nba:balldontlie:21718137  FieldGoalMade
-  5096.0  panel   nba:balldontlie:21718137  PersonalFoul
-  5102.0  panel   nba:balldontlie:21718137  FreeThrow
-  5108.0  panel   nba:balldontlie:21718137  line score
+  5012.0  panel   nba:balldontlie:21718137  team box
+  5024.0  panel   nba:balldontlie:21718137  players #2
+  5036.0  panel   nba:balldontlie:21718137  line score
+  5048.0  panel   nba:balldontlie:21718137  team box
+  5060.0  panel   nba:balldontlie:21718137  players #3
+  5072.0  panel   nba:balldontlie:21718137  line score
+  5084.0  panel   nba:balldontlie:21718137  team box
+  5096.0  panel   nba:balldontlie:21718137  players #1
+  5102.0  panel   nba:balldontlie:21718137  FieldGoalMade
+  5108.0  panel   nba:balldontlie:21718137  FreeThrow
+  5114.0  panel   nba:balldontlie:21718137  line score
   5120.0  down    nba:balldontlie:21718137:live  (ran its time, 120.0s)
   5120.0  up      nba:balldontlie:21718141:pregame  (rotation)
   5120.0  card    nba:balldontlie:21718141:pregame  (pregame) | why: Lakers: starting soon
@@ -1620,9 +1649,11 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   5604.0  panel   nba:balldontlie:21718137  line score
   5604.0  base    nba:balldontlie:21718137:live  (only candidate) | G 0.466 proxy F 1.00 T 1.000 Q 0.500 | target 100.00% (league 100.00%, 100.00% within) | actual 67.27% | debt +1.77s (league -0.00s) | why: Pistons at Pelicans: the only game on
   5610.0  panel   nba:balldontlie:21718137  Turnover
+  5620.0  panel   nba:balldontlie:21718137  blank
   5622.0  panel   nba:balldontlie:21718137  FieldGoalMade
   5634.0  panel   nba:balldontlie:21718137  team box
   5640.0  panel   nba:balldontlie:21718137  FieldGoalMade
+  5650.0  panel   nba:balldontlie:21718137  blank
   5652.0  panel   nba:balldontlie:21718137  players #1
   5658.0  panel   nba:balldontlie:21718137  FieldGoalMade
   5664.0  down    nba:balldontlie:21718137:live  (ran its time, 60.0s)
@@ -1762,14 +1793,14 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   6904.0  up      nba:balldontlie:21718137:live  (rotation)
   6904.0  panel   nba:balldontlie:21718137  FreeThrow
   6904.0  base    nba:balldontlie:21718137:live  (weighted) | G 0.224 proxy F 1.00 T 1.000 Q 0.500 | target 18.74% (league 100.00%, 18.74% within) | actual 73.28% | debt +6.18s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  6916.0  skip    nba:balldontlie:21718137: caption 153 (Turnover) set aside for a play behind it
+  6916.0  skip    nba:balldontlie:21718137: caption 151 (Turnover) set aside for a play behind it
   6916.0  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   6916.0  up      nba:balldontlie:21718141:live  (rotation)
   6916.0  panel   nba:balldontlie:21718141  PersonalFoul
   6916.0  base    nba:balldontlie:21718141:live  (weighted) | G 0.299 proxy F 4.00 T 1.000 Q 0.500 | target 81.31% (league 100.00%, 81.31% within) | actual 66.67% | debt +5.34s (league -0.00s) | why: Lakers: favorite
   6928.0  panel   nba:balldontlie:21718141  players #1
   6928.0  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.299 proxy F 4.00 T 1.000 Q 0.500 | target 81.32% (league 100.00%, 81.32% within) | actual 75.00% | debt +3.10s (league -0.00s) | why: Lakers: favorite
-  6930.0  skip    nba:balldontlie:21718137: caption 154 (Turnover) set aside for a play behind it
+  6930.0  skip    nba:balldontlie:21718137: caption 152 (Turnover) set aside for a play behind it
   6940.0  panel   nba:balldontlie:21718141  line score
   6940.0  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.299 proxy F 4.00 T 1.000 Q 0.500 | target 81.32% (league 100.00%, 81.32% within) | actual 80.00% | debt +0.86s (league -0.00s) | why: Lakers: favorite
   6952.0  panel   nba:balldontlie:21718141  team box
@@ -1793,7 +1824,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   7024.0  panel   nba:balldontlie:21718141  line score
   7024.0  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.297 proxy F 4.00 T 1.000 Q 0.500 | target 81.72% (league 100.00%, 81.72% within) | actual 83.33% | debt -2.46s (league -0.00s) | why: Lakers: favorite
   7030.0  panel   nba:balldontlie:21718141  FieldGoalMade
-  7035.0  skip    nba:balldontlie:21718137: caption 157 (FreeThrow) unseen (too late to start)
+  7035.0  skip    nba:balldontlie:21718137: caption 155 (FreeThrow) unseen (too late to start)
   7036.0  down    nba:balldontlie:21718141:live  (ran its time, 60.0s)
   7036.0  up      nba:balldontlie:21718137:live  (rotation)
   7036.0  panel   nba:balldontlie:21718137  FreeThrow
@@ -1809,7 +1840,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   7072.1  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.293 proxy F 4.00 T 1.000 Q 0.500 | target 81.98% (league 100.00%, 81.98% within) | actual 81.25% | debt +0.72s (league -0.00s) | why: Lakers: favorite
   7084.1  panel   nba:balldontlie:21718141  players #1
   7084.1  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.293 proxy F 4.00 T 1.000 Q 0.500 | target 81.98% (league 100.00%, 81.98% within) | actual 82.35% | debt -1.44s (league -0.00s) | why: Lakers: favorite
-  7085.0  skip    nba:balldontlie:21718137: caption 160 (PersonalFoul) unseen (too late to start)
+  7085.0  skip    nba:balldontlie:21718137: caption 158 (PersonalFoul) unseen (too late to start)
   7090.1  panel   nba:balldontlie:21718141  FreeThrow
   7096.1  down    nba:balldontlie:21718141:live  (ran its time, 48.0s)
   7096.1  up      nba:balldontlie:21718137:live  (rotation)
@@ -1831,15 +1862,16 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   7168.1  up      nba:balldontlie:21718137:live  (rotation)
   7168.1  panel   nba:balldontlie:21718137  TechnicalFoul
   7168.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.144 proxy F 1.00 T 1.000 Q 0.500 | target 17.63% (league 100.00%, 17.63% within) | actual 71.16% | debt +6.27s (league -0.00s) | why: Pistons at Pelicans: lopsided game
+  7180.0  panel   nba:balldontlie:21718137  blank
   7180.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   7180.1  up      nba:balldontlie:21718141:live  (rotation)
   7180.1  panel   nba:balldontlie:21718141  team box
   7180.1  base    nba:balldontlie:21718141:live  (weighted) | G 0.280 proxy F 4.00 T 1.000 Q 0.500 | target 81.90% (league 100.00%, 81.90% within) | actual 80.00% | debt +5.39s (league -0.00s) | why: Lakers: favorite
   7186.1  panel   nba:balldontlie:21718141  PersonalFoul
   7192.1  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.280 proxy F 4.00 T 1.000 Q 0.500 | target 81.90% (league 100.00%, 81.90% within) | actual 80.77% | debt +3.21s (league -0.00s) | why: Lakers: favorite
-  7195.0  skip    nba:balldontlie:21718137: caption 163 (FreeThrow) unseen (too late to start)
-  7195.0  skip    nba:balldontlie:21718137: caption 164 (FreeThrow) unseen (too late to start)
-  7195.0  skip    nba:balldontlie:21718137: caption 165 (Turnover) set aside for a play behind it
+  7195.0  skip    nba:balldontlie:21718137: caption 161 (FreeThrow) unseen (too late to start)
+  7195.0  skip    nba:balldontlie:21718137: caption 162 (FreeThrow) unseen (too late to start)
+  7195.0  skip    nba:balldontlie:21718137: caption 163 (Turnover) set aside for a play behind it
   7198.1  panel   nba:balldontlie:21718141  players #2
   7204.1  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.280 proxy F 4.00 T 1.000 Q 0.500 | target 82.67% (league 100.00%, 82.67% within) | actual 81.48% | debt +1.04s (league -0.00s) | why: Lakers: favorite
   7210.1  panel   nba:balldontlie:21718141  FreeThrow
@@ -1849,7 +1881,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   7228.1  up      nba:balldontlie:21718137:live  (rotation)
   7228.1  panel   nba:balldontlie:21718137  FieldGoalMade
   7228.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.166 proxy F 1.00 T 1.000 Q 0.500 | target 17.80% (league 100.00%, 17.80% within) | actual 70.71% | debt +4.96s (league -0.00s) | why: Pistons at Pelicans: in rotation
-  7234.1  skip    nba:balldontlie:21718137: caption 167 (Turnover) set aside for a play behind it
+  7234.1  skip    nba:balldontlie:21718137: caption 165 (Turnover) set aside for a play behind it
   7240.1  down    nba:balldontlie:21718137:live  (ran its time, 12.0s)
   7240.1  up      nba:balldontlie:21718141:live  (rotation)
   7240.1  panel   nba:balldontlie:21718141  FreeThrow
@@ -1858,12 +1890,12 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   7252.1  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.294 proxy F 4.00 T 1.000 Q 0.500 | target 82.25% (league 100.00%, 82.25% within) | actual 80.65% | debt +4.55s (league -0.00s) | why: Lakers: favorite
   7264.1  panel   nba:balldontlie:21718141  players #1
   7264.1  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.295 proxy F 4.00 T 1.000 Q 0.500 | target 82.27% (league 100.00%, 82.27% within) | actual 81.25% | debt +2.42s (league -0.00s) | why: Lakers: favorite
-  7275.0  skip    nba:balldontlie:21718137: caption 169 (FieldGoalMade) unseen (too late to start)
+  7275.0  skip    nba:balldontlie:21718137: caption 167 (FieldGoalMade) unseen (too late to start)
   7276.1  panel   nba:balldontlie:21718141  line score
   7276.1  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.296 proxy F 4.00 T 1.000 Q 0.500 | target 82.33% (league 100.00%, 82.33% within) | actual 81.82% | debt +0.29s (league -0.00s) | why: Lakers: favorite
   7288.1  panel   nba:balldontlie:21718141  team box
   7288.1  base    nba:balldontlie:21718141:live  (weighted, again) | G 0.296 proxy F 4.00 T 1.000 Q 0.500 | target 82.33% (league 100.00%, 82.33% within) | actual 82.35% | debt -1.83s (league -0.00s) | why: Lakers: favorite
-  7300.0  skip    nba:balldontlie:21718137: caption 170 (PersonalFoul) unseen (too late to start)
+  7300.0  skip    nba:balldontlie:21718137: caption 168 (PersonalFoul) unseen (too late to start)
   7300.1  down    nba:balldontlie:21718141:live  (ran its time, 60.0s)
   7300.1  up      nba:balldontlie:21718137:live  (rotation)
   7300.1  panel   nba:balldontlie:21718137  PersonalFoul
@@ -1905,7 +1937,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   7432.1  base    nba:balldontlie:21718137:live  (only candidate) | G 0.174 proxy F 1.00 T 1.000 Q 0.500 | target 100.00% (league 100.00%, 100.00% within) | actual 69.19% | debt +5.49s (league -0.00s) | guest of nba:balldontlie:21718141 | why: Pistons at Pelicans: the only game on; Lakers in TV timeout
   7444.1  panel   nba:balldontlie:21718137  FreeThrow
   7444.1  guest   admitted nba:balldontlie:21718137:live in nba:balldontlie:21718141
-  7445.0  skip    nba:balldontlie:21718137: caption 175 (FreeThrow) unseen (too late to start)
+  7445.0  skip    nba:balldontlie:21718137: caption 173 (FreeThrow) unseen (too late to start)
   7450.1  panel   nba:balldontlie:21718137  PersonalFoul
   7456.1  panel   nba:balldontlie:21718137  FreeThrow
   7456.1  guest   admitted nba:balldontlie:21718137:live in nba:balldontlie:21718141
@@ -1917,14 +1949,16 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   7492.1  guest   admitted nba:balldontlie:21718137:live in nba:balldontlie:21718141
   7504.1  panel   nba:balldontlie:21718137  PersonalFoul
   7504.1  guest   admitted nba:balldontlie:21718137:live in nba:balldontlie:21718141
+  7510.0  panel   nba:balldontlie:21718137  blank
+  7510.1  panel   nba:balldontlie:21718137  players #2
   7516.1  panel   nba:balldontlie:21718137  FreeThrow
   7516.1  guest   admitted nba:balldontlie:21718137:live in nba:balldontlie:21718141
-  7528.1  panel   nba:balldontlie:21718137  players #1
+  7528.1  panel   nba:balldontlie:21718137  line score
   7528.1  guest   admitted nba:balldontlie:21718137:live in nba:balldontlie:21718141
   7540.1  panel   nba:balldontlie:21718137  FreeThrow
   7540.1  guest   admitted nba:balldontlie:21718137:live in nba:balldontlie:21718141
   7550.0  skip    nba:balldontlie:21718141: caption 18 (TimeoutTaken) unseen (too late to start)
-  7552.1  panel   nba:balldontlie:21718137  line score
+  7552.1  panel   nba:balldontlie:21718137  team box
   7552.1  guest   admitted nba:balldontlie:21718137:live in nba:balldontlie:21718141
   7558.1  panel   nba:balldontlie:21718137  PersonalFoul
   7564.1  down    nba:balldontlie:21718137:live  (ran its time, 132.0s)
@@ -1937,7 +1971,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   7580.0  lease   lapsed nba:balldontlie:21718141 nba tv timeout @ timeout period 1 7:24 away
   7588.1  down    nba:balldontlie:21718141:live  (ran its time, 24.0s)
   7588.1  up      nba:balldontlie:21718137:live  (rotation)
-  7588.1  panel   nba:balldontlie:21718137  team box
+  7588.1  panel   nba:balldontlie:21718137  players #1
   7588.1  base    nba:balldontlie:21718137:live  (weighted) | G 0.160 proxy F 1.00 T 1.000 Q 0.500 | target 17.58% (league 100.00%, 17.58% within) | actual 69.53% | debt +9.75s (league -0.00s) | why: Pistons at Pelicans: in rotation
   7600.1  panel   nba:balldontlie:21718137  FreeThrow
   7600.1  base    nba:balldontlie:21718137:live  (weighted, again) | G 0.160 proxy F 1.00 T 1.000 Q 0.500 | target 17.58% (league 100.00%, 17.58% within) | actual 69.58% | debt -0.14s (league -0.00s) | why: Pistons at Pelicans: in rotation
@@ -1996,6 +2030,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   7830.1  panel   nba:balldontlie:21718141  line score
   7842.1  panel   nba:balldontlie:21718141  team box
   7848.1  panel   nba:balldontlie:21718141  FieldGoalMade
+  7860.0  panel   nba:balldontlie:21718141  blank
   7860.1  panel   nba:balldontlie:21718141  players #1
   7872.1  panel   nba:balldontlie:21718141  line score
   7878.1  panel   nba:balldontlie:21718141  FieldGoalMade
@@ -2008,14 +2043,18 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   7956.1  panel   nba:balldontlie:21718141  Turnover
   7962.1  panel   nba:balldontlie:21718141  FieldGoalMade
   7974.1  panel   nba:balldontlie:21718141  PersonalFoul
+  7985.0  panel   nba:balldontlie:21718141  blank
   7986.1  panel   nba:balldontlie:21718141  FreeThrow
   7998.1  panel   nba:balldontlie:21718141  players #1
   8010.1  panel   nba:balldontlie:21718141  line score
   8016.1  panel   nba:balldontlie:21718141  PersonalFoul
   8028.1  panel   nba:balldontlie:21718141  team box
   8034.1  panel   nba:balldontlie:21718141  FreeThrow
+  8045.0  panel   nba:balldontlie:21718141  blank
+  8046.1  panel   nba:balldontlie:21718141  FreeThrow
   8058.1  panel   nba:balldontlie:21718141  players #1
   8064.1  panel   nba:balldontlie:21718141  PersonalFoul
+  8075.0  panel   nba:balldontlie:21718141  blank
   8076.1  panel   nba:balldontlie:21718141  FreeThrow
   8088.1  panel   nba:balldontlie:21718141  line score
   8094.1  panel   nba:balldontlie:21718141  FreeThrow
@@ -2062,12 +2101,14 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   8438.1  panel   nba:balldontlie:21718141  FreeThrow
   8462.1  panel   nba:balldontlie:21718141  line score
   8468.1  panel   nba:balldontlie:21718141  Turnover
+  8480.0  panel   nba:balldontlie:21718141  blank
   8480.1  panel   nba:balldontlie:21718141  FieldGoalMade
   8492.1  panel   nba:balldontlie:21718141  team box
   8504.1  panel   nba:balldontlie:21718141  Turnover
   8516.1  panel   nba:balldontlie:21718141  players #1
   8528.1  panel   nba:balldontlie:21718141  line score
   8534.1  panel   nba:balldontlie:21718141  PersonalFoul
+  8545.0  panel   nba:balldontlie:21718141  blank
   8546.1  panel   nba:balldontlie:21718141  FreeThrow
   8558.1  panel   nba:balldontlie:21718141  team box
   8570.1  panel   nba:balldontlie:21718141  players #1
@@ -2123,6 +2164,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   9010.1  panel   nba:balldontlie:21718141  Turnover
   9022.1  panel   nba:balldontlie:21718141  line score
   9034.1  panel   nba:balldontlie:21718141  Turnover
+  9045.0  panel   nba:balldontlie:21718141  blank
   9046.1  panel   nba:balldontlie:21718141  FieldGoalMade
   9058.1  panel   nba:balldontlie:21718141  team box
   9070.1  panel   nba:balldontlie:21718141  players #1
@@ -2144,6 +2186,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   9214.1  panel   nba:balldontlie:21718141  team box
   9220.1  panel   nba:balldontlie:21718141  PersonalFoul
   9230.0  break   nba:balldontlie:21718141 nba tv timeout @ timeout period 2 6:15 home
+  9230.0  panel   nba:balldontlie:21718141  blank
   9230.0  lease   opened nba:balldontlie:21718141 nba tv timeout @ timeout period 2 6:15 home | 165.0s left | any guests that fit
   9232.1  panel   nba:balldontlie:21718141  TimeoutTaken
   9244.1  panel   nba:balldontlie:21718141  FieldGoalMade
@@ -2171,31 +2214,35 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
   9478.1  panel   nba:balldontlie:21718141  team box
   9490.1  skip    nba:balldontlie:21718141: caption 79 (Turnover) set aside for a play behind it
   9490.1  panel   nba:balldontlie:21718141  FieldGoalMade
+  9500.0  panel   nba:balldontlie:21718141  blank
+  9502.1  panel   nba:balldontlie:21718141  FieldGoalMade
   9514.1  panel   nba:balldontlie:21718141  players #5
   9526.1  panel   nba:balldontlie:21718141  line score
   9538.1  panel   nba:balldontlie:21718141  team box
-  9550.1  panel   nba:balldontlie:21718141  PersonalFoul
-  9556.1  panel   nba:balldontlie:21718141  FieldGoalMade
-  9562.1  panel   nba:balldontlie:21718141  players #1
-  9574.1  panel   nba:balldontlie:21718141  line score
-  9586.1  panel   nba:balldontlie:21718141  team box
+  9550.1  panel   nba:balldontlie:21718141  players #1
+  9562.1  panel   nba:balldontlie:21718141  line score
+  9574.1  panel   nba:balldontlie:21718141  team box
+  9580.1  panel   nba:balldontlie:21718141  FieldGoalMade
+  9586.1  panel   nba:balldontlie:21718141  PersonalFoul
   9592.1  panel   nba:balldontlie:21718141  Turnover
-  9604.1  panel   nba:balldontlie:21718141  players #2
-  9616.1  panel   nba:balldontlie:21718141  line score
-  9628.1  panel   nba:balldontlie:21718141  team box
-  9640.1  panel   nba:balldontlie:21718141  players #3
-  9652.1  panel   nba:balldontlie:21718141  line score
-  9664.1  panel   nba:balldontlie:21718141  team box
-  9676.1  panel   nba:balldontlie:21718141  players #1
+  9598.1  panel   nba:balldontlie:21718141  players #2
+  9610.1  panel   nba:balldontlie:21718141  line score
+  9622.1  panel   nba:balldontlie:21718141  team box
+  9634.1  panel   nba:balldontlie:21718141  players #3
+  9646.1  panel   nba:balldontlie:21718141  line score
+  9658.1  panel   nba:balldontlie:21718141  team box
+  9670.1  panel   nba:balldontlie:21718141  players #1
+  9682.1  panel   nba:balldontlie:21718141  line score
   9688.1  panel   nba:balldontlie:21718141  TechnicalFoul
   9700.1  skip    nba:balldontlie:21718141: caption 86 (Turnover) set aside for a play behind it
   9700.1  panel   nba:balldontlie:21718141  FieldGoalMade
-  9706.1  panel   nba:balldontlie:21718141  line score
-  9718.1  panel   nba:balldontlie:21718141  team box
-  9730.1  panel   nba:balldontlie:21718141  PersonalFoul
-  9742.1  panel   nba:balldontlie:21718141  FieldGoalMade
+  9706.1  panel   nba:balldontlie:21718141  team box
+  9718.1  panel   nba:balldontlie:21718141  players #1
+  9730.1  panel   nba:balldontlie:21718141  line score
+  9742.1  panel   nba:balldontlie:21718141  team box
   9754.1  panel   nba:balldontlie:21718141  players #1
-  9766.1  panel   nba:balldontlie:21718141  FreeThrow
+  9766.1  panel   nba:balldontlie:21718141  FieldGoalMade
+  9772.1  panel   nba:balldontlie:21718141  FreeThrow
   9778.1  panel   nba:balldontlie:21718141  line score
   9784.1  panel   nba:balldontlie:21718141  PersonalFoul
   9796.1  panel   nba:balldontlie:21718141  team box
@@ -2238,7 +2285,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
  10192.1  panel   nba:balldontlie:21718141  team box
  10204.1  panel   nba:balldontlie:21718141  players #1
  10216.1  panel   nba:balldontlie:21718141  line score
- 10228.1  skip    nba:balldontlie:21718141: caption 105 (Turnover) set aside for a play behind it
+ 10228.1  skip    nba:balldontlie:21718141: caption 104 (Turnover) set aside for a play behind it
  10228.1  panel   nba:balldontlie:21718141  PersonalFoul
  10240.1  panel   nba:balldontlie:21718141  team box
  10252.1  panel   nba:balldontlie:21718141  players #2
@@ -2338,52 +2385,54 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
  11326.1  panel   nba:balldontlie:21718141  line score
  11338.1  panel   nba:balldontlie:21718141  team box
  11350.1  panel   nba:balldontlie:21718141  PersonalFoul
- 11362.1  panel   nba:balldontlie:21718141  FreeThrow
- 11374.1  panel   nba:balldontlie:21718141  players #1
+ 11355.0  panel   nba:balldontlie:21718141  blank
+ 11356.1  panel   nba:balldontlie:21718141  FreeThrow
+ 11368.1  panel   nba:balldontlie:21718141  players #1
+ 11380.1  panel   nba:balldontlie:21718141  line score
  11386.1  panel   nba:balldontlie:21718141  FreeThrow
- 11398.1  panel   nba:balldontlie:21718141  line score
+ 11398.1  panel   nba:balldontlie:21718141  team box
  11410.1  panel   nba:balldontlie:21718141  FieldGoalMade
  11422.1  panel   nba:balldontlie:21718141  PersonalFoul
- 11434.1  panel   nba:balldontlie:21718141  team box
- 11446.1  panel   nba:balldontlie:21718141  players #1
- 11458.1  panel   nba:balldontlie:21718141  line score
- 11470.1  panel   nba:balldontlie:21718141  team box
- 11482.1  panel   nba:balldontlie:21718141  players #2
- 11494.1  panel   nba:balldontlie:21718141  line score
- 11506.1  panel   nba:balldontlie:21718141  team box
- 11518.1  panel   nba:balldontlie:21718141  players #3
- 11530.1  panel   nba:balldontlie:21718141  line score
- 11542.1  panel   nba:balldontlie:21718141  team box
+ 11434.1  panel   nba:balldontlie:21718141  players #1
+ 11446.1  panel   nba:balldontlie:21718141  line score
+ 11458.1  panel   nba:balldontlie:21718141  team box
+ 11470.1  panel   nba:balldontlie:21718141  players #2
+ 11482.1  panel   nba:balldontlie:21718141  line score
+ 11494.1  panel   nba:balldontlie:21718141  team box
+ 11506.1  panel   nba:balldontlie:21718141  players #3
+ 11518.1  panel   nba:balldontlie:21718141  line score
+ 11530.1  panel   nba:balldontlie:21718141  team box
+ 11542.1  panel   nba:balldontlie:21718141  players #4
  11548.1  panel   nba:balldontlie:21718141  FreeThrow
- 11560.1  panel   nba:balldontlie:21718141  players #1
- 11572.1  panel   nba:balldontlie:21718141  line score
- 11584.1  panel   nba:balldontlie:21718141  team box
+ 11560.1  panel   nba:balldontlie:21718141  line score
+ 11572.1  panel   nba:balldontlie:21718141  team box
+ 11584.1  panel   nba:balldontlie:21718141  players #1
  11590.1  panel   nba:balldontlie:21718141  PersonalFoul
- 11602.1  panel   nba:balldontlie:21718141  players #2
- 11614.1  panel   nba:balldontlie:21718141  line score
+ 11602.1  panel   nba:balldontlie:21718141  line score
+ 11614.1  panel   nba:balldontlie:21718141  team box
  11620.1  panel   nba:balldontlie:21718141  FreeThrow
- 11632.1  panel   nba:balldontlie:21718141  team box
+ 11632.1  panel   nba:balldontlie:21718141  players #2
  11638.1  panel   nba:balldontlie:21718141  FreeThrow
- 11650.1  panel   nba:balldontlie:21718141  players #1
- 11662.1  panel   nba:balldontlie:21718141  line score
- 11674.1  panel   nba:balldontlie:21718141  team box
- 11686.1  panel   nba:balldontlie:21718141  players #2
- 11698.1  panel   nba:balldontlie:21718141  line score
- 11710.1  panel   nba:balldontlie:21718141  team box
- 11722.1  panel   nba:balldontlie:21718141  players #3
- 11734.1  panel   nba:balldontlie:21718141  line score
+ 11650.1  panel   nba:balldontlie:21718141  line score
+ 11662.1  panel   nba:balldontlie:21718141  team box
+ 11674.1  panel   nba:balldontlie:21718141  players #1
+ 11686.1  panel   nba:balldontlie:21718141  line score
+ 11698.1  panel   nba:balldontlie:21718141  team box
+ 11710.1  panel   nba:balldontlie:21718141  players #2
+ 11722.1  panel   nba:balldontlie:21718141  line score
+ 11734.1  panel   nba:balldontlie:21718141  team box
  11740.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 11752.1  panel   nba:balldontlie:21718141  team box
- 11764.1  panel   nba:balldontlie:21718141  players #1
+ 11752.1  panel   nba:balldontlie:21718141  players #1
+ 11764.1  panel   nba:balldontlie:21718141  line score
  11770.1  panel   nba:balldontlie:21718141  TechnicalFoul
  11782.1  panel   nba:balldontlie:21718141  Turnover
- 11794.1  panel   nba:balldontlie:21718141  line score
- 11806.1  panel   nba:balldontlie:21718141  team box
- 11818.1  panel   nba:balldontlie:21718141  players #1
+ 11794.1  panel   nba:balldontlie:21718141  team box
+ 11806.1  panel   nba:balldontlie:21718141  players #2
+ 11818.1  panel   nba:balldontlie:21718141  line score
  11830.1  panel   nba:balldontlie:21718141  FieldGoalMade
- 11842.1  panel   nba:balldontlie:21718141  line score
- 11854.1  panel   nba:balldontlie:21718141  team box
- 11866.1  panel   nba:balldontlie:21718141  players #1
+ 11842.1  panel   nba:balldontlie:21718141  team box
+ 11854.1  panel   nba:balldontlie:21718141  players #1
+ 11866.1  panel   nba:balldontlie:21718141  line score
  11875.0  break   nba:balldontlie:21718141 nba tv timeout @ timeout period 3 8:33 away
  11875.0  lease   opened nba:balldontlie:21718141 nba tv timeout @ timeout period 3 8:33 away | 165.0s left | any guests that fit
  11878.1  panel   nba:balldontlie:21718141  TimeoutTaken
@@ -2409,6 +2458,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
  12082.1  panel   nba:balldontlie:21718141  line score
  12094.1  panel   nba:balldontlie:21718141  team box
  12100.1  panel   nba:balldontlie:21718141  PersonalFoul
+ 12110.0  panel   nba:balldontlie:21718141  blank
  12112.1  panel   nba:balldontlie:21718141  FreeThrow
  12124.1  panel   nba:balldontlie:21718141  players #1
  12130.1  panel   nba:balldontlie:21718141  FreeThrow
@@ -2418,6 +2468,8 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
  12166.1  panel   nba:balldontlie:21718141  Turnover
  12172.1  panel   nba:balldontlie:21718141  team box
  12178.1  panel   nba:balldontlie:21718141  FieldGoalMade
+ 12185.0  panel   nba:balldontlie:21718141  blank
+ 12190.1  panel   nba:balldontlie:21718141  FieldGoalMade
  12202.1  panel   nba:balldontlie:21718141  players #1
  12214.1  panel   nba:balldontlie:21718141  line score
  12226.1  panel   nba:balldontlie:21718141  team box
@@ -2483,7 +2535,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
  12886.1  panel   nba:balldontlie:21718141  line score
  12892.1  panel   nba:balldontlie:21718141  FieldGoalMade
  12904.1  panel   nba:balldontlie:21718141  team box
- 12910.1  skip    nba:balldontlie:21718141: caption 148 (Turnover) set aside for a play behind it
+ 12910.1  skip    nba:balldontlie:21718141: caption 147 (Turnover) set aside for a play behind it
  12910.1  panel   nba:balldontlie:21718141  PersonalFoul
  12922.1  panel   nba:balldontlie:21718141  Turnover
  12934.1  panel   nba:balldontlie:21718141  players #1
@@ -2539,6 +2591,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
  13450.1  panel   nba:balldontlie:21718141  line score
  13456.1  panel   nba:balldontlie:21718141  FreeThrows
  13462.1  panel   nba:balldontlie:21718141  FreeThrow
+ 13466.8  panel   nba:balldontlie:21718141  blank
  13468.1  panel   nba:balldontlie:21718141  team box
  13474.1  panel   nba:balldontlie:21718141  FreeThrow
  13486.1  panel   nba:balldontlie:21718141  players #1
@@ -2631,6 +2684,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
  14397.8  break   nba:balldontlie:21718141 nba tv timeout @ timeout period 4 6:35 home  (ended)
  14404.1  panel   nba:balldontlie:21718141  FieldGoalMade
  14416.1  panel   nba:balldontlie:21718141  Turnover
+ 14427.8  panel   nba:balldontlie:21718141  blank
  14428.1  panel   nba:balldontlie:21718141  line score
  14440.1  panel   nba:balldontlie:21718141  team box
  14452.1  panel   nba:balldontlie:21718141  Turnover
@@ -2665,7 +2719,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
  14740.1  panel   nba:balldontlie:21718141  players #1
  14752.1  panel   nba:balldontlie:21718141  line score
  14764.1  panel   nba:balldontlie:21718141  team box
- 14776.1  skip    nba:balldontlie:21718141: caption 193 (Turnover) set aside for a play behind it
+ 14776.1  skip    nba:balldontlie:21718141: caption 192 (Turnover) set aside for a play behind it
  14776.1  panel   nba:balldontlie:21718141  PersonalFoul
  14788.1  panel   nba:balldontlie:21718141  players #2
  14800.1  panel   nba:balldontlie:21718141  line score
@@ -2673,7 +2727,7 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
  14824.1  panel   nba:balldontlie:21718141  players #3
  14830.1  panel   nba:balldontlie:21718141  FreeThrow
  14854.1  panel   nba:balldontlie:21718141  line score
- 14866.1  skip    nba:balldontlie:21718141: caption 197 (Turnover) set aside for a play behind it
+ 14866.1  skip    nba:balldontlie:21718141: caption 196 (Turnover) set aside for a play behind it
  14866.1  panel   nba:balldontlie:21718141  FieldGoalMade
  14878.1  panel   nba:balldontlie:21718141  team box
  14890.1  panel   nba:balldontlie:21718141  FieldGoalMade
@@ -2706,6 +2760,8 @@ versions: policy omni-board-policy/3 | config omni-config/1 dfcbb92d2522 | rules
  15142.1  panel   nba:balldontlie:21718141  FieldGoalMade
  15154.1  panel   nba:balldontlie:21718141  line score
  15160.1  panel   nba:balldontlie:21718141  FreeThrow
+ 15170.6  panel   nba:balldontlie:21718141  blank
+ 15172.1  panel   nba:balldontlie:21718141  FreeThrow
  15184.1  panel   nba:balldontlie:21718141  team box
  15196.1  panel   nba:balldontlie:21718141  players #1
  15208.1  panel   nba:balldontlie:21718141  line score

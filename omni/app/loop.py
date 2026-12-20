@@ -31,8 +31,8 @@ The board refreshes and paints on separate cadences:
   held by its dwell, or an explicit frame (idle, held, offline). It draws that through the
   `RendererRegistry`, a stale card dimmed, and hands it to the display. The display's word that the frame is
   on the panel starts a card's dwell, books its turn in the queue and starts its lines scrolling (each line's
-  start is kept by the card's time on the board and its lane), so a card that never reached the panel spends
-  none of its turn. All three count from when the display showed the frame:
+  start is kept by the card's time on the board and its lane, while every frame shown draws it), so a card that
+  never reached the panel spends none of its turn. All three count from when the display showed the frame:
   - a display whose commit puts the frame up before it returns (the emulator's `MatrixDisplaySink`): given the
     clock, the paint reads it again once the commit returns, so a slow draw or swap doesn't eat into the card's
     time;
@@ -74,8 +74,9 @@ Each card that reaches the panel is traced at its first committed frame, with ho
 
 **Watchers** (`PanelWatcher`), when given, are told of every frame the display said it showed, at the reading it
 counts from (confirmed or on the display's say-so, whatever the board made of it), and of every interruption the
-board takes in, for a record of what was on the panel (`omni.app.nba_recording`). They decide nothing, and never
-raise: the board paints on regardless.
+board takes in, for a record of what was on the panel (`omni.app.nba_recording`). They hear of the frames the lines'
+clock counts as taken, and only those: a frame replaced before its word, lost in flight or never handed over tells
+them nothing. They decide nothing, and never raise: the board paints on regardless.
 
 **Shadows** (`omni.tower.shadow.ShadowLane`), when given, decide beside the board from the very input the board just
 cued from (`BoardCue.input`, whatever a refresh has published since), at each paint, each with its own queue and

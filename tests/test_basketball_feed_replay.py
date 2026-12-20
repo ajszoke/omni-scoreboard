@@ -179,7 +179,7 @@ _TOTALS = {
         "FieldGoalMade": 69,
         "FreeThrow": 49,
         "FreeThrows": 2,
-        "PersonalFoul": 39,
+        "PersonalFoul": 36,
         "Turnover": 37,
         "TechnicalFoul": 2,
         "TimeoutTaken": 10,
@@ -187,7 +187,7 @@ _TOTALS = {
     DET_NOP: {
         "FieldGoalMade": 68,
         "FreeThrow": 51,
-        "PersonalFoul": 42,
+        "PersonalFoul": 40,
         "Turnover": 18,
         "TechnicalFoul": 2,
         "TimeoutTaken": 7,
@@ -196,7 +196,7 @@ _TOTALS = {
     HOU_IND: {
         "FieldGoalMade": 39,
         "FreeThrow": 16,
-        "PersonalFoul": 20,
+        "PersonalFoul": 18,
         "Turnover": 12,
         "TechnicalFoul": 1,
         "TimeoutTaken": 7,

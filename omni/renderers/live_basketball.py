@@ -6,21 +6,25 @@ room, a panel under them, a blank row between where a divider was (`_DIVIDER`, o
 
 A turn on the board is 12 s, in two 6 s halves (`turn_half`), which time the bottom panel's halves. Each team's lane
 turns twice as fast (`lane_phase`): 3 s naming the team, its code (white) over its record (gold), then 3 s of its
-counts, its fouls this period (``4×FLS``, white) and its timeouts left (``4×TOL``, gold). A count of nine or more reads
-``9+FLS`` (8 is the highest plain count), the plus a small even cross raised to the 9's top; a count not known reads a
-dash, ``-×FLS`` (the fouls without the players' lines). While a team's fouls have the other side in the bonus (the
-feed's flag on that side), its fouls are inverted: black on a red box. Both clocks follow how long the card has been on
-the board, never the payload. The lanes turn to their counts only while play is on: at a break (a period's end, the
-half, the end of regulation, an overtime's) the teams stay named all turn, as at a final, whatever the panel shows, and
-their counts come back with play. A period's fouls start over with the next one anyway.
+counts, its fouls this period (``4×FLS``, white) and its timeouts left (``4×TOL``, gold; dim gold once none are left,
+``0×TOL``, as a final's losing record is dimmed). A count of nine or more reads ``9+FLS`` (8 is the highest plain
+count), the plus an even cross raised to the 9's top (5x5 on the quad, 3x3 on the stack and the single); a count not
+known reads a dash, ``-×FLS`` (the fouls without
+the players' lines). While a team's fouls have the other side in the bonus (the feed's flag on that side), its fouls are
+inverted: black on a red box. Both clocks follow how long the card has been on the board, never the payload. The lanes
+turn to their counts only while play is on: at a break (a period's end, the half, the end of regulation, an overtime's)
+the teams stay named all turn, as at a final, whatever the panel shows, and their counts come back with play. A period's
+fouls start over with the next one anyway.
 
 The period under way is named in the card's period style (`PeriodStyle`, from the render context): in words by
 default, ``1st`` to ``4th`` with the suffix raised (its ink's top on the number's), then ``OT``, ``2OT``; or as four
 quarter pips (filled gold once begun, a dim ring before), then ``OT``. A break's words follow the style: ``END`` over
 ``1st``, or ``END`` over ``Q1`` with the pips.
 
-A scoring play's caption turns its team's score green while the caption is up, on every board. A ruling that
-changed a call (a won challenge, a call taken back) reads in the turnover's red.
+A side's score is green from the moment it rises until its scoring play has shown (`just_scored`, held by the
+pipeline), and while a scoring play's caption is up, on every board (`greened_sides`, the one rule, which the
+board's record of what it showed reads too). A ruling that changed a call (a won challenge, a call taken back) reads in
+the turnover's red. A blank panel (a stale play cleared) draws nothing.
 
 Every player's stat line parts a number from its label by a thin space, half a space (``26 PTS``, ``6/7 FT``),
 and its stat groups, and its name, by a full one. A caption's players show their plus-minus after the name, in its
@@ -44,7 +48,9 @@ reaches its second half; one in a run is gone at its first half's end.
 
 - quad_128x64 : 20-row team rows over the panel, row 40 blank between them. The code is 6x10 and the record 5x7 at any score: the logo
   names the team, so the lane stays small and keeps its blank space. The counts are 6x10 at any score, the fouls on the
-  code's row and the timeouts a row above the record's, the × between a count and its label in 5x7. The 9x18B scores end
+  code's row and the timeouts a row above the record's, the × between a count and its label in 5x7, and the plus of
+  ``9+FLS`` a 5x5 cross, a column wider than the ×'s ink: boxed beside a 1xx score, it leaves one blank column before
+  the score's ink where ``8×FLS`` leaves two. The 9x18B scores end
   at x82; right of them, the clock (8x13B) over the period, centered in x84-127, four blank rows between them: the
   period a size down in 6x10 with its suffix in 5x7, or the pips; a run raises them, two blank rows between them, and
   sits under the period, ``MIN 7-0`` over how long it has run, ``LAST 1:28``, with two blank rows above it and above
@@ -103,6 +109,7 @@ from enum import Enum
 from omni.cards.base import ScoreboardCard
 from omni.cards.basketball import (
     BasketballGameCardPayload,
+    BlankPanel,
     CaptionPanel,
     LineScorePanel,
     PlayerLinesPanel,
@@ -118,6 +125,7 @@ from omni.domain.basketball import (
     BoxStat,
     BySide,
     PlayerLine,
+    ScoringRun,
     by_impact,
     period_label,
     period_ordinal,
@@ -125,7 +133,7 @@ from omni.domain.basketball import (
 from omni.domain.contest import TeamGame
 from omni.domain.football import PlayTone, other_side
 from omni.domain.teams import Team
-from omni.events.basketball import CaptionWords, FieldGoalMade, PlayerRole, TechnicalFoul, Turnover
+from omni.events.basketball import CaptionWords, FieldGoalMade, PlayerRole, Turnover, scoring_side
 from omni.renderers import alternation
 from omni.renderers.canvas import Canvas
 from omni.renderers.context import RenderContext
@@ -142,15 +150,16 @@ __all__ = [
     "LiveBasketballRenderer",
     "TurnHalf",
     "caption_half",
-    "greened_side",
+    "greened_sides",
     "lane_phase",
+    "run_lines",
     "turn_half",
 ]
 
 _BLACK = RGBColor(0, 0, 0)
 _WHITE = RGBColor(255, 255, 255)
 _GOLD = RGBColor(255, 215, 0)  # the house state color: clocks, periods, pips, records, timeouts
-_DIM_GOLD = RGBColor(110, 92, 0)  # an unbegun quarter's pip ring, and a final's losing record
+_DIM_GOLD = RGBColor(110, 92, 0)  # an unbegun quarter's pip ring, a final's losing record, and no timeouts left
 _SECONDARY = RGBColor(180, 180, 180)
 _LOSER = RGBColor(110, 110, 110)
 # The rule between the team rows and the bottom panel: off, its row left blank and the panel's lines where they were.
@@ -251,8 +260,9 @@ class _Card:
         return _LOSER if self.lost(which) else _WHITE
 
     def score_color(self, which: HomeAway) -> RGBColor:
-        """Green for the side a scoring caption on the card scored for; otherwise as the side's text."""
-        return _GREEN if which is _scorer(self) else self.text_color(which)
+        """Green for a side the card greens (`greened_sides`): its score just risen, or a scoring caption up for it;
+        otherwise as the side's text."""
+        return _GREEN if greened_sides(self.payload)[which] else self.text_color(which)
 
     def treatment(self, context: RenderContext, profile: PanelProfile, home_top: int) -> MatchupVisualTreatment:
         return resolve_matchup_treatment(
@@ -281,20 +291,14 @@ def _draw_meter(canvas: Canvas, treatment: MatchupVisualTreatment, card: _Card) 
         draw_win_meter(canvas, treatment, meter)
 
 
-def _scorer(card: _Card) -> HomeAway | None:
-    return greened_side(card.payload, card.codes)
-
-
-def greened_side(payload: BasketballGameCardPayload, codes: BySide[str]) -> HomeAway | None:
-    """The side whose score the card greens, for clubs coded ``codes``: a scoring play's, or, for a technical whose
-    free throw went in, the shooter's (the side the technical wasn't charged to); None with no such caption up."""
+def greened_sides(payload: BasketballGameCardPayload) -> BySide[bool]:
+    """Each side whose score the card greens: one whose score has just risen (`just_scored`, held by the pipeline
+    until its play has shown), or that a scoring caption up scored for (`scoring_side`: a scoring play's, or, for a
+    technical whose free throw went in, the shooter's, the side the technical wasn't charged to)."""
     bottom = payload.bottom
-    if not isinstance(bottom, CaptionPanel):
-        return None
-    event = bottom.caption
-    if isinstance(event, TechnicalFoul):
-        return other_side(event.side) if event.made else None
-    return event.side if event.words(codes).tone is PlayTone.SCORE else None
+    scorer = scoring_side(bottom.caption) if isinstance(bottom, CaptionPanel) else None
+    scored = payload.just_scored
+    return BySide(scored.away or scorer is HomeAway.AWAY, scored.home or scorer is HomeAway.HOME)
 
 
 def _names(canvas: Canvas, card: _Card, which: HomeAway, x: int, ys: tuple[int, int], fonts: tuple[str, str]) -> None:
@@ -378,7 +382,7 @@ def _period_line(card: _Card, period: int, font: str, suffix_font: str) -> _Line
     return _Run(number, font), _Run(suffix, suffix_font, drop=raised)
 
 
-_CROSS_FONT = "4x6"  # the face whose plus every board's ``9+`` was drawn in
+_CROSS_FONT = "4x6"  # the face whose plus the stack's and the single's ``9+`` are drawn in: a 3x3 cross
 
 
 @functools.cache
@@ -391,10 +395,11 @@ def _even_cross(font: str) -> tuple[str, ...]:
     return tuple("X" * side if row == arm else "." * arm + "X" + "." * arm for row in range(side))
 
 
-def _raised_plus(font: str, drop: int = 0) -> _Run:
-    """The plus of ``9+``: the even cross, its top on the top of a 9 in ``font``, as a superscript; ``drop`` rows
-    lower on a board that sets it so."""
-    return _Run("+", font, drop=_ink_rows(font, "9")[0] + drop, sprite=_even_cross(_CROSS_FONT))
+def _raised_plus(font: str, drop: int = 0, cross: tuple[str, ...] | None = None) -> _Run:
+    """The plus of ``9+``: an even cross (``cross``, or the 4x6 plus's), its top on the top of a 9 in ``font``, as a
+    superscript; ``drop`` rows lower on a board that sets it so."""
+    sprite = cross if cross is not None else _even_cross(_CROSS_FONT)
+    return _Run("+", font, drop=_ink_rows(font, "9")[0] + drop, sprite=sprite)
 
 
 # A count of nine or more reads ``9+``: the count goes from 8 straight to 9+, so a plain 9 never shows, and the
@@ -404,9 +409,15 @@ _COUNT_CAP = 9
 
 @dataclass(frozen=True, slots=True)
 class _Signs:
-    """What a board sets between a count and its label: the times sign."""
+    """What a board sets between a count and its label: the times sign, and the plus of ``9+``."""
 
     times: _Run
+    cross: tuple[str, ...]
+
+
+def _timeouts_color(card: _Card, which: HomeAway) -> RGBColor:
+    """A team's timeouts left in gold, faded to dim gold once it has none: a count not known stays gold."""
+    return _DIM_GOLD if card.state.side(which).timeouts == 0 else _GOLD
 
 
 def _count_line(
@@ -417,7 +428,7 @@ def _count_line(
     (``4 FLS``)."""
     label_run = _Run(label, font)
     if count is not None and count >= _COUNT_CAP:
-        plus = _raised_plus(font, plus_drop)
+        plus = _raised_plus(font, plus_drop, signs.cross if signs is not None else None)
         return (
             (_Run("9", font), plus, label_run)
             if gap == 0
@@ -523,13 +534,16 @@ def _span_text(seconds: int) -> str:
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
+def run_lines(run: ScoringRun, codes: BySide[str]) -> tuple[str, str]:
+    """A run, for clubs coded ``codes``, in the two lines the board draws it in: its side and score, ``MIN 7-0`` (an
+    answer's points after the dash), over the game clock it has spanned, ``LAST 1:28``."""
+    return f"{codes[run.team]} {run.scored}-{run.allowed}", f"LAST {_span_text(run.span_seconds)}"
+
+
 def _run_lines(card: _Card) -> tuple[str, str] | None:
-    """A run on, in two lines: its side and score, ``MIN 7-0``, over the game clock it has spanned, ``LAST 1:28``;
-    None with no run."""
+    """The card's run on, in its two lines (`run_lines`); None with no run."""
     run = card.payload.run
-    if run is None:
-        return None
-    return f"{card.codes[run.team]} {run.scored}-{run.allowed}", f"LAST {_span_text(run.span_seconds)}"
+    return run_lines(run, card.codes) if run is not None else None
 
 
 _SIGN_GAP = 1  # blank columns between a signed number's sign and its first digit, in any face
@@ -671,9 +685,11 @@ def _role_stats(line: PlayerLine, role: PlayerRole) -> tuple[str, ...]:
 
 
 def _role_lead(line: PlayerLine, role: PlayerRole) -> str:
-    """The one stat that tells a part, for a line too narrow for more: ``6 AST`` for an assister."""
+    """The one stat that tells a part, for a line too narrow for more: ``6 AST`` for an assister, ``4 PF`` for an
+    and-one's fouler."""
     return {
         PlayerRole.ASSISTER: _stat(line.assists, "AST"),
+        PlayerRole.FOULER: _stat(line.fouls, "PF"),
         PlayerRole.STEALER: _stat(line.steals, "STL"),
         PlayerRole.BALL_LOSER: _stat(line.turnovers, "TO"),
     }.get(role, _stat(line.points, "PTS"))
@@ -758,14 +774,15 @@ class _Pair:
 
 
 def _pair(panel: CaptionPanel) -> _Pair | None:
-    """A caption's two featured players: a basket's scorer and assister, both green, for one club scored; or a
-    steal's stealer, green, and the player who lost the ball, red, on the other club. None for a play with fewer."""
+    """A caption's two featured players: a basket's scorer and assister, both green, for one club scored; a steal's
+    stealer, green, and the player who lost the ball, red, on the other club; or an and-one's scorer, green, and the
+    fouler, red. None for a play with fewer."""
     event = panel.caption
     if not isinstance(event, (FieldGoalMade, Turnover)) or len(panel.players) != 2:
         return None
     (main, main_role), (second, second_role) = panel.roles
-    stolen = isinstance(event, Turnover)
-    second_side, second_color = (other_side(event.side), _RED) if stolen else (event.side, _GREEN)
+    against = isinstance(event, Turnover) or event.fouler is not None  # the second player on the other club
+    second_side, second_color = (other_side(event.side), _RED) if against else (event.side, _GREEN)
     return _Pair(
         _Featured(main, main_role, event.side, _GREEN), _Featured(second, second_role, second_side, second_color)
     )
@@ -785,7 +802,9 @@ _Q_COUNTS_FONT = "6x10"
 _Q_COUNTS_ROWS = (1, 10)  # the fouls on the code's row, the timeouts left a row above the record's
 # The times sign a size down, so a boxed five-character count keeps two blank columns before a 1xx score's ink,
 # centered on the capitals.
-_Q_SIGNS = _Signs(times=_Run(_TIMES, "5x7", drop=1))
+# The plus of 9+ is the 6x10 plus's 5x5 cross, top-aligned on the 9: a blank column each side, as the ×'s, and one
+# ink column more than its four.
+_Q_SIGNS = _Signs(times=_Run(_TIMES, "5x7", drop=1), cross=_even_cross("6x10"))
 # The clock's cell row, its ink from row 9, over the period; raised for a run, so the run's lines have two blank
 # rows above them.
 _Q_CLOCK_Y = {
@@ -839,7 +858,7 @@ def _quad(canvas: Canvas, context: RenderContext, card: _Card) -> None:
         _quad_box(canvas, card, bottom)
     elif isinstance(bottom, PlayerLinesPanel):
         _quad_player_lines(canvas, context, card, bottom)
-    else:
+    elif not isinstance(bottom, BlankPanel):
         _quad_line_score(canvas, card)
 
 
@@ -849,7 +868,7 @@ def _quad_counts(canvas: Canvas, card: _Card, which: HomeAway, top: int) -> None
     fouls = _count_line(card.payload.fouls[which], _FOULS, _Q_COUNTS_FONT, _Q_SIGNS)
     _draw_fouls(canvas, card, which, _Q_LANE_X, top + fouls_row, fouls)
     timeouts = _count_line(card.state.side(which).timeouts, _TIMEOUTS_LEFT, _Q_COUNTS_FONT, _Q_SIGNS)
-    _draw_line(canvas, _Q_LANE_X, top + timeouts_row, timeouts, _GOLD)
+    _draw_line(canvas, _Q_LANE_X, top + timeouts_row, timeouts, _timeouts_color(card, which))
 
 
 def _quad_module(canvas: Canvas, context: RenderContext, card: _Card) -> None:
@@ -1079,7 +1098,7 @@ def _small_counts(
     of their ``9+`` ``plus_drop`` rows lower than the 9's top."""
     (timeouts_font, timeouts_row), (fouls_font, fouls_row) = places
     timeouts = _count_line(card.state.side(which).timeouts, _TIMEOUTS_LEFT, timeouts_font)
-    _draw_line(canvas, x, top + timeouts_row, timeouts, _GOLD)
+    _draw_line(canvas, x, top + timeouts_row, timeouts, _timeouts_color(card, which))
     fouls = _count_line(card.payload.fouls[which], _FOULS, fouls_font, gap=gap, plus_drop=plus_drop)
     _draw_fouls(canvas, card, which, x, top + fouls_row, fouls)
 
@@ -1115,11 +1134,14 @@ def _stack_bottom(canvas: Canvas, context: RenderContext, card: _Card) -> None:
     """Two small lines in the panel: the caption, a run, or the rotation's panel, a final's line score drawn as
     its best players.
 
-    A caption keeps the panel; otherwise a run on takes it from the stat panels and the line score.
+    A caption keeps the panel, and so does the blank that clears a stale one; otherwise a run on takes it from the
+    stat panels and the line score.
     """
     first, second = _S_LINES_Y
     bottom = card.payload.bottom
     run = _run_lines(card)
+    if isinstance(bottom, BlankPanel):
+        return
     if card.state.phase is BasketballPhase.FINAL and isinstance(bottom, LineScorePanel):
         _stack_best(canvas, context, card)
     elif isinstance(bottom, CaptionPanel):

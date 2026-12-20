@@ -29,10 +29,12 @@ each once and in arrival order, through the game's own `BasketballFeedDeriver`, 
   - A game's first lines read is the deriver's baseline; the reads taken while its card is stale (an outage) are a
     catch-up, and none of their captions or timeouts is staged.
   - **The observed run** (`omni.events.basketball_run`): every slate state of the game, fed to its run tracker in
-    order as it clears the delay, so a run never leads the score beside it. The card carries the run on as of the
-    pass: on with 6 points from two observed deltas while the other side's score stands, off 24 released seconds
-    after its newest delta, at once when it ends, and while the game is late and close (the close-game alert has
-    more use there). A host's gap ends it.
+    order as it clears the delay. The card carries the run on as of the pass, read against the score it shows, so a
+    run never leads the score beside it: on with 6 points from two observed deltas while the other side's score
+    stands, recomputed from every sample, off 24 released seconds after its newest delta, and while the game is late
+    and close (the close-game alert has more use there). An answer keeps it on one 12 s turn as the interval it is
+    (``MIN 7-2``); three scoring changes since it went on decide it afresh; any other end takes it off at once. A
+    host's gap ends it.
 - **final**: a result comes only from a slate read that itself says the game is over. The first is held for the TV delay
   from its receipt; then a `FINAL` card, the same frame in its final state, with its own bottom panel rotating as at any
   break from the line score (`omni.app.nba_panel`), each club's best player from the newest released lines, and records
@@ -69,7 +71,7 @@ and the breaks between periods. A catch-up's timeouts lend nothing. NBA offers n
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from types import MappingProxyType
@@ -79,6 +81,7 @@ from omni.app.nba_feeds import NbaFeeds, NbaReading
 from omni.app.nba_fouls import FoulTally, TallyState, TeamFouls
 from omni.app.nba_fouls_store import FoulKeeper
 from omni.app.nba_panel import BottomPanelQueue, PanelPolicy, PanelView, QueuedCaption
+from omni.app.nba_score_hold import ScoreHold, ScoreHoldPolicy
 from omni.app.pipeline import STALE_FOR, GameMeter, PipelineResult
 from omni.app.policy_facts import ReleasedBreaks
 from omni.cards.base import CardId, CardKind, CardPriority, DedupeKey, DisplayTiming, EndBasis, GameEnd, ScoreboardCard
@@ -96,7 +99,15 @@ from omni.core.enum import DisplayPriority, HomeAway
 from omni.core.ids import LeagueScopedId
 from omni.core.time import DurationSeconds
 from omni.domain.baseball import WinLossRecord
-from omni.domain.basketball import BasketballGameState, BasketballPhase, BySide, PlayerLine, StandingRanks
+from omni.domain.basketball import (
+    BasketballGameState,
+    BasketballPhase,
+    BasketballSide,
+    BySide,
+    PlayerLine,
+    ScoringRun,
+    StandingRanks,
+)
 from omni.domain.basketball_reads import LinesRead, SlateRead
 from omni.domain.contest import TeamGame
 from omni.events.basketball_feed import BasketballFeedDeriver, FeedCaption, TimeoutEnd, TimeoutOnset
@@ -123,6 +134,8 @@ _NORMAL = CardPriority(band=DisplayPriority.NORMAL, score=0.0)
 _KNOCKOUT = frozenset({CupStage.QUARTERFINAL, CupStage.SEMIFINAL, CupStage.CHAMPIONSHIP})
 _PANELED = frozenset({CardKind.LIVE_GAME, CardKind.FINAL})  # the cards whose bottom panel the pipeline times
 _NO_FOULS: BySide[int | None] = BySide(None, None)
+_LINES_KEPT = 40  # the players' lines reads kept once released, for a score held back to an earlier caption: 200 s
+# of reads every 5 s, past the longest a caption may wait
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -142,6 +155,7 @@ class NbaCardPolicy:
     stale_for: timedelta = STALE_FOR
     panel: PanelPolicy = PanelPolicy()
     run: RunPolicy = RunPolicy()
+    score: ScoreHoldPolicy = ScoreHoldPolicy()
 
 
 class _Holding(Generic[T]):
@@ -161,6 +175,14 @@ class _Holding(Generic[T]):
 
     def next_release(self) -> MonotonicTime | None:
         return min((held.release for held in self._held), default=None)
+
+
+def _sides(read: LinesRead) -> BySide[tuple[PlayerLine, ...]]:
+    """Each team's players' lines in a read."""
+    return BySide(
+        tuple(roster.line for roster in read.side(HomeAway.AWAY)),
+        tuple(roster.line for roster in read.side(HomeAway.HOME)),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,9 +219,11 @@ class _Live:
     deriver: BasketballFeedDeriver = field(default_factory=BasketballFeedDeriver)
     tally: FoulTally = field(default_factory=FoulTally)  # the deriver's fouls, counted as they're told
     panel: BottomPanelQueue = field(default_factory=BottomPanelQueue)
+    hold: ScoreHold = field(default_factory=ScoreHold)  # each side's risen score, held green
     told: int = 0  # captions staged so far: each one's place
     shown: Held[BasketballGameState] | None = None  # the newest state to have cleared the delay
     shown_lines: Held[LinesRead] | None = None  # the newest players' lines to have cleared it
+    recent_lines: list[Held[LinesRead]] = field(default_factory=list)  # those released lately, oldest first
     shown_fouls: TeamFouls | None = None  # the foul count released with them
     open: set[tuple[HomeAway, MonotonicTime]] = field(default_factory=set)  # released timeouts not over
     halftime: datetime | None = None  # when the halftime on the card was first read
@@ -350,6 +374,7 @@ class LiveBasketballPipeline:
             ]
             if live.view is not None:
                 instants.append(live.panel.next_change(at.monotonic, live.view))
+                instants.append(live.hold.next_change(live.view))
         for final in self._finals.values():
             instants += [final.answers.next_eligible(at)]
             if final.live is not None:  # revealed: its panel is the final card's
@@ -398,6 +423,7 @@ class LiveBasketballPipeline:
             live.run.outage()
             live.deriver, live.tally, live.shown_fouls = BasketballFeedDeriver(), FoulTally(live.tally.state()), None
             live.panel.reset()
+            live.hold.reset()
             live.open.clear()
             self._woken[game_id] = live.shown
         with self._lock:
@@ -503,6 +529,7 @@ class LiveBasketballPipeline:
                 ScoringRunTracker(self._policy.run),
                 tally=FoulTally(self._kept_fouls.take(game.id) if self._kept_fouls is not None else None),
                 panel=BottomPanelQueue(self._policy.panel),
+                hold=ScoreHold(self._policy.score),
             )
         live.game = game
         catching_up = game.id in self._stale and game.id not in self._answering
@@ -583,6 +610,7 @@ class LiveBasketballPipeline:
                 QueuedCaption(
                     order=live.told,
                     caption=caption,
+                    seen=held.value.told.seen_at,
                     release=held.release,
                     latest_start=held.release + start_within,
                     hard_end=held.release + hard_end,
@@ -611,6 +639,7 @@ class LiveBasketballPipeline:
         lines = live.lines.latest_eligible(at)
         if lines is not None:
             live.shown_lines = lines
+            live.recent_lines = [*live.recent_lines[1 - _LINES_KEPT :], lines]  # each read is released once
         fouls = live.fouls.latest_eligible(at)  # pushed with its lines read, so released with it
         if fouls is not None:
             live.shown_fouls = fouls.value
@@ -637,14 +666,24 @@ class LiveBasketballPipeline:
         live.view = view
         visible = shown.arrival.received
         live.meter.admit(self._feeds.win_probability(game, visible), visible)
+        rise = live.hold.shown(state, visible.monotonic, at.monotonic)
+        up = live.panel.up()
+        if rise is not None and up is not None and live.hold.policy.stale(up, rise):
+            live.panel.blank(at.monotonic)
+        bottom = live.panel.bottom(at.monotonic, view)
+        score = live.hold.show(at.monotonic, state, live.panel.up(), live.panel.behind(view), view)
+        run = live.run.run(at.monotonic, score.scores) if state.phase is BasketballPhase.LIVE else None
+        if score.held:  # the card as of the caption on screen: a stat panel from the lines before the plays held
+            bottom = live.panel.drawn(replace(view, lines=self._lines_before(live, score.held)))
         payload = BasketballGameCardPayload(
-            state=state,
+            state=self._as_shown(state, score.scores),
             records=self._records(game),
             win_probability=live.meter.current(at),
-            bottom=live.panel.bottom(at.monotonic, view),
-            run=live.run.run(at.monotonic) if state.phase is BasketballPhase.LIVE else None,
+            bottom=bottom,
+            run=run,
             break_ends_at=self._halftime_ends(live.halftime),
             fouls=self._fouls_of(live, state.period),
+            just_scored=score.green,
         )
         key = f"{game.id}:live"
         card = ScoreboardCard(
@@ -926,13 +965,28 @@ class LiveBasketballPipeline:
     def _lines_of(live: _Live) -> BySide[tuple[PlayerLine, ...]] | None:
         """Each team's players' lines, from the newest lines to have cleared the delay."""
         shown = live.shown_lines
-        if shown is None:
-            return None
-        read = shown.value
-        return BySide(
-            tuple(roster.line for roster in read.side(HomeAway.AWAY)),
-            tuple(roster.line for roster in read.side(HomeAway.HOME)),
-        )
+        return _sides(shown.value) if shown is not None else None
+
+    @staticmethod
+    def _lines_before(live: _Live, held: Sequence[QueuedCaption]) -> BySide[tuple[PlayerLine, ...]]:
+        """Each team's players' lines beside a score held back: as the newest read released before the one that told
+        the first play ``held`` had them, so no stat leads the score; the oldest kept, if none that old is."""
+        # A scoring play is told by the players' lines, so it carries their arrival; its release stands in otherwise.
+        told = min(caption.after or caption.release for caption in held)
+        older = [lines for lines in live.recent_lines if lines.arrival.received.monotonic < told]
+        return _sides((older or live.recent_lines)[-1].value)
+
+    @staticmethod
+    def _as_shown(state: BasketballGameState, scores: BySide[int]) -> BasketballGameState:
+        """``state`` with each side's score as the card shows it: points held back come off the period on as well."""
+
+        def side(which: HomeAway) -> BasketballSide:
+            points = state.side(which)
+            held = points.score - scores[which]
+            periods = points.periods[:-1] + tuple(last - held for last in points.periods[-1:])
+            return replace(points, score=scores[which], periods=periods)
+
+        return replace(state, away=side(HomeAway.AWAY), home=side(HomeAway.HOME))
 
     def _priority(self, game: TeamGame) -> CardPriority:
         """The favorite band for a game with one of NBA's favorites in it, naming the better-ranked; else normal."""

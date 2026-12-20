@@ -19,17 +19,24 @@ payload as the renderer reads it, in words rather than pixels:
 
 - the card's kind and the game's phase; the clock as the board names it (``Q3 6:07``, ``Q4 :48.2``, ``END Q1``,
   ``HALF``, ``FINAL``, ``FINAL OT``), or a pregame card's ``tip``;
-- the score, away then home, and ``green``, the side whose score a scoring caption turns green;
+- the score as the card shows it, away then home, which can trail the slate: while a risen score is held, the points
+  of its scoring plays still waiting behind the caption up stay off it (`omni.app.nba_score_hold`), so an and-one
+  reads 12 beside its basket and 13 beside its free throw; and ``green``, away then home, whether each side's score
+  is drawn green (`omni.renderers.live_basketball.greened_sides`: just risen, or a scoring caption up for it);
 - each side's timeouts left and fouls this period, whether each side is in the bonus, and the side whose timeout is
   on;
 - the bottom panel (`ShownPanel`): a caption's tone, headline and detail, with the full lines of the players its
-  second half shows; the line score's points by period; each team's box line; the players' duel, its rank and each
-  side's line;
-- the run on, halftime's end, a final's best players, and whether the card was drawn stale.
+  second half shows; the line score's points by period, as shown (a held point off its period too); each team's box
+  line; the players' duel, its rank and each side's line; or a blank, where a play gone stale came off;
+- the run on, worded as the board draws it (`omni.renderers.live_basketball.run_lines`, its two lines on one: ``MIN
+  7-2 LAST 1:28``, an answer's points after the dash), halftime's end, a final's best players, and whether the card
+  was drawn stale.
 
-Which half of a turn a panel is in follows from when it went up, so it isn't written. Nothing about another league's
-card is: an NBA card going down says only that something else went up. The meter's market reading and the pregame
-odds come from sources whose terms allow no recording, so neither is kept.
+Each is read from the payload the renderer draws, through the renderer's own rule where it has one, so the record
+says what the panel showed rather than what the slate said. Which half of a turn a panel is in follows from when it
+went up, so it isn't written. Nothing about another league's card is: an NBA card going down says only that something
+else went up. The meter's market reading and the pregame odds come from sources whose terms allow no recording, so
+neither is kept.
 
 A recorder that fails is off for the rest of the run, and says so once (`NightFolders.stop`); the board paints on.
 """
@@ -47,6 +54,7 @@ from omni.cards.basketball import (
     BasketballGameCardPayload,
     BasketballPregameCardPayload,
     BestPlayers,
+    BlankPanel,
     BottomPanel,
     CaptionPanel,
     PlayerLinesPanel,
@@ -67,7 +75,7 @@ from omni.domain.basketball import (
 from omni.domain.contest import TeamGame
 from omni.domain.football import PlayTone
 from omni.providers.balldontlie_recording import NightFolders, instant_text
-from omni.renderers.live_basketball import greened_side
+from omni.renderers.live_basketball import greened_sides, run_lines
 from omni.tower.board import BoardFrame, BoardPayload, FrameKind
 from omni.tower.interruption import Interruption, InterruptionReason
 
@@ -104,13 +112,14 @@ class PanelKind(StrEnumMixin, str, Enum):
     LINE_SCORE = "line score"
     TEAM_BOX = "team box"
     PLAYERS = "players"
+    BLANK = "blank"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ShownPanel:
     """A game card's bottom panel in words: a caption's tone, headline and detail, and the lines it shows (a
     caption's players, each team's points by period or box line, the duel's two players), each led by its club's
-    code but a caption's; the duel's rank, from 1."""
+    code but a caption's; the duel's rank, from 1. A blank panel has its kind alone."""
 
     kind: PanelKind
     tone: PlayTone | None = None
@@ -133,6 +142,8 @@ class ShownPanel:
         if isinstance(bottom, PlayerLinesPanel):
             duel = tuple(_coded(codes[side], bottom.players[side]) for side in sides)
             return cls(kind=PanelKind.PLAYERS, rank=bottom.rank + 1, lines=duel)
+        if isinstance(bottom, BlankPanel):
+            return cls(kind=PanelKind.BLANK)
         periods = tuple(" ".join((codes[side], *map(str, state.side(side).periods))) for side in sides)
         return cls(kind=PanelKind.LINE_SCORE, lines=periods)
 
@@ -162,7 +173,7 @@ class ShownCard:
     tip: datetime | None = None
     clock: str | None = None
     score: BySide[int] | None = None
-    green: HomeAway | None = None
+    green: BySide[bool] | None = None
     timeouts: BySide[int | None] | None = None
     fouls: BySide[int | None] | None = None
     bonus: BySide[bool] | None = None
@@ -187,7 +198,7 @@ class ShownCard:
             stale=stale,
             clock=clock_text(state),
             score=BySide(state.away.score, state.home.score),
-            green=greened_side(payload, codes),
+            green=greened_sides(payload),
             timeouts=BySide(state.away.timeouts, state.home.timeouts),
             fouls=payload.fouls,
             bonus=BySide(state.away.in_bonus, state.home.in_bonus),
@@ -208,9 +219,12 @@ class ShownCard:
             record["clock"] = self.clock
         if self.score is not None:
             record["score"] = [self.score.away, self.score.home]
-        if self.green is not None:
-            record["green"] = self.green.value
-        for name, pair in (("timeouts", self.timeouts), ("fouls", self.fouls), ("bonus", self.bonus)):
+        for name, pair in (
+            ("green", self.green),
+            ("timeouts", self.timeouts),
+            ("fouls", self.fouls),
+            ("bonus", self.bonus),
+        ):
             if pair is not None:
                 record[name] = [pair.away, pair.home]
         if self.timeout is not None:
@@ -389,11 +403,8 @@ def _box_text(code: str, box: TeamBox) -> str:
 
 
 def _run_text(run: ScoringRun | None, codes: BySide[str]) -> str | None:
-    """A run as the board words it: ``MIN 7-0 LAST 1:28``."""
-    if run is None:
-        return None
-    minutes, seconds = divmod(run.span_seconds, 60)
-    return f"{codes[run.team]} {run.scored}-{run.allowed} LAST {minutes}:{seconds:02d}"
+    """A run as the board words it (`run_lines`), its two lines on one: ``MIN 7-0 LAST 1:28``."""
+    return " ".join(run_lines(run, codes)) if run is not None else None
 
 
 def _best(best: BestPlayers | None, codes: BySide[str]) -> tuple[str, ...]:

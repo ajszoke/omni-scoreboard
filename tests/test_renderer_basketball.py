@@ -19,7 +19,15 @@ import pytest
 from PIL import Image
 
 from omni.cards.base import CardKind, ScoreboardCard
-from omni.cards.basketball import BasketballGameCardPayload, BestPlayers, CaptionPanel, PlayerLinesPanel, TeamBoxPanel
+from omni.cards.basketball import (
+    BasketballGameCardPayload,
+    BestPlayers,
+    BlankPanel,
+    CaptionPanel,
+    LineScorePanel,
+    PlayerLinesPanel,
+    TeamBoxPanel,
+)
 from omni.core.clock import MonotonicTime
 from omni.core.colors import RGBColor
 from omni.core.enum import GameStatus, HomeAway, League, PanelProfile
@@ -58,6 +66,7 @@ from omni.renderers.font import rasterize
 from omni.renderers.image import LogoStore
 from omni.renderers import live_basketball
 from omni.renderers.live_basketball import _BLACK as BLACK
+from omni.renderers.live_basketball import _DIM_GOLD as DIM_GOLD
 from omni.renderers.live_basketball import _GOLD as GOLD
 from omni.renderers.live_basketball import _GREEN as GREEN
 from omni.renderers.live_basketball import _RED as RED
@@ -340,6 +349,26 @@ def test_once_play_resumes_the_lanes_turn_to_their_counts_again(
     assert {"POR", "MIN", "6-8", "9-5"} <= _lanes_drawn(resumed, profile, 7.0)[0]
 
 
+_TIMEOUTS_LINE = {QUAD: "{}×TOL", STACK: "{}TOL", SINGLE: "{}TOL"}
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_team_with_no_timeouts_left_has_them_faded_to_the_final_losers_dim_gold_and_any_other_count_gold(
+    profile: PanelProfile,
+) -> None:
+    for left in range(8):
+        for which in HomeAway:
+            counts = (left, 7 - left) if which is HomeAway.AWAY else (7 - left, left)
+            payload = live(
+                side(58, counts[0], False, (26, 25, 7)), side(68, counts[1], False, (26, 33, 9)), 3, 3670, home_win=None
+            )
+            drawn = dict(_joined(_ops(payload, profile, up=4.0).texts()))
+            line = drawn[_TIMEOUTS_LINE[profile].format(left)]  # drawn whole in one color: count, sign and label
+            assert line.color == (DIM_GOLD if left == 0 else GOLD), (left, which)
+    unknown = live(side(58, None, False, (26, 25, 7)), _Q3[1], 3, 3670, home_win=None)
+    assert dict(_joined(_ops(unknown, profile, up=4.0).texts()))[_TIMEOUTS_LINE[profile].format("-")].color == GOLD
+
+
 _DASHES = {QUAD: ("-×TOL", "-×FLS"), STACK: ("-TOL", "- FLS"), SINGLE: ("-TOL", "-FLS")}
 
 
@@ -352,14 +381,20 @@ def test_a_count_not_known_reads_a_dash(profile: PanelProfile) -> None:
 
 # The eight's line (the highest plain count), its face, where the label starts after a 9, and the plus's rows under
 # the 9's top: a row on the stack.
-_EIGHTS = {QUAD: ("8×FLS", "6x10", 10, 0), STACK: ("8 FLS", "4x6", 9, 1), SINGLE: ("8FLS", "4x6", 8, 0)}
+# The eight's line (the highest plain count), its face, where the label starts after a 9, the plus's rows under the
+# 9's top (a row on the stack), and the plus's arm: a 5x5 cross on the quad, a 3x3 one on the stack and the single.
+_EIGHTS = {
+    QUAD: ("8×FLS", "6x10", 12, 0, 2),
+    STACK: ("8 FLS", "4x6", 9, 1, 1),
+    SINGLE: ("8FLS", "4x6", 8, 0, 1),
+}
 
 
 @pytest.mark.parametrize("profile", PROFILES)
 def test_a_count_of_nine_or_more_reads_9_plus_the_plus_an_even_cross_raised_to_the_9s_top(
     profile: PanelProfile,
 ) -> None:
-    eight, font, label_at, lower = _EIGHTS[profile]
+    eight, font, label_at, lower, arm = _EIGHTS[profile]
     plain = _texts(_live(fouls=BySide(8, 3)), profile, up=4.0)
     assert eight in plain  # eight, as any count under nine, reads plain
     drawn = {fouls: _ops(_live(fouls=BySide(fouls, 8)), profile, up=4.0) for fouls in (9, 10, 14)}
@@ -376,13 +411,12 @@ def test_a_count_of_nine_or_more_reads_9_plus_the_plus_an_even_cross_raised_to_t
         plus = {(op.x - count.x, op.y - count.y) for op in canvas.ops if op.op == "set_pixel" and op.y < _ROW[profile]}
         top = _ink_top(font, "9") + lower
         width = text_width("9", font)
-        assert plus == {
-            (width + 1, top),
-            (width, top + 1),
-            (width + 1, top + 1),
-            (width + 2, top + 1),
-            (width + 1, top + 2),
-        }
+        side = range(2 * arm + 1)
+        assert plus == {(width + arm, top + i) for i in side} | {(width + i, top + arm) for i in side}
+    if profile is QUAD:  # 5 wide and 5 tall, its top on the 9's; a blank column from the 9's ink and from the F's
+        assert {x for x, _ in plus} == set(range(width, width + 5)) and min(y for _, y in plus) == _ink_top(font, "9")
+        assert width - 1 - _ink_columns(font, "9")[1] == 1 and label_at - (width + 5) == 1
+        assert _ink_columns(font, "F")[0] == 0
 
 
 _LANE_X = {QUAD: 23, STACK: 24, SINGLE: 5}
@@ -1057,6 +1091,16 @@ def test_a_run_takes_the_stacks_panel_from_the_line_score_but_never_from_a_capti
     assert _bottom(_live(run=run, bottom=timeout)) == ["POR: TIMEOUT", "3 LEFT"]
 
 
+@pytest.mark.parametrize("profile", PROFILES)
+def test_an_answered_run_reads_as_the_interval_it_is_on_the_quad_and_the_stack_and_the_single_shows_no_run(
+    profile: PanelProfile,
+) -> None:
+    run = ScoringRun(team=HomeAway.HOME, scored=7, allowed=2, span_seconds=95)
+    texts = _texts(_live(run=run), profile)
+    shown = {"MIN 7-2", "LAST 1:35"} & set(texts)
+    assert shown == (set() if profile is SINGLE else {"MIN 7-2", "LAST 1:35"})
+
+
 def test_a_finals_best_player_line_takes_as_many_numbers_as_fit() -> None:
     quiet = player("J.Doe", 4, 4, 5, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1)  # a steal is too few to mention
     best = BestPlayers(players=BySide(None, quiet))
@@ -1164,6 +1208,50 @@ def test_a_made_technical_greens_the_shooters_score_and_a_missed_one_nothing(pro
 
     assert scores(True) == {"58": WHITE, "68": GREEN}
     assert scores(False) == {"58": WHITE, "68": WHITE}
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_side_that_just_scored_has_its_score_green_before_its_caption_whatever_the_panel(
+    profile: PanelProfile,
+) -> None:
+    foul = CaptionPanel(caption=PersonalFoul(side=HomeAway.AWAY, player="J.Grant", count=3))
+    for bottom in (LineScorePanel(), BlankPanel(), foul):
+        for scored, colors in ((BySide(False, True), (WHITE, GREEN)), (BySide(True, False), (GREEN, WHITE))):
+            payload = dataclasses.replace(_live(bottom=bottom), just_scored=scored)
+            assert _scores(payload, profile) == {"58": colors[0], "68": colors[1]}
+    both = dataclasses.replace(_live(), just_scored=BySide(True, True))
+    assert _scores(both, profile) == {"58": GREEN, "68": GREEN}
+
+
+@pytest.mark.parametrize("profile", [QUAD, STACK])
+def test_a_blank_panel_draws_nothing_under_the_team_rows_not_even_a_run(profile: PanelProfile) -> None:
+    run = ScoringRun(team=HomeAway.HOME, scored=7, allowed=0, span_seconds=88)
+    for payload in (_live(bottom=BlankPanel()), _live(bottom=BlankPanel(), run=run)):
+        canvas = _ops(payload, profile)
+        under = [op for op in canvas.ops if op.y >= _DIVIDER_ROW[profile] + 1]
+        assert under == []
+
+
+@pytest.mark.parametrize("profile", [QUAD, STACK])
+def test_an_and_one_s_pair_sets_the_scorer_green_against_the_fouler_red(profile: PanelProfile) -> None:
+    and_one = FieldGoalMade(side=HomeAway.HOME, shooter="A.Edwards", value=ShotValue.TWO, fouler="D.Clingan")
+    edwards = player("A.Edwards", 12, 9, 16, 4, 9, 6, 6, 0, 4, 3, 1, 0, 2, 1)
+    clingan = player("D.Clingan", -6, 3, 5, 0, 0, 0, 2, 3, 6, 1, 0, 2, 1, 4)
+    card = game_card(_live(bottom=CaptionPanel(caption=and_one, players=(edwards, clingan))))
+    width, height = geometry_for(profile).size
+    clock = LaneClock()
+    for second in range(8):  # up from the turn's start, into its second half
+        lanes = clock.frame(_PRESENTATION, _START + timedelta(seconds=second))
+        canvas = RecordingCanvas(width, height)
+        context = RenderContext(profile=profile, now=T, timezone=ZONE, marquee=Marquee(clock=lanes))
+        LiveBasketballRenderer().render(card, context, canvas)
+        lanes.commit()
+    drawn = {op.text: op.color for op in canvas.texts() if op.y >= _DIVIDER_ROW[profile] + 1}
+    if profile is QUAD:
+        assert drawn["MIN"] == GREEN and drawn["POR"] == RED  # the codes lead each line
+    else:
+        assert drawn["A.Edwards"] == GREEN and drawn["D.Clingan"] == RED  # the names take the clubs' colors
+    assert any(_thin("4·PF") in text for text in drawn)  # the fouler's part: his fouls
 
 
 # --- single --------------------------------------------------------------------------------------------------

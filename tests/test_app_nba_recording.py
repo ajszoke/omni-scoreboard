@@ -27,10 +27,12 @@ from omni.app.nba_recording import (
 from omni.app.poller import Poller
 from omni.app.quota import BalldontliePlan, QuotaLedger, account_limits
 from omni.app.runner import NbaSource, board_plan, build_planned_loop, planned_nba_source, warm_up
-from omni.cards.base import CardId, CardKind
+from omni.cards.base import CardId, CardKind, ScoreboardCard
 from omni.cards.basketball import (
     BasketballPregameCardPayload,
     BestPlayers,
+    BlankPanel,
+    BottomPanel,
     LineScorePanel,
     PlayerLinesPanel,
     TeamBoxPanel,
@@ -43,10 +45,14 @@ from omni.domain.basketball import BasketballGameState, BasketballPhase, BySide,
 from omni.domain.football import PlayTone
 from omni.events.basketball import FieldGoalMade, ShotValue, TechnicalFoul, TimeoutTaken
 from omni.providers.balldontlie_recording import NightFolders
+from omni.renderers.live_basketball import _GREEN as GREEN
+from omni.renderers.live_basketball import _WHITE as WHITE
+from omni.renderers.live_basketball import greened_sides
 from omni.tower.board import BoardFrame, FrameKind
 from omni.tower.interruption import Interruption, InterruptionPolicy, InterruptionReason
 from tests.basketball_fixtures import caption, game_card, live, nba_game, player, pregame_card, side
 from tests.football_fixtures import nfl_game
+from tests.test_app_nba_pipeline import S, _Board, _numerals, _state, _under_way
 from tests.test_planned_nba import WEDNESDAY, _Bdl, _et, _line, _live, _tip
 
 A, H = HomeAway.AWAY, HomeAway.HOME
@@ -100,7 +106,7 @@ def test_a_live_card_in_words_its_clock_score_counts_and_a_scoring_caption_green
         "stale": True,
         "clock": "Q3 6:07",
         "score": [71, 68],
-        "green": "away",
+        "green": [True, False],
         "timeouts": [3, 2],
         "fouls": [4, 2],
         "bonus": [False, True],
@@ -120,7 +126,7 @@ def test_a_live_card_in_words_its_clock_score_counts_and_a_scoring_caption_green
 
 def test_a_caption_that_scores_nothing_greens_no_side_and_a_technical_greens_the_shooters() -> None:
     timeout = ShownCard.of(game_card(_in_play(bottom=caption(TimeoutTaken(side=H, left=4)))), nba_game(), stale=False)
-    assert timeout.green is None and timeout.panel == ShownPanel(
+    assert timeout.green == BySide(False, False) and timeout.panel == ShownPanel(
         kind=PanelKind.CAPTION, tone=PlayTone.ALERT, headline="MIN: TIMEOUT", detail="4 LEFT"
     )
     assert timeout.panel.record() == {
@@ -130,15 +136,35 @@ def test_a_caption_that_scores_nothing_greens_no_side_and_a_technical_greens_the
         "detail": "4 LEFT",
     }
     technical = TechnicalFoul(side=A, shooter="A.Edwards", made=True, game_made=7, game_attempted=8)
-    assert ShownCard.of(game_card(_in_play(bottom=caption(technical))), nba_game(), stale=False).green is H
+    assert ShownCard.of(game_card(_in_play(bottom=caption(technical))), nba_game(), stale=False).green == BySide(
+        False, True
+    )
     missed = replace(technical, made=False)
-    assert ShownCard.of(game_card(_in_play(bottom=caption(missed))), nba_game(), stale=False).green is None
+    assert ShownCard.of(game_card(_in_play(bottom=caption(missed))), nba_game(), stale=False).green == BySide(
+        False, False
+    )
+
+
+def test_a_side_that_just_scored_is_recorded_green_whatever_the_panel_both_sides_when_both_are_drawn_so() -> None:
+    def green(scored: BySide[bool], bottom: BottomPanel = LineScorePanel()) -> list[bool]:
+        payload = replace(_in_play(bottom=bottom), just_scored=scored)
+        record = ShownCard.of(game_card(payload), nba_game(), stale=False).record()
+        drawn = greened_sides(payload)  # the renderer's own rule
+        green: list[bool] = record["green"]
+        assert green == [drawn.away, drawn.home]
+        return green
+
+    three = FieldGoalMade(side=A, shooter="J.Grant", value=ShotValue.THREE)
+    assert green(BySide(False, True)) == [False, True]  # held green over the line score, before its caption
+    assert green(BySide(True, False), BlankPanel()) == [True, False]  # over the blank that cleared a stale play
+    assert green(BySide(True, True)) == [True, True]  # one read raised both
+    assert green(BySide(False, True), caption(three)) == [True, True]  # one held, the other by its caption up
 
 
 def test_each_stat_panel_in_words_each_line_led_by_its_clubs_code() -> None:
     def panel(bottom: Any) -> dict[str, Any]:
         shown = ShownCard.of(game_card(_in_play(bottom=bottom)), nba_game(), stale=False)
-        assert shown.panel is not None and shown.green is None
+        assert shown.panel is not None and shown.green == BySide(False, False)
         return shown.panel.record()
 
     assert panel(LineScorePanel()) == {"kind": "line score", "lines": ["POR 25 24 22", "MIN 20 26 22"]}
@@ -148,6 +174,7 @@ def test_each_stat_panel_in_words_each_line_led_by_its_clubs_code() -> None:
     }
     duel = PlayerLinesPanel(rank=2, players=BySide(GRANT, None))
     assert panel(duel) == {"kind": "players", "rank": 3, "lines": [f"POR {line_text(GRANT)}", "MIN -"]}
+    assert panel(BlankPanel()) == {"kind": "blank"}  # a stale play cleared: nothing drawn
 
 
 @pytest.mark.parametrize(
@@ -395,3 +422,64 @@ def test_the_board_tells_its_recorder_each_frame_the_display_took_and_each_inter
         ("down", "UTA@LAL", "host suspend"),
     ]
     assert lines[0]["monotonic"] == round(up.monotonic.seconds, 3) and lines[0]["kind"] == "live_game"
+
+
+def test_a_point_held_back_behind_its_caption_is_recorded_as_the_score_the_card_shows_not_the_slates(
+    tmp_path: Path,
+) -> None:
+    """An and-one read score first, through the live pipeline: the read that brings its free throw tells the and-one,
+    so the slate's 13 has cleared the delay (at 71 s) before the and-one's caption goes up; but the free throw's point
+    waits behind that caption, so the card shows 12 beside its basket and 13 beside its free throw. The record says
+    what each profile drew, not what the slate said."""
+    board = _Board()
+    folders = NightFolders(tmp_path, board.clock, log=pytest.fail)
+    recorder = NbaPanelRecorder(folders)
+    drawn: dict[float, ScoreboardCard[Any]] = {}
+
+    def frames(seconds: int) -> None:
+        """The card on the board for ``seconds``: a refresh and a frame the display took each second, told to the
+        recorder as the loop tells it, before the pipeline hears of it."""
+        for _ in range(seconds):
+            board.refresh(S)
+            card = board.card()
+            assert card is not None
+            at = board.clock.read()
+            recorder.shown(card, at, stale=False)
+            board.show()
+            drawn[at.monotonic.seconds] = card
+
+    _under_way(board)  # the card up at 31 s
+    up = board.card()
+    assert up is not None
+    recorder.shown(up, board.clock.read(), stale=False)
+    board.slate(_state(scores=(12, 8)))  # 31 s: the slate's score first
+    frames(5)
+    fouler = player("H.Home", 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+    shooter = player("A.Shooter", 0, 1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0)
+    board.players((1, A, shooter), (2, H, fouler))  # 36 s: the basket and the foul it drew
+    board.slate(_state(scores=(12, 8)))
+    frames(5)
+    board.players((1, A, player("A.Shooter", 0, 1, 2, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0)))  # 41 s: its free throw
+    board.slate(_state(scores=(13, 8)))  # clear of the delay at 71 s
+    frames(48)
+    lines = _shown(tmp_path, folders.today())
+    assert [
+        (line["monotonic"], line["score"], line["green"], line["panel"]["kind"], line["panel"].get("headline"))
+        for line in lines
+        if line["monotonic"] >= 61
+    ] == [
+        (61.0, [12, 8], [True, False], "players", None),  # the 12 clears the delay: green before its play is told
+        (66.0, [12, 8], [True, False], "players", None),  # the duel's lines as read at 36 s
+        (67.0, [12, 8], [True, False], "line score", None),
+        (73.0, [12, 8], [True, False], "caption", "UTA: 2PT FG + FOUL"),  # no line at 71 s: the 13 wasn't shown
+        (79.0, [13, 8], [True, False], "caption", "UTA: FT 1 GOOD"),  # its point beside its own caption
+        (85.0, [13, 8], [False, False], "team box", None),
+    ]
+    held = drawn[71.0].payload  # the slate's 13 just clear of the delay: the line score up keeps its point back
+    assert isinstance(held.bottom, LineScorePanel) and held.state.away.periods == (12,)
+    assert lines[-4]["panel"]["lines"] == ["UTA 12", "LAL 8"]  # so the record's line score stood, as drawn
+    for line in lines[-3:-1]:  # beside the and-one, then its free throw
+        away, home = line["score"]
+        colors = {str(away): GREEN if line["green"][0] else WHITE, str(home): GREEN if line["green"][1] else WHITE}
+        for profile in PanelProfile:
+            assert _numerals(drawn[line["monotonic"]], profile) == colors

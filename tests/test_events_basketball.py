@@ -10,6 +10,7 @@ from omni.core.enum import HomeAway
 from omni.domain.basketball import BySide, CallChange, PlayerCallChange
 from omni.domain.football import PlayTone
 from omni.events.basketball import (
+    BasketballCaption,
     CallReversed,
     CaptionLines,
     CaptionWords,
@@ -24,6 +25,8 @@ from omni.events.basketball import (
     TechnicalFoul,
     TimeoutTaken,
     Turnover,
+    points_scored,
+    scoring_side,
 )
 
 A, H = HomeAway.AWAY, HomeAway.HOME
@@ -56,10 +59,72 @@ def test_a_made_basket_features_its_scorer_then_its_assister() -> None:
     )
 
 
-@pytest.mark.parametrize("names", [("", None), ("A.Edwards", "")])
-def test_a_made_basket_names_real_players(names: tuple[str, str | None]) -> None:
+@pytest.mark.parametrize("names", [("", None, None), ("A.Edwards", "", None), ("A.Edwards", None, "")])
+def test_a_made_basket_names_real_players(names: tuple[str, str | None, str | None]) -> None:
     with pytest.raises(ValueError):
-        FieldGoalMade(side=H, shooter=names[0], value=ShotValue.TWO, assister=names[1])
+        FieldGoalMade(side=H, shooter=names[0], value=ShotValue.TWO, assister=names[1], fouler=names[2])
+
+
+@pytest.mark.parametrize("value, points", [(ShotValue.TWO, 2), (ShotValue.THREE, 3)])
+def test_an_and_one_drops_good_for_plus_foul_in_the_longest_form_each_lane_fits_whole(
+    value: ShotValue, points: int
+) -> None:
+    # "MIN: 2-POINT FG + FOUL" is 22 characters, one more than the quad's lane: its next form fits it.
+    and_one = FieldGoalMade(side=H, shooter="A.Edwards", value=value, assister="J.Randle", fouler="D.Clingan")
+    narrow = CaptionLines(f"MIN: {points}PT + FOUL", "A.Edwards (J.Randle asst.)")
+    assert and_one.words(CODES) == CaptionWords(
+        tone=PlayTone.SCORE,
+        headline=f"MIN: {points}PT FG + FOUL",
+        detail="A.Edwards (J.Randle asst.)",
+        narrow=(narrow, narrow),
+    )
+    plain = FieldGoalMade(side=H, shooter="A.Edwards", value=value).words(CODES)
+    assert plain.headline == f"MIN: {points}-POINT FG GOOD"  # a plain basket keeps its words
+
+
+def test_an_and_one_features_its_scorer_then_its_fouler_its_assister_named_in_the_detail() -> None:
+    and_one = FieldGoalMade(side=H, shooter="A.Edwards", value=ShotValue.TWO, assister="J.Randle", fouler="D.Clingan")
+    assert and_one.featured == (
+        FeaturedPlayer("A.Edwards", PlayerRole.SCORER),
+        FeaturedPlayer("D.Clingan", PlayerRole.FOULER),
+    )
+
+
+@pytest.mark.parametrize(
+    "caption, side",
+    [
+        (FieldGoalMade(side=H, shooter="A.Edwards", value=ShotValue.TWO, fouler="D.Clingan"), H),
+        (FreeThrows(side=A, shooter="S.Sharpe", made=1, attempted=2, game_made=1, game_attempted=2), A),
+        (FreeThrows(side=A, shooter="S.Sharpe", made=0, attempted=2, game_made=0, game_attempted=2), None),
+        (FreeThrow(side=H, shooter="A.Edwards", place=1, made=True, game_made=1, game_attempted=1), H),
+        (FreeThrow(side=H, shooter="A.Edwards", place=1, made=False, game_made=0, game_attempted=1), None),
+        (TechnicalFoul(side=A, shooter="A.Edwards", made=True, game_made=1, game_attempted=1), H),
+        (TechnicalFoul(side=A, shooter="A.Edwards", made=False, game_made=0, game_attempted=1), None),
+        (PersonalFoul(side=A, player="D.Clingan", count=2), None),
+        (Turnover(side=A, player="D.Clingan"), None),
+        (TimeoutTaken(side=H, left=5), None),
+    ],
+    ids=lambda value: type(value).__name__ if not isinstance(value, HomeAway | type(None)) else str(value),
+)
+def test_a_caption_scores_for_the_side_whose_points_it_tells(caption: BasketballCaption, side: HomeAway | None) -> None:
+    assert scoring_side(caption) is side
+
+
+@pytest.mark.parametrize(
+    "caption, points",
+    [
+        (FieldGoalMade(side=H, shooter="A.Edwards", value=ShotValue.TWO, fouler="D.Clingan"), 2),
+        (FieldGoalMade(side=H, shooter="A.Edwards", value=ShotValue.THREE), 3),
+        (FreeThrows(side=A, shooter="S.Sharpe", made=2, attempted=3, game_made=2, game_attempted=3), 2),
+        (FreeThrow(side=H, shooter="A.Edwards", place=1, made=True, game_made=1, game_attempted=1), 1),
+        (FreeThrow(side=H, shooter="A.Edwards", place=1, made=False, game_made=0, game_attempted=1), 0),
+        (TechnicalFoul(side=A, shooter="A.Edwards", made=True, game_made=1, game_attempted=1), 1),
+        (PersonalFoul(side=A, player="D.Clingan", count=2), 0),
+    ],
+    ids=lambda value: type(value).__name__ if not isinstance(value, int) else str(value),
+)
+def test_a_caption_puts_its_plays_points_on_the_board(caption: BasketballCaption, points: int) -> None:
+    assert points_scored(caption) == points
 
 
 @pytest.mark.parametrize(
