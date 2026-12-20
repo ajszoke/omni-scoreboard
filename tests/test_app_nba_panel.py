@@ -248,7 +248,7 @@ def test_a_player_who_fouled_out_with_no_foul_out_on_its_way_is_out_of_the_duel_
     card = _Card()
     card.up()
     view = _view(_OUT, live=live)
-    assert _duel(card, 0, 36 * 5, view) == [(0, "A.Away1"), (1, "A.Away2"), (2, None), (3, None), (4, None)]
+    assert _duel(card, 0, 48 * 5, view) == [(0, "A.Away1"), (1, "A.Away2"), (2, None), (3, None), (4, None)]
 
 
 _FOUL_OUT = FoulOut(side=A, player="A.Away0")
@@ -257,23 +257,27 @@ _FOUL_OUT = FoulOut(side=A, player="A.Away0")
 def test_a_player_stays_in_the_duel_until_his_foul_out_takes_the_panel() -> None:
     card = _Card()
     card.up()
-    assert _duel(card, 0, 36, PLAY) == [(0, "A.Away0")]  # the rotation from 0 s: line score, team box, players
-    card.panel.offer(_queued(_FOUL_OUT, T0 + 36 * S))
-    assert card.run(36, 84, _view(_OUT)) == [
-        (36, "FoulOut"),  # a whole turn
-        (48, "line score"),
-        (60, "team box"),
-        (72, "players 0"),  # without him: the duel starts over, the players below him a rank up
+    # The rotation from 0 s: the line score, the box score's two lines, then the players.
+    assert _duel(card, 0, 48, PLAY) == [(0, "A.Away0")]
+    card.panel.offer(_queued(_FOUL_OUT, T0 + 48 * S))
+    assert card.run(48, 108, _view(_OUT)) == [
+        (48, "FoulOut"),  # a whole turn
+        (60, "line score"),
+        (72, "team box"),
+        (84, "team box 2"),
+        (96, "players 0"),  # without him: the duel starts over, the players below him a rank up
     ]
-    assert _duel(card, 84, 120, _view(_OUT)) == [(1, "A.Away2")]
+    assert _duel(card, 108, 156, _view(_OUT)) == [(1, "A.Away2")]
 
 
 def test_a_foul_out_waiting_through_a_break_keeps_its_player_in_the_duel_until_it_is_dropped() -> None:
     card = _Card()
     card.up()
-    card.panel.offer(_queued(_FOUL_OUT, T0))  # a break shows no caption: it waits, to its latest start at 120 s
-    assert _duel(card, 0, 120, _view(_OUT, live=False)) == [(0, "A.Away0"), (1, "A.Away1"), (2, "A.Away2")]
-    assert _duel(card, 120, 168, _view(_OUT, live=False)) == [(0, "A.Away1")]  # dropped: it has had its turn
+    card.run(0, 24, _view(_OUT, live=False))  # the line score and the box score's first line: no showing yet
+    # A break shows no caption: it waits, to its latest start at 144 s, through three showings of the duel.
+    card.panel.offer(_queued(_FOUL_OUT, T0 + 24 * S))
+    assert _duel(card, 24, 144, _view(_OUT, live=False)) == [(0, "A.Away0"), (1, "A.Away1"), (2, "A.Away2")]
+    assert _duel(card, 144, 192, _view(_OUT, live=False)) == [(0, "A.Away1")]  # dropped: it has had its turn
     assert [missed.caption for missed in card.panel.missed()] == [_FOUL_OUT]
 
 
@@ -282,9 +286,9 @@ def test_a_foul_out_still_on_its_way_to_the_panel_keeps_its_player_in_the_duel()
     card = _Card()
     card.up()
     due = dataclasses.replace(_view(_OUT), foul_outs_due=frozenset({_FOUL_OUT}))
-    assert _duel(card, 0, 36, due) == [(0, "A.Away0")]
+    assert _duel(card, 0, 48, due) == [(0, "A.Away0")]
     other = dataclasses.replace(_view(_OUT), foul_outs_due=frozenset({FoulOut(side=H, player="A.Away0")}))
-    assert _duel(card, 36, 72, other) == [(0, "A.Away1")]  # another's: he's out, and the duel starts over
+    assert _duel(card, 48, 96, other) == [(0, "A.Away1")]  # another's: he's out, and the duel starts over
 
 
 def _away_shown(card: _Card, since: float) -> set[PlayerLine | None]:
@@ -295,19 +299,19 @@ def _away_shown(card: _Card, since: float) -> set[PlayerLine | None]:
 def test_a_players_showing_keeps_its_players_the_exclusion_starts_at_the_next_one() -> None:
     card = _Card()
     card.up()
-    card.run(0, 24, PLAY)
-    assert card.run(24, 30, PLAY) == [(24, "players 0")]
-    assert _away_shown(card, 24) == {_AWAY[0]}
-    card.run(30, 36, _view(_OUT))  # his sixth foul's lines, with no foul-out on its way: no swap mid-showing
-    assert _away_shown(card, 30) == {_OUT.away[0]}
-    assert _duel(card, 36, 72, _view(_OUT)) == [(0, "A.Away1")]
+    card.run(0, 36, PLAY)
+    assert card.run(36, 42, PLAY) == [(36, "players 0")]
+    assert _away_shown(card, 36) == {_AWAY[0]}
+    card.run(42, 48, _view(_OUT))  # his sixth foul's lines, with no foul-out on its way: no swap mid-showing
+    assert _away_shown(card, 42) == {_OUT.away[0]}
+    assert _duel(card, 48, 96, _view(_OUT)) == [(0, "A.Away1")]
 
 
 def test_a_teammate_sharing_a_fouled_out_players_short_name_stays_in_the_duel() -> None:
     twin = dataclasses.replace(_AWAY[2], name="A.Away0")
     card = _Card()
     card.up()
-    assert _duel(card, 0, 36 * 3, _view(BySide((*_OUT.away[:2], twin), _HOME))) == [
+    assert _duel(card, 0, 48 * 3, _view(BySide((*_OUT.away[:2], twin), _HOME))) == [
         (0, "A.Away1"),
         (1, "A.Away0"),
         (2, None),
@@ -318,28 +322,30 @@ def test_the_final_s_duel_ranks_every_player_and_the_team_box_counts_a_fouled_ou
     final = PanelView(live=False, timeout=False, lines=_OUT, shown=None, final=True)
     card = _Card()
     card.up()
-    assert _duel(card, 0, 36 * 3, final) == [(0, "A.Away0"), (1, "A.Away1"), (2, "A.Away2")]
+    assert _duel(card, 0, 48 * 3, final) == [(0, "A.Away0"), (1, "A.Away1"), (2, "A.Away2")]
     live = _Card()
     live.up()
-    live.run(0, 24, _view(_OUT))
+    live.run(0, 36, _view(_OUT))
     assert {bottom for at, bottom in live.shown if 12 <= at < 24} == {TeamBoxPanel.of(_OUT.away, _OUT.home)}
+    second = TeamBoxPanel.of(_OUT.away, _OUT.home, BoxLine.SECOND)  # his six fouls among the team's
+    assert {bottom for at, bottom in live.shown if 24 <= at < 36} == {second}
 
 
 def test_a_fouled_out_player_no_longer_counts_toward_the_longer_roster() -> None:
     card = _Card(BottomPanelQueue(PanelPolicy(player_ranks=9)))
     card.up()
     lines = BySide((_fouled_out(_AWAY[0]), *_AWAY[1:]), _AWAY[:2])
-    assert [rank for rank, _ in _duel(card, 0, 36 * 4, _view(lines))] == [0, 1, 0, 1]
+    assert [rank for rank, _ in _duel(card, 0, 48 * 4, _view(lines))] == [0, 1, 0, 1]
 
 
 def test_a_correction_back_to_five_fouls_puts_the_player_back_in_the_duel() -> None:
     card = _Card()
     card.up()
-    assert _duel(card, 0, 36, _view(_OUT)) == [(0, "A.Away1")]
+    assert _duel(card, 0, 48, _view(_OUT)) == [(0, "A.Away1")]
     corrected = BySide((_fouled_out(_AWAY[0], 5), *_AWAY[1:]), _HOME)
     # Back in the lines with no plus-minus changed, he takes his place in the order as the duel walks on.
-    assert _duel(card, 36, 36 * 5, _view(corrected)) == [(1, "A.Away1"), (2, "A.Away2"), (3, None), (4, None)]
-    assert _duel(card, 36 * 5, 36 * 6, _view(corrected)) == [(0, "A.Away0")]
+    assert _duel(card, 48, 48 * 5, _view(corrected)) == [(1, "A.Away1"), (2, "A.Away2"), (3, None), (4, None)]
+    assert _duel(card, 48 * 5, 48 * 6, _view(corrected)) == [(0, "A.Away0")]
 
 
 def test_through_a_timeout_the_stat_panels_rotate_and_without_lines_the_line_score_is_all() -> None:

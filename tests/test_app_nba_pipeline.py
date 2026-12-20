@@ -625,7 +625,7 @@ def _panels(
 ) -> list[tuple[float, str]]:
     """A card on the board for ``seconds``, a refresh and a confirmed frame each second: each change of its panel (after
     ``so_far``'s), as when (seconds since T0) and its words, a caption by its kind and the players it carries, the
-    players' panel by the away player it shows."""
+    players' panel by the away player it shows, any other by `_kind`."""
     changes: list[tuple[float, str]] = so_far if so_far is not None else []
     for _ in range(seconds):
         board.refresh(S)
@@ -637,7 +637,7 @@ def _panels(
             away = bottom.players.away
             word = f"players {bottom.rank} {away.name if away is not None else '-'}"
         else:
-            word = type(bottom).__name__
+            word = _kind(bottom)
         if not changes or changes[-1][1] != word:
             changes.append(((board.clock.now() - T0).total_seconds(), word))
     return changes
@@ -650,25 +650,30 @@ def test_a_sixth_foul_shows_as_a_foul_out_for_a_whole_turn_and_its_player_leaves
     board.players((1, A, _star(5)), (2, A, bench), (3, H, home))
     board.refresh(31 * S)
     board.show()
-    board.players((1, A, _star(6)))  # read at 31 s: his sixth foul, which clears the delay at 61 s
+    words = _panels(board, 12)
+    board.players((1, A, _star(6)))  # read at 43 s: his sixth foul, which clears the delay at 73 s
     board.slate(_state())
-    assert _panels(board, 80) == [
+    assert _panels(board, 92, so_far=words) == [
         (32, "LineScorePanel"),
         (43, "TeamBoxPanel"),
-        (55, "players 0 A.Star"),  # his sixth foul clears the delay at 61 s: the showing keeps him
-        (67, "FoulOut A.Star"),  # a whole turn, his line with its six fouls for the second half
-        (79, "LineScorePanel"),
-        (91, "TeamBoxPanel"),
-        (103, "players 0 A.Bench"),  # the caption has had its turn: he's out, and the duel starts over
+        (55, "TeamBoxPanel 2"),
+        (67, "players 0 A.Star"),  # his sixth foul clears the delay at 73 s: the showing keeps him
+        (79, "FoulOut A.Star"),  # a whole turn, his line with its six fouls for the second half
+        (91, "LineScorePanel"),
+        (103, "TeamBoxPanel"),
+        (115, "TeamBoxPanel 2"),
+        (127, "players 0 A.Bench"),  # the caption has had its turn: he's out, and the duel starts over
     ]
     assert board.pipeline._live[_game().id].panel.up() is None
     assert _fouls(board) == BySide(6, 0)  # the sixth counts toward the team's fouls as any foul does
     board.run(20)
     assert board.bottom() == TeamBoxPanel.of((_star(6), bench), (home,))  # the team's box still counts his line
+    board.run(12)
+    assert board.bottom() == TeamBoxPanel.of((_star(6), bench), (home,), BoxLine.SECOND)  # his six fouls among them
     board.slate(_state(FINAL, period=4, clock=None, scores=(101, 99)))
     board.refresh(S)
     board.refresh(30 * S)
-    assert [word for _, word in _panels(board, 36, "final", 5)][-1] == "players 0 A.Star"  # the final's duel has him
+    assert [word for _, word in _panels(board, 48, "final", 5)][-1] == "players 0 A.Star"  # the final's duel has him
 
 
 def test_a_foul_out_held_with_an_and_one_keeps_its_player_in_the_duel_until_it_has_had_its_turn() -> None:
@@ -680,27 +685,30 @@ def test_a_foul_out_held_with_an_and_one_keeps_its_player_in_the_duel_until_it_h
     board.refresh(31 * S)
     board.show()
     board.slate(_state(scores=(10, 10)))  # 31 s: the score first
-    words = _panels(board, 5)
-    board.players((1, A, _star(6)), (3, H, _line("H.Shooter", 1)))  # 36 s: the basket, and the sixth foul it drew
+    words = _panels(board, 17)
+    board.players((1, A, _star(6)), (3, H, _line("H.Shooter", 1)))  # 48 s: the basket, and the sixth foul it drew
     board.slate(_state(scores=(10, 10)))
-    _panels(board, 40, so_far=words)  # his line clears the delay at 66 s, its foul-out still held
+    _panels(board, 40, so_far=words)  # his line clears the delay at 78 s, its foul-out still held
     assert board.pipeline._live[_game().id].deriver.foul_outs_held == (FoulOut(side=A, player="A.Star"),)
-    board.players((3, H, player("H.Shooter", 0, 1, 2, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0)))  # 76 s: the free throw
+    board.players((3, H, player("H.Shooter", 0, 1, 2, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0)))  # 88 s: the free throw
     board.slate(_state(scores=(10, 11)))
-    _panels(board, 75, so_far=words)
+    _panels(board, 99, so_far=words)
     assert words == [
         (32, "LineScorePanel"),
         (43, "TeamBoxPanel"),
-        (55, "players 0 A.Star"),
-        (67, "LineScorePanel"),
-        (79, "TeamBoxPanel"),
-        (91, "players 1 A.Bench"),  # he's still in: the duel walks on to its next rank
-        (103, "LineScorePanel"),
-        (109, "FieldGoalMade"),  # all three cleared at 106 s: told apart, the foul-out its own news
-        (115, "FoulOut A.Star"),
-        (127, "FreeThrow"),
-        (133, "TeamBoxPanel"),
-        (145, "players 0 A.Bench"),  # now he's out
+        (55, "TeamBoxPanel 2"),
+        (67, "players 0 A.Star"),
+        (79, "LineScorePanel"),
+        (91, "TeamBoxPanel"),
+        (103, "TeamBoxPanel 2"),
+        (115, "players 1 A.Bench"),  # he's still in: the duel walks on to its next rank
+        (121, "FieldGoalMade"),  # all three cleared at 118 s: told apart, the foul-out its own news
+        (127, "FoulOut A.Star"),
+        (139, "FreeThrow"),
+        (145, "LineScorePanel"),
+        (157, "TeamBoxPanel"),
+        (169, "TeamBoxPanel 2"),
+        (181, "players 0 A.Bench"),  # now he's out
     ]
 
 
@@ -711,7 +719,7 @@ def test_a_player_fouled_out_before_the_board_began_watching_never_shows_in_its_
     board.players((1, A, _star(6)), (2, A, bench), (3, H, home[0]), (4, H, home[1]), period=3, clock=3000)  # baseline
     board.refresh(31 * S)
     board.show()
-    words = [word for _, word in _panels(board, 36 * 3)]
+    words = [word for _, word in _panels(board, 48 * 3)]
     assert [word for word in words if word.startswith("players")] == [
         "players 0 A.Bench",
         "players 1 -",
