@@ -46,6 +46,7 @@ It keeps no clock of its own; every moment it reports is a read's arrival. Betwe
 - **the fouls pending**: each personal foul (not an offensive one) waits to be claimed by the other side's trip
   until a later basket, the next period, or 20 s of game clock.
 - **a basket waiting for its assist**, for one lines read, and the last basket made, for an and-one.
+- **a possible and-one**: a basket held with a foul by the other side at its moment, until the shooter's next change.
 - **the slates since the last lines read**, which can order two teams' baskets in the next one.
 
 How the captions are told:
@@ -54,6 +55,15 @@ How the captions are told:
   the same read names the assister when the team has exactly one basket and one assist there; with no assist, the
   basket waits one lines read for a late one. A basket taken back is no caption; one moved to a teammate in the
   same read is no new basket, though a basket still waiting for its assist moves with it.
+- **An and-one** is told as one caption, the basket's with its fouler (``MIN: 2PT FG + FOUL``), and only when the
+  data leaves no doubt. A side's lone basket, with no basket by the other side and no turnover in its read, is held
+  with the other side's personal foul (not an offensive one) when that is the only foul in the read; or in the next
+  read, if the basket waited for its assist there with the clock unmoved since. The shooter's own lone free throw,
+  as the and-one's (the last basket theirs, just before), claiming that foul, makes one caption of them, told just
+  before the free throw, which keeps its own. Anything else tells the two as they'd have been told: a lines read
+  with a change and none of the shooter's free throws, two free throws, the clock run past the and-one's window, the
+  next period, or the final. A foul by the other side read before the basket is told as it's read, and never joins
+  it.
 - **A free throw** that lands alone in its read is told as it lands (`FreeThrow`), numbered among its shooter's
   free throws on the trip. Once two of a trip's free throws land in one read, the whole trip is held and told when
   it ends, one `FreeThrows` a shooter, counting every free throw of the trip, those told already among them.
@@ -85,7 +95,7 @@ How the captions are told:
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum, IntEnum
 
 from omni.core.clock import MonotonicTime
@@ -217,6 +227,7 @@ class HeldReason(StrEnumMixin, str, Enum):
     FOUL_CHECK = "foul_check"  # a free throw with no foul behind it yet: a technical's, unless a foul turns up
     FREE_THROW_GROUP = "free_throw_group"  # a trip whose free throws landed together, held whole until it ends
     CHALLENGE = "challenge"  # a won challenge waiting one lines read for its call change
+    AND_ONE = "and_one"  # a basket and a foul by the other side at its moment, waiting for the shooter's free throw
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -337,6 +348,29 @@ class _Basket:
 
     def caption(self, assister: str | None = None) -> FieldGoalMade:
         return FieldGoalMade(side=self.side, shooter=self.name, value=self.value, assister=assister)
+
+
+@dataclass(slots=True)
+class _AndOne:
+    """A basket held with the other side's foul at its moment until the shooter's next change: the basket, its
+    assister once known (``assist_open`` while a late one may still come), the foul's caption, where it was seen and
+    its entry among the fouls pending, the lines read it was formed in, and how many lines reads with a change there
+    had been by then."""
+
+    basket: _Basket
+    assister: RosterLine | None
+    assist_open: bool
+    fouler: PlayerKey
+    foul: PersonalFoul
+    foul_seen: _Seen
+    pending: _Foul
+    read: int
+    since: int
+
+    def caption(self) -> FieldGoalMade:
+        """The basket and its foul as one."""
+        assister = self.assister.line.name if self.assister is not None else None
+        return replace(self.basket.caption(assister), fouler=self.foul.player)
 
 
 @dataclass(frozen=True, slots=True)
@@ -581,6 +615,7 @@ class BasketballFeedDeriver:
         self._last_trip: _Trip | None = None
         self._fouls: list[_Foul] = []
         self._waiting: list[_Basket] = []
+        self._and_ones: list[_AndOne] = []
         self._last_basket: _LastBasket | None = None
         self._slates: list[BasketballGameState] = []
         self._final = False
@@ -625,6 +660,10 @@ class BasketballFeedDeriver:
         if self._challenge is not None:
             self._tell_challenge(None, out)
         self._fouls = [foul for foul in self._fouls if not self._beyond(foul.seen.period, foul.seen.tenths)]
+        for and_one in [
+            each for each in self._and_ones if self._beyond(each.basket.seen.period, each.basket.seen.tenths)
+        ]:
+            self._apart(and_one, out)
         if self._trip is not None and self._beyond(self._trip.period, self._trip.tenths):
             self._close(out)
 
@@ -749,7 +788,7 @@ class BasketballFeedDeriver:
         ]
         if any(change.moved for change in changes):
             self._changed_reads += 1
-        self._moves(changes)
+        self._moves(changes, out)
         reversals = [(change, kind) for change in changes if (kind := _reversal(change)) is not None]
         points = BySide(
             sum(2 * c.fg + max(c.threes, 0) for c in changes if c.side is HomeAway.AWAY and c.fg > 0),
@@ -762,17 +801,22 @@ class BasketballFeedDeriver:
             return _Seen(read.at, read.period, read.clock, ranks[(kind, key, n)])
 
         scorers = {change.key for change in changes if change.fg > 0}
-        self._assists(changes, scorers, out)
+        self._assists(changes, scorers, read, seen, out)
         self._baskets(changes, seen, out)
         if scorers:
             self._fouls.clear()  # a basket since a foul ends its chance of free throws
+        held = {and_one.fouler: and_one for and_one in self._and_ones if and_one.read == self._lines_reads}
         for change in changes:
             for n in range(max(change.fouls, 0)):
+                out.fouls.append(FoulCall(side=change.side, period=read.period))
+                and_one = held.get(change.key)
+                if and_one is not None:  # held with the basket at its moment: its one foul in the read
+                    self._fouls.append(and_one.pending)
+                    continue
                 count = change.roster.line.fouls - change.fouls + n + 1
                 foul_seen = seen(_Play.FOUL, change.key, n)
                 foul = PersonalFoul(side=change.side, player=change.name, count=count)
                 out.tell(foul, foul_seen, players=self._lines_of(change.key))
-                out.fouls.append(FoulCall(side=change.side, period=read.period))
                 if change.turnovers <= 0:  # an offensive foul gives no free throws
                     self._fouls.append(_Foul(change.side, foul_seen))
         self._turnovers(changes, seen, out)
@@ -793,6 +837,8 @@ class BasketballFeedDeriver:
         ]
         ends = bool(scorers) or any(change.turnovers > 0 for change in changes)
         self._free_throws(shots, scorers, ends, read, out)
+        for and_one in [each for each in self._and_ones if each.since < self._changed_reads]:
+            self._apart(and_one, out)  # a change came, and not the shooter's free throw
         if self._final:
             self._flush(out)
 
@@ -801,22 +847,28 @@ class BasketballFeedDeriver:
         for basket in self._waiting:
             self._tell_basket(basket, None, out)
         self._waiting.clear()
+        for and_one in list(self._and_ones):
+            self._apart(and_one, out)
         if self._trip is not None:
             self._close(out)
 
-    def _moves(self, changes: list[_Change]) -> None:
+    def _moves(self, changes: list[_Change], out: _Out) -> None:
         """Take out credit moved from one player to another, so it reads as no new play.
 
-        A basket moved to a teammate is no new basket; a basket still waiting for its assist moves with it. Free
+        A basket moved to a teammate is no new basket; a basket still waiting for its assist, or held for an and-one,
+        moves with it. One taken back before it was told is no caption, and a foul held with it is told alone. Free
         throws moved to another player are no new free throws, and a turnover or a steal moved to a teammate no new
         one.
         """
         for loser in (change for change in changes if change.fg < 0):
             gainer = next((c for c in changes if c.side is loser.side and c.fg > 0), None)
-            waiting = next((basket for basket in self._waiting if basket.shooter == loser.key), None)
+            held = [*self._waiting, *(and_one.basket for and_one in self._and_ones)]
+            waiting = next((basket for basket in held if basket.shooter == loser.key), None)
             if gainer is None:
-                if waiting is not None:
+                if waiting in self._waiting:
                     self._waiting.remove(waiting)  # taken back before it was told
+                elif waiting is not None:
+                    self._apart(next(each for each in self._and_ones if each.basket is waiting), out, basket=False)
                 continue
             if waiting is not None:
                 waiting.shooter, waiting.name = gainer.key, gainer.name
@@ -858,21 +910,80 @@ class BasketballFeedDeriver:
                 plays[i] = play
         return {(kind, change.key, n): float(rank) for rank, (_, kind, n, change) in enumerate(plays)}
 
-    def _assists(self, changes: Sequence[_Change], scorers: set[PlayerKey], out: _Out) -> None:
-        """Tell the baskets that waited a read for their assist, with one if it came."""
+    def _assists(
+        self, changes: Sequence[_Change], scorers: set[PlayerKey], read: LinesRead, seen: _SeenFor, out: _Out
+    ) -> None:
+        """Tell the baskets that waited a read for their assist, with one if it came; and settle the assist of a
+        basket held for an and-one. A basket waiting with the clock unmoved since, in a read with no basket or
+        turnover and the other side's one foul, is held with that foul instead (`_AndOne`)."""
+        for and_one in self._and_ones:
+            if and_one.assist_open and and_one.read < self._lines_reads:
+                and_one.assist_open = False
+                if not any(change.side is and_one.basket.side and change.key in scorers for change in changes):
+                    and_one.assister = self._assister(changes, and_one.basket)
         waiting, self._waiting = self._waiting, []
+        quiet = not scorers and not any(change.turnovers > 0 for change in changes)
+        tenths = read.clock.tenths if read.clock is not None else None
         for basket in waiting:
             side_scored = any(change.side is basket.side and change.key in scorers for change in changes)
-            self._tell_basket(basket, None if side_scored else self._assister(changes, basket), out)
+            assister = None if side_scored else self._assister(changes, basket)
+            fouler = self._lone_foul(changes, other_side(basket.side))
+            moment = (basket.seen.period, basket.seen.tenths) == (read.period, tenths) and tenths is not None
+            if quiet and moment and fouler is not None:
+                self._hold_and_one(basket, assister, False, fouler, seen)
+            else:
+                self._tell_basket(basket, assister, out)
 
     @staticmethod
-    def _assister(changes: Sequence[_Change], basket: _Basket) -> _Change | None:
+    def _assister(changes: Sequence[_Change], basket: _Basket) -> RosterLine | None:
         """The teammate credited with ``basket``'s assist: the side's one assist in the read, if it has exactly
         one, and not the shooter's own."""
         assists = [change for change in changes if change.side is basket.side and change.assists > 0]
         if len(assists) != 1 or assists[0].assists != 1 or assists[0].key == basket.shooter:
             return None
-        return assists[0]
+        return assists[0].roster
+
+    @staticmethod
+    def _lone_foul(changes: Sequence[_Change], side: HomeAway) -> _Change | None:
+        """The read's one personal foul, when it is ``side``'s and not an offensive foul: the foul an and-one's basket
+        could have drawn. Any other foul in the read, by either side, leaves it none."""
+        fouls = [change for change in changes if change.fouls > 0]
+        if len(fouls) != 1 or fouls[0].side is not side or fouls[0].fouls != 1 or fouls[0].turnovers > 0:
+            return None
+        return fouls[0]
+
+    def _hold_and_one(
+        self, basket: _Basket, assister: RosterLine | None, assist_open: bool, fouler: _Change, seen: _SeenFor
+    ) -> None:
+        """Hold ``basket`` with ``fouler``'s foul in this read until the shooter's next change (`_AndOne`)."""
+        foul_seen = seen(_Play.FOUL, fouler.key, 0)
+        foul = PersonalFoul(side=fouler.side, player=fouler.name, count=fouler.roster.line.fouls)
+        pending = _Foul(fouler.side, foul_seen)
+        held = _AndOne(
+            basket, assister, assist_open, fouler.key, foul, foul_seen, pending, self._lines_reads, self._changed_reads
+        )
+        self._and_ones.append(held)
+
+    def _apart(self, and_one: _AndOne, out: _Out, *, basket: bool = True) -> None:
+        """Tell an and-one that wasn't as it would have been told: its basket (unless taken back), then its foul."""
+        self._and_ones.remove(and_one)
+        if basket:
+            self._tell_basket(and_one.basket, and_one.assister, out)
+        after = and_one.basket.seen if basket else None
+        out.tell(and_one.foul, and_one.foul_seen, after=after, players=self._lines_of(and_one.fouler))
+
+    def _join(self, shooter: _Shooter, shots: int, out: _Out) -> None:
+        """A shooter's free throw landing as an and-one's: with the basket held for it, one free throw claiming its
+        foul makes one caption of the two (told before the free throw); anything else tells them apart."""
+        and_one = next((each for each in self._and_ones if each.basket.shooter == shooter.key), None)
+        if and_one is None:
+            return
+        if shots != 1 or shooter.foul is not and_one.pending:
+            self._apart(and_one, out)
+            return
+        self._and_ones.remove(and_one)
+        players = self._lines_of(shooter.key, and_one.fouler)
+        out.tell(and_one.caption(), and_one.basket.seen, after=and_one.foul_seen, players=players)
 
     def _turnovers(self, changes: Sequence[_Change], seen: _SeenFor, out: _Out) -> None:
         """Tell the read's turnovers, each side's paired with the other side's steal when it has just the one
@@ -890,13 +1001,13 @@ class BasketballFeedDeriver:
                 turnover = Turnover(side=stealer.side, player=change.name, stealer=stealer.name)
                 out.tell(turnover, at, players=self._lines_of(stealer.key, change.key))
 
-    def _tell_basket(self, basket: _Basket, assister: _Change | None, out: _Out) -> None:
+    def _tell_basket(self, basket: _Basket, assister: RosterLine | None, out: _Out) -> None:
         """Tell a basket, with its assister when one is credited, and both players' lines."""
         if assister is None:
             out.tell(basket.caption(), basket.seen, players=self._lines_of(basket.shooter))
             return
         players = self._lines_of(basket.shooter, assister.key)
-        out.tell(basket.caption(assister.name), basket.seen, players=players)
+        out.tell(basket.caption(assister.line.name), basket.seen, players=players)
 
     def _lines_of(self, *keys: PlayerKey) -> tuple[PlayerLine, ...]:
         """The players' lines as the latest lines read had them: the read telling a play, or the last before it."""
@@ -925,7 +1036,12 @@ class BasketballFeedDeriver:
                     self._tell_basket(basket, None, out)  # several at once: no assist can be told apart
                 continue
             basket = baskets[0]
-            if any(change.side is side and change.assists > 0 for change in changes):
+            assisted = any(change.side is side and change.assists > 0 for change in changes)
+            fouler = self._lone_foul(changes, other_side(side))
+            alone = not any(change.side is not side and change.fg > 0 for change in changes)
+            if fouler is not None and alone and not any(change.turnovers > 0 for change in changes):
+                self._hold_and_one(basket, self._assister(changes, basket), not assisted, fouler, seen)
+            elif assisted:
                 self._tell_basket(basket, self._assister(changes, basket), out)
             else:
                 self._waiting.append(basket)
@@ -1000,6 +1116,7 @@ class BasketballFeedDeriver:
                 if self._and_one(shooter.key, trip):
                     shooter.cover = _Cover.AND_ONE
                     shooter.foul = self._claim(trip.side)
+                    self._join(shooter, len(new.shots), out)
                 else:
                     self._cover(trip, shooter, out)
             elif shooter.cover is _Cover.TECHNICAL:
@@ -1090,6 +1207,13 @@ class BasketballFeedDeriver:
 
     def _held(self) -> list[HeldCaption]:
         held = [HeldCaption(reason=HeldReason.ASSIST, caption=b.caption(), seen_at=b.seen.at) for b in self._waiting]
+        for and_one in self._and_ones:
+            assister = and_one.assister.line.name if and_one.assister is not None else None
+            basket = and_one.basket
+            held.append(
+                HeldCaption(reason=HeldReason.AND_ONE, caption=basket.caption(assister), seen_at=basket.seen.at)
+            )
+            held.append(HeldCaption(reason=HeldReason.AND_ONE, caption=and_one.foul, seen_at=and_one.foul_seen.at))
         trip = self._trip
         if trip is not None:
             for shooter in trip.shooters.values():

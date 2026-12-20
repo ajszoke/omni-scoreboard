@@ -26,6 +26,7 @@ from omni.cards.basketball import (
     BasketballGameCardPayload,
     BasketballPregameCardPayload,
     BestPlayers,
+    BlankPanel,
     BottomPanel,
     CaptionPanel,
     LineScorePanel,
@@ -735,6 +736,16 @@ SPECIMENS: tuple[Specimen, ...] = (
     ),
     *_QUAD_PREGAMES,
     Specimen("live-line-score", game_card(_LINE_SCORE), T),
+    # MIN's score just rose, its play not yet captioned: green from the rise, over the line score, on every board; and
+    # over a panel left blank, a play that went stale against it cleared.
+    Specimen("live-just-scored", game_card(replace(_LINE_SCORE, just_scored=BySide(False, True))), T, moments=_ONE),
+    Specimen(
+        "live-stale-cleared",
+        game_card(replace(_LINE_SCORE, bottom=BlankPanel(), just_scored=BySide(False, True))),
+        T,
+        profiles=_NO_SINGLE,
+        moments=_ONE,
+    ),
     # The detail scrolls on the stack, so its second half is drawn where the line is back at its head: 31 s in,
     # the second half of the card's third turn.
     Specimen(
@@ -908,6 +919,14 @@ SPECIMENS: tuple[Specimen, ...] = (
     ),
     _with_players("live-steal-stats", Turnover(side=H, player="D.Clingan", stealer="N.Reid"), _REID_STEAL, _CLINGAN_TO),
     _with_players("live-turnover-stats", Turnover(side=A, player="D.Clingan"), _CLINGAN_TO),
+    # An and-one: the basket with the foul it drew, its headline's GOOD given over to + FOUL; the scorer, green,
+    # over the fouler, red, for the second half.
+    _with_players(
+        "live-and-one",
+        FieldGoalMade(side=H, shooter="A.Edwards", value=ShotValue.TWO, assister="N.Reid", fouler="D.Clingan"),
+        _EDWARDS,
+        _CLINGAN,
+    ),
     _with_players(
         "live-and-one-stats",
         FreeThrows(side=H, shooter="A.Edwards", made=1, attempted=1, game_made=7, game_attempted=7),

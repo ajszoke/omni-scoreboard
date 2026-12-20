@@ -1,6 +1,7 @@
 """The observed scoring run, sample by sample: on with 6 points from two observed deltas while the other side's score
-stands, within 120 s of game clock from its baseline, off 24 released seconds after its newest delta, hidden while the
-game is late and close, and ended, with its reason, by everything that breaks the samples' story."""
+stands, within 120 s of game clock from its baseline, recomputed from every sample, off 24 released seconds after its
+newest delta, hidden while the game is late and close, and ended, with its reason, by everything that breaks the
+samples' story; an answer keeps it on one turn, and three scoring changes since it went on decide it afresh."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import pytest
 
 from omni.core.clock import MonotonicTime
 from omni.core.enum import HomeAway
-from omni.domain.basketball import BasketballGameState, BasketballPhase, BasketballSide, GameClock, ScoringRun
+from omni.domain.basketball import BasketballGameState, BasketballPhase, BasketballSide, BySide, GameClock, ScoringRun
 from omni.events.basketball_run import RunPolicy, RunReset, RunSample, ScoringRunTracker
 
 A, H = HomeAway.AWAY, HomeAway.HOME
@@ -60,8 +61,8 @@ class _Game:
         """The newest sample's release: the moment the board shows it."""
         return MonotonicTime(self.arrived + LAG)
 
-    def run(self, later: float = 0.0) -> ScoringRun | None:
-        return self.tracker.run(MonotonicTime(self.now.seconds + later))
+    def run(self, later: float = 0.0, scores: BySide[int] | None = None) -> ScoringRun | None:
+        return self.tracker.run(MonotonicTime(self.now.seconds + later), scores)
 
 
 def _six_nothing(game: _Game, *, from_clock: int = 4000) -> None:
@@ -219,9 +220,11 @@ def test_late_and_close_reads_only_a_game_in_play_with_a_clock() -> None:
 def test_the_other_side_scoring_ends_it_and_starts_its_own_from_the_sample_before() -> None:
     game = _Game()
     _six_nothing(game)
-    assert game.score(22, 26, 3500) is RunReset.ANSWERED and game.run() is None
+    assert game.score(22, 26, 3500) is RunReset.ANSWERED
+    assert game.run() == ScoringRun(team=H, scored=6, allowed=2, span_seconds=50)  # the answer's turn
     game.score(25, 26, 3400)
-    game.score(26, 26, 3300)  # a free throw, separately observed
+    assert game.run() == ScoringRun(team=H, scored=6, allowed=5, span_seconds=60)
+    game.score(26, 26, 3300)  # a free throw, separately observed: the third change, and the away side's run is on
     assert game.run() == ScoringRun(team=A, scored=6, allowed=0, span_seconds=40)
 
 
@@ -230,7 +233,6 @@ def test_the_other_side_scoring_ends_it_and_starts_its_own_from_the_sample_befor
     [
         (19, 26, 3600, RunReset.SCORE_FELL),  # a correction
         (20, 25, 3600, RunReset.SCORE_FELL),
-        (22, 28, 3600, RunReset.BOTH_SCORED),  # in an order the feed can't tell
         (20, 26, 3800, RunReset.CLOCK_ROSE),  # a revision
     ],
 )
@@ -239,6 +241,15 @@ def test_what_breaks_the_samples_story_ends_the_run(away: int, home: int, clock:
     _six_nothing(game)
     assert game.score(away, home, clock) is reason and game.run() is None
     game.score(away, home + 3, clock - 100)  # the sample that broke it is the new baseline: one delta since
+    assert game.run() is None
+
+
+def test_both_sides_scoring_between_two_samples_ends_it_as_an_answer_does_with_the_totals() -> None:
+    game = _Game()
+    _six_nothing(game)
+    assert game.score(22, 28, 3600) is RunReset.BOTH_SCORED  # in an order the feed can't tell
+    assert game.run() == ScoringRun(team=H, scored=8, allowed=2, span_seconds=40)  # what each scored since 4000
+    game.score(22, 31, 3500)  # the fresh baseline is the sample that broke it: one delta since, and a third change
     assert game.run() is None
 
 
@@ -321,6 +332,132 @@ def test_an_end_with_no_run_under_way_says_nothing() -> None:
     assert game.score(22, 20, 3900) is None
 
 
+# --- what it shows: recomputed, answered, decided afresh ------------------------------------------------------
+
+
+def test_what_a_run_on_shows_is_recomputed_from_every_sample_its_span_running_on_with_the_clock() -> None:
+    game = _Game()
+    _six_nothing(game)
+    assert game.run() == ScoringRun(team=H, scored=6, allowed=0, span_seconds=30)
+    game.score(20, 26, 3600)  # no score: the clock ran 10 s, and so does how long it has gone 6-0
+    assert game.run() == ScoringRun(team=H, scored=6, allowed=0, span_seconds=40)
+    game.score(20, 26, 3600)  # a stopped clock
+    assert game.run() == ScoringRun(team=H, scored=6, allowed=0, span_seconds=40)
+    game.score(20, 28, 3550)
+    assert game.run() == ScoringRun(team=H, scored=8, allowed=0, span_seconds=45)
+
+
+def test_a_run_never_leads_the_score_the_card_shows() -> None:
+    game = _Game()
+    _six_nothing(game)
+    assert game.run(scores=BySide(20, 23)) is None  # the second three held back: 3-0 isn't a run
+    assert game.run(scores=BySide(20, 26)) == ScoringRun(team=H, scored=6, allowed=0, span_seconds=30)
+    game.score(20, 28, 3600)
+    assert game.run(scores=BySide(20, 26)) == ScoringRun(team=H, scored=6, allowed=0, span_seconds=40)
+
+
+def test_an_answer_keeps_the_run_on_one_turn_as_the_interval_it_is_and_a_second_answer_reads_on() -> None:
+    game = _Game()
+    _six_nothing(game)
+    assert game.score(22, 26, 3600) is RunReset.ANSWERED
+    shown = game.now
+    assert game.run() == ScoringRun(team=H, scored=6, allowed=2, span_seconds=40)  # MIN 6-2: its turn starts
+    assert game.tracker.next_change(shown) == MonotonicTime(shown.seconds + 12)
+    game.score(24, 26, 3550)  # a second answer, 5 s on: recomputed in place
+    assert game.run() == ScoringRun(team=H, scored=6, allowed=4, span_seconds=45)
+    game.score(24, 26, 3500)  # the clock runs on in it too
+    assert game.run(1.9) == ScoringRun(team=H, scored=6, allowed=4, span_seconds=50)
+    assert game.run(2.0) is None  # 12 s from the answer's first showing
+    assert game.tracker.next_change(MonotonicTime(shown.seconds + 12)) is None
+
+
+def test_an_answers_turn_starts_when_the_card_first_shows_the_answer() -> None:
+    game = _Game()
+    _six_nothing(game)
+    game.score(22, 26, 3600)
+    assert game.run(scores=BySide(20, 26)) == ScoringRun(team=H, scored=6, allowed=0, span_seconds=40)  # held back
+    assert game.tracker.next_change(game.now) is None  # it waits for the card's score to move on
+    assert game.run(30.0, BySide(20, 26)) is not None  # however long the answer is held, the run stays as it was
+    assert game.run(8.0, BySide(22, 26)) == ScoringRun(team=H, scored=6, allowed=2, span_seconds=40)
+    assert game.run(19.9) is not None and game.run(20.0) is None  # one turn from there
+
+
+def test_an_answer_that_catches_the_run_up_takes_it_off_at_once() -> None:
+    game = _Game()
+    _six_nothing(game)
+    assert game.score(26, 26, 3600) is RunReset.ANSWERED and game.run() is None  # 6-6: no run either way
+
+
+def test_the_answering_sides_own_run_outranks_the_answers_turn() -> None:
+    game = _Game()
+    _six_nothing(game)
+    game.score(23, 26, 3600)
+    assert game.run() == ScoringRun(team=H, scored=6, allowed=3, span_seconds=40)
+    game.score(26, 26, 3550)  # caught up, and 6 from two deltas from 3:00 on
+    assert game.run() == ScoringRun(team=A, scored=6, allowed=0, span_seconds=15)
+
+
+def test_a_run_already_off_gets_no_turn_for_an_answer() -> None:
+    game = _Game(fresh_for=None)
+    _six_nothing(game)
+    assert game.score(22, 26, 3600, after=25.0) is RunReset.ANSWERED  # 25 s on: off by its hold
+    assert game.run() is None
+
+
+def test_an_answer_past_the_window_doesnt_extend_the_turn_and_a_late_own_score_takes_it_off() -> None:
+    game = _Game()
+    game.score(20, 20, 4000)
+    game.score(20, 23, 3900)
+    game.score(20, 26, 3800)
+    game.score(22, 26, 3000)  # an answer 100 s of game clock from the baseline: within the window
+    assert game.run() == ScoringRun(team=H, scored=6, allowed=2, span_seconds=100)
+    game.score(22, 28, 2700)  # the run's own score, 130 s from it: past the window, so no longer the same run
+    assert game.run() is None
+
+
+def test_any_other_end_takes_an_answered_run_off_at_once() -> None:
+    game = _Game()
+    _six_nothing(game)
+    game.score(22, 26, 3600)
+    assert game.run() is not None
+    assert game.score(22, 26, 3700) is RunReset.CLOCK_ROSE and game.run() is None  # the answering side's run ends
+    game = _Game()
+    _six_nothing(game)
+    game.score(22, 26, 3600)
+    assert game.run() is not None
+    game.tracker.outage()
+    assert game.run() is None
+
+
+def test_three_scoring_changes_since_a_run_went_on_decide_it_afresh_and_its_own_score_goes_on_counting_anew() -> None:
+    game = _Game()
+    _six_nothing(game)  # on at 6-0
+    game.score(20, 28, 3650)  # one
+    game.score(20, 30, 3600)  # two
+    game.score(20, 32, 3550)  # three: a fresh decision, and the tracker's run is still on
+    assert game.run() == ScoringRun(team=H, scored=12, allowed=0, span_seconds=45)
+    assert game.score(22, 32, 3500) is RunReset.ANSWERED  # one since the fresh decision: the answer gets its turn
+    assert game.run() == ScoringRun(team=H, scored=12, allowed=2, span_seconds=50)
+
+
+@pytest.mark.parametrize(
+    "scores",
+    [
+        ((20, 28), (20, 30), (22, 30)),  # two of its own, then an answer
+        ((22, 26), (23, 26), (23, 28)),  # an answer and its and-one, then its own
+    ],
+    ids=["answered-third", "own-third"],
+)
+def test_the_third_scoring_change_decides_afresh_and_an_answer_gets_no_turn_from_it(
+    scores: tuple[tuple[int, int], ...],
+) -> None:
+    game = _Game()
+    _six_nothing(game)
+    for i, (away, home) in enumerate(scores, start=1):
+        game.score(away, home, 3700 - 50 * i)
+    assert game.run() is None  # the tracker's own run, as it stands, is 2 or 3 from one delta
+
+
 # --- what it's handed -----------------------------------------------------------------------------------------
 
 
@@ -349,6 +486,8 @@ def test_a_sample_clears_the_delay_no_earlier_than_it_arrived() -> None:
         {"window": timedelta(0)},
         {"gap": -S},
         {"hold": timedelta(0)},
+        {"answer_turn": timedelta(0)},
+        {"restart_after": 0},
         {"late_margin": -1},
     ],
 )

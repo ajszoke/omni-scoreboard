@@ -207,7 +207,7 @@ def _panel_words(bottom: BottomPanel) -> str:
         return type(bottom.caption).__name__
     if isinstance(bottom, PlayerLinesPanel):
         return f"players #{bottom.rank + 1}"
-    return {"LineScorePanel": "line score", "TeamBoxPanel": "team box"}[type(bottom).__name__]
+    return {"LineScorePanel": "line score", "TeamBoxPanel": "team box", "BlankPanel": "blank"}[type(bottom).__name__]
 
 
 class _Drawn(RendererRegistry):
