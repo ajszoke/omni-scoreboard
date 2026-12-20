@@ -25,6 +25,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
 
 from omni.cards.base import LayoutSupport, ScoreboardCard
 from omni.core.enum import PanelProfile
@@ -54,6 +55,7 @@ __all__ = [
     "BasketballPregameCardPayload",
     "BestPlayers",
     "BlankPanel",
+    "BoxLine",
     "BottomPanel",
     "CaptionPanel",
     "LineScorePanel",
@@ -102,16 +104,24 @@ class CaptionPanel:
         return bool(players) and tuple(line.name for line in players) == names
 
 
+class BoxLine(Enum):
+    """Which of the team box's two lines a panel shows (`TeamBox`)."""
+
+    FIRST = "first"  # FG%, threes, rebounds, assists, turnovers
+    SECOND = "second"  # free throws, offensive rebounds, steals, blocks, personal fouls
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TeamBoxPanel:
-    """Each team's box-score line."""
+    """Each team's box score, one of its two lines (``line``)."""
 
     box: BySide[TeamBox]
+    line: BoxLine = BoxLine.FIRST
 
     @classmethod
-    def of(cls, away: Sequence[PlayerLine], home: Sequence[PlayerLine]) -> TeamBoxPanel:
-        """Each team's line, summed from its players'."""
-        return cls(box=BySide(TeamBox.of(away), TeamBox.of(home)))
+    def of(cls, away: Sequence[PlayerLine], home: Sequence[PlayerLine], line: BoxLine = BoxLine.FIRST) -> TeamBoxPanel:
+        """Each team's box, summed from its players', showing ``line``."""
+        return cls(box=BySide(TeamBox.of(away), TeamBox.of(home)), line=line)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -250,8 +260,8 @@ GAME_LAYOUT = LayoutSupport(
     compromise_notes=(
         _QUAD_RECORD,
         _STACK_RECORD,
-        "stack_64x64: the box score keeps FG% and rebounds, and a player's line, held still, its minutes and as many "
-        "of its stats as fit, the points without their shooting",
+        "stack_64x64: the box score keeps FG% and rebounds, its second line the fouls and the free throws, and a "
+        "player's line, held still, its minutes and as many of its stats as fit, the points without their shooting",
         "stack_64x64: a ruling's words split across the turn's halves",
         "stack_64x64: a play's second half shows one player's stats under the headline, without the name; two "
         "players take both lines, each one's name and the one stat that tells its part, the headline left out",

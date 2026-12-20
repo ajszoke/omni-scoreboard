@@ -15,8 +15,8 @@ frame as it's drawn, and the renderers are chosen and checked but not drawn.
 - the board's lines, as `omni.replay.harness.replay_decisions` writes them: ``up``, ``down``, ``drop``, ``frame``,
   ``unseen``, ``note``, ``stale`` and ``final``;
 - ``panel``: the bottom panel of the NBA live card on the board changing, while it's up: a caption by its kind, or a
-  stat panel (``line score``, ``team box``, ``players #2``); the words are what's compared, so a caption that follows
-  one of its own kind writes no line;
+  stat panel (``line score``, ``team box``, ``team box, line 2``, ``players #2``); the words are what's compared, so a
+  caption that follows one of its own kind writes no line;
 - ``break``: a break the policy's view gains (its kind and where in the game), and ``ended`` when its end clears the
   delay;
 - ``skip``: what a pass set aside: a caption dropped unseen, an outage's catch-up;
@@ -37,7 +37,14 @@ from omni.app.poller import Poller
 from omni.app.quota import BalldontliePlan, QuotaLedger, account_limits
 from omni.app.runner import NbaSource, board_plan, build_planned_loop, planned_nba_source, warm_up
 from omni.cards.base import CardKind, ScoreboardCard
-from omni.cards.basketball import BasketballGameCardPayload, BottomPanel, CaptionPanel, PlayerLinesPanel
+from omni.cards.basketball import (
+    BasketballGameCardPayload,
+    BottomPanel,
+    BoxLine,
+    CaptionPanel,
+    PlayerLinesPanel,
+    TeamBoxPanel,
+)
 from omni.core.clock import FakeClock
 from omni.core.enum import PanelProfile
 from omni.core.time import DurationSeconds
@@ -207,6 +214,8 @@ def _panel_words(bottom: BottomPanel) -> str:
         return type(bottom.caption).__name__
     if isinstance(bottom, PlayerLinesPanel):
         return f"players #{bottom.rank + 1}"
+    if isinstance(bottom, TeamBoxPanel) and bottom.line is BoxLine.SECOND:
+        return "team box, line 2"
     return {"LineScorePanel": "line score", "TeamBoxPanel": "team box", "BlankPanel": "blank"}[type(bottom).__name__]
 
 

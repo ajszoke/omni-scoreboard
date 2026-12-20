@@ -12,10 +12,11 @@ halves and the team rows keep alternating underneath. What it shows, in order:
 - **A turnover never holds up another play.** It goes up only with no other caption waiting beside it: one with a
   play waiting behind it is set aside, and said so (`set_aside`). Up, it gives way to a play that comes along as a
   stat panel does, at the next half boundary once it has had a half.
-- **The rotation**, once no play waits: the line score, the two teams' box scores, then one player a team, a whole
-  turn each, in that order, picking up where it left off whenever the card comes back. While a timeout lasts the line
-  score sits out, so the stat panels rotate; without the players' lines (Free) the line score is the whole rotation. A
-  stat panel gives way to a waiting play at its next half boundary, once it has had a half.
+- **The rotation**, once no play waits: the line score, the two teams' box scores (their first line, then their
+  second), then one player a team, a whole turn each, in that order, picking up where it left off whenever the card
+  comes back. While a timeout lasts the line score sits out, so the stat panels rotate; without the players' lines
+  (Free) the line score is the whole rotation. A stat panel gives way to a waiting play at its next half boundary, once
+  it has had a half.
 - **The players' duel**: each team's players go by the size of their plus-minus, largest first whichever way it
   points (`by_plus_minus_size`). The players' panel first shows each team's first, then the next rank each time while
   no player's plus-minus has changed since the last showing; a change on either team (a basket, a free throw) starts
@@ -54,6 +55,7 @@ from enum import Enum
 from omni.cards.basketball import (
     BlankPanel,
     BottomPanel,
+    BoxLine,
     CaptionPanel,
     LineScorePanel,
     PlayerLinesPanel,
@@ -113,6 +115,7 @@ class StatPanel(Enum):
 
     LINE_SCORE = "line score"
     TEAM_BOX = "team box"
+    TEAM_BOX_SECOND = "team box, second line"
     PLAYER_LINES = "player lines"
 
     @property
@@ -120,7 +123,8 @@ class StatPanel(Enum):
         return _ORDER[(_ORDER.index(self) + 1) % len(_ORDER)]
 
 
-_ORDER = (StatPanel.LINE_SCORE, StatPanel.TEAM_BOX, StatPanel.PLAYER_LINES)
+_ORDER = (StatPanel.LINE_SCORE, StatPanel.TEAM_BOX, StatPanel.TEAM_BOX_SECOND, StatPanel.PLAYER_LINES)
+_BOX_PANEL = {BoxLine.FIRST: StatPanel.TEAM_BOX, BoxLine.SECOND: StatPanel.TEAM_BOX_SECOND}
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -264,8 +268,9 @@ class _Slot:
             return isinstance(bottom, CaptionPanel) and bottom.caption == self.caption.caption
         if self.stat is StatPanel.PLAYER_LINES:
             return isinstance(bottom, PlayerLinesPanel) and bottom.rank == self.rank
-        kind = LineScorePanel if self.stat is StatPanel.LINE_SCORE else TeamBoxPanel
-        return isinstance(bottom, kind)
+        if self.stat is StatPanel.LINE_SCORE:
+            return isinstance(bottom, LineScorePanel)
+        return isinstance(bottom, TeamBoxPanel) and _BOX_PANEL[bottom.line] is self.stat
 
 
 class BottomPanelQueue:
@@ -481,7 +486,7 @@ class BottomPanelQueue:
         if view.lines is None:
             return (StatPanel.LINE_SCORE,)
         if view.timeout:
-            return (StatPanel.TEAM_BOX, StatPanel.PLAYER_LINES)
+            return _ORDER[1:]
         return _ORDER
 
     def _draw(self, slot: _Slot, view: PanelView) -> BottomPanel:
@@ -492,6 +497,8 @@ class BottomPanelQueue:
             return CaptionPanel.of(caption.caption, caption.players if slot.halves == 2 else ())
         if slot.blank:
             return BlankPanel()
+        if slot.stat is StatPanel.TEAM_BOX_SECOND and view.lines is not None:
+            return TeamBoxPanel.of(view.lines.away, view.lines.home, BoxLine.SECOND)
         if slot.stat is StatPanel.LINE_SCORE or view.lines is None:
             return LineScorePanel()
         if slot.stat is StatPanel.TEAM_BOX:

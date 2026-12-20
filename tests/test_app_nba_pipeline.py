@@ -19,6 +19,8 @@ from omni.cards.base import CardKind, ScoreboardCard
 from omni.cards.basketball import (
     BasketballGameCardPayload,
     BasketballPregameCardPayload,
+    BottomPanel,
+    BoxLine,
     CaptionPanel,
     LineScorePanel,
     PlayerLinesPanel,
@@ -225,10 +227,17 @@ class _Board:
         for _ in range(seconds):
             self.refresh(S)
             self.show(occurrence)
-            word = type(self.bottom()).__name__
+            word = _kind(self.bottom())
             if not self.changes or self.changes[-1][1] != word:
                 self.changes.append(((self.clock.now() - T0).total_seconds(), word))
         return self.changes
+
+
+def _kind(bottom: BottomPanel) -> str:
+    """A bottom panel's kind, the box score's second line told apart from its first."""
+    if isinstance(bottom, TeamBoxPanel) and bottom.line is BoxLine.SECOND:
+        return "TeamBoxPanel 2"
+    return type(bottom).__name__
 
 
 def _season(*results: GameResult, at: ClockReading) -> SeasonResults:
@@ -345,9 +354,9 @@ def test_a_basket_from_the_lines_clears_the_delay_and_holds_the_panel_for_a_turn
     assert board.run(19) == [
         (32, "LineScorePanel"),
         (43, "TeamBoxPanel"),
-        (55, "PlayerLinesPanel"),
-        (67, "CaptionPanel"),  # seen waiting at 66 s, in the players' second half: at the next
-        (79, "LineScorePanel"),
+        (55, "TeamBoxPanel 2"),
+        (67, "CaptionPanel"),  # seen waiting at 66 s, in the box's second line's second half: at the next
+        (79, "PlayerLinesPanel"),
     ]
     assert isinstance(caption, CaptionPanel)
     assert caption.caption == FieldGoalMade(side=A, shooter="A.Shooter", value=ShotValue.TWO)
@@ -399,7 +408,7 @@ def _watch(
         assert card is not None
         payload: BasketballGameCardPayload = card.payload
         bottom = payload.bottom
-        word = type(bottom.caption if isinstance(bottom, CaptionPanel) else bottom).__name__
+        word = type(bottom.caption).__name__ if isinstance(bottom, CaptionPanel) else _kind(bottom)
         green = payload.just_scored[side] or (isinstance(bottom, CaptionPanel) and scoring_side(bottom.caption) is side)
         score = payload.state.side(side).score
         assert sum(payload.state.side(side).periods) == score  # the line score with the numeral
@@ -439,12 +448,12 @@ def test_an_and_one_read_score_first_then_the_foul_and_basket_shows_one_caption_
     cards: list[Any] = []
     assert _watch(board, 48, captions, cards=cards)[1:] == [
         (43, "TeamBoxPanel", False, 10),
-        (55, "PlayerLinesPanel", False, 10),
-        (61, "PlayerLinesPanel", True, 12),  # the score clears the delay: green at once, the play not yet told
-        (67, "LineScorePanel", True, 12),  # the basket and foul held for the shooter's next change: no foul caption
+        (55, "TeamBoxPanel 2", False, 10),
+        (61, "TeamBoxPanel 2", True, 12),  # the score clears the delay: green at once, the play not yet told
+        (67, "PlayerLinesPanel", True, 12),  # the basket and foul held for the shooter's next change: no foul caption
         (73, "FieldGoalMade", True, 12),  # 13 cleared at 71 s, its free throw's point kept back: 12 beside the and-one
         (79, "FreeThrow", True, 13),  # then 13 beside its free throw, a run of two
-        (85, "TeamBoxPanel", False, 13),
+        (85, "LineScorePanel", False, 13),
     ]
     assert captions == [
         FieldGoalMade(side=A, shooter="A.Shooter", value=ShotValue.TWO, fouler="H.Home"),
@@ -475,14 +484,14 @@ def test_two_quick_baskets_step_the_score_a_stat_panel_and_the_run_waiting_with_
     board.slate(_scored(10, 14, 5700))
     cards: list[Any] = []
     assert _watch(board, 50, side=H, cards=cards)[2:] == [
-        (55, "PlayerLinesPanel", False, 8),
-        (61, "PlayerLinesPanel", True, 8),  # 11 cleared with its caption waiting: 8, green, to the half's end
+        (55, "TeamBoxPanel 2", False, 8),
+        (61, "TeamBoxPanel 2", True, 8),  # 11 cleared with its caption waiting: 8, green, to the half's end
         (67, "FieldGoalMade", True, 11),
         (73, "FieldGoalMade", True, 14),  # a run of two, each stepping the score as it goes up
-        (79, "LineScorePanel", False, 14),
+        (79, "PlayerLinesPanel", False, 14),
     ]
     held = cards[61 - 37 + 1].payload
-    assert held.bottom.players.home == threes(0) and held.run is None  # the lines before the plays held back
+    assert held.bottom.box.home.threes_made == 0 and held.run is None  # the lines before the plays held back
     assert cards[67 - 37 + 1].payload.run is None  # 14 cleared at 66 s: the 6-0 run waits with its points
     assert cards[73 - 37 + 1].payload.run == ScoringRun(team=H, scored=6, allowed=0, span_seconds=30)
 
@@ -503,9 +512,9 @@ def test_a_play_up_when_the_score_rises_comes_off_and_the_green_holds_through_th
     assert _watch(board, 50)[2:] == [
         (67, "PersonalFoul", False, 10),
         (70, "BlankPanel", True, 12),  # the rise: green, and the foul it makes stale off at once
-        (73, "LineScorePanel", True, 12),  # the half's end: nothing waiting yet
+        (73, "PlayerLinesPanel", True, 12),  # the half's end: nothing waiting yet
         (85, "FieldGoalMade", True, 12),  # shown before its caption came: it stays on
-        (97, "TeamBoxPanel", False, 12),  # the basket came down: so does the green
+        (97, "LineScorePanel", False, 12),  # the basket came down: so does the green
     ]
 
 
@@ -591,11 +600,11 @@ def test_a_timeout_s_caption_holds_its_turn_and_the_stat_panels_rotate_while_it_
     assert board.run(58) == [
         (32, "LineScorePanel"),
         (43, "TeamBoxPanel"),
-        (55, "PlayerLinesPanel"),
+        (55, "TeamBoxPanel 2"),
         (67, "CaptionPanel"),  # seen waiting at 65 s: at the next half boundary
-        (79, "TeamBoxPanel"),  # the timeout lasts: the stat panels rotate, no line score
-        (91, "PlayerLinesPanel"),
-        (103, "TeamBoxPanel"),
+        (79, "PlayerLinesPanel"),
+        (91, "TeamBoxPanel"),  # the timeout lasts: the stat panels rotate, no line score
+        (103, "TeamBoxPanel 2"),
         (115, "PlayerLinesPanel"),
     ]
     assert isinstance(timeout, CaptionPanel) and timeout.caption == TimeoutTaken(side=H, left=6)
@@ -730,12 +739,12 @@ def test_at_a_break_no_caption_shows_and_the_stat_panels_rotate_as_in_play(phase
     assert board.run(80) == [
         (32, "LineScorePanel"),
         (43, "TeamBoxPanel"),
-        (55, "PlayerLinesPanel"),
-        (67, "LineScorePanel"),  # the break is on: the caption waits for play, and the rotation runs on
-        (79, "TeamBoxPanel"),
-        (91, "PlayerLinesPanel"),
-        (103, "LineScorePanel"),
-        (115, "TeamBoxPanel"),
+        (55, "TeamBoxPanel 2"),
+        (67, "PlayerLinesPanel"),  # the break is on: the caption waits for play, and the rotation runs on
+        (79, "LineScorePanel"),
+        (91, "TeamBoxPanel"),
+        (103, "TeamBoxPanel 2"),
+        (115, "PlayerLinesPanel"),
     ]
     assert board.card().payload.state.phase is phase  # type: ignore[union-attr]
 
@@ -833,7 +842,7 @@ def _final_bottoms(board: _Board, occurrence: int | None, seconds: int) -> list[
             board.pipeline.presented(_other_card(), board.clock.read(), occurrence=99)
         else:
             board.show(occurrence, kind="final")
-        word = type(board.card("final").payload.bottom).__name__  # type: ignore[union-attr]
+        word = _kind(board.card("final").payload.bottom)  # type: ignore[union-attr]
         if not changes or changes[-1][1] != word:
             changes.append(((board.clock.now() - T0).total_seconds(), word))
     return changes
@@ -849,11 +858,11 @@ def test_a_final_s_panel_rotates_as_at_any_break_from_its_line_score_a_short_tur
     board.refresh(30 * S)  # revealed at 74 s
     assert board.card() is None and isinstance(board.bottom_of("final"), LineScorePanel)
     up = _final_bottoms(board, 5, 40)  # up for good, as the night's last card is
-    assert up == [(75, "LineScorePanel"), (87, "TeamBoxPanel"), (99, "PlayerLinesPanel"), (111, "LineScorePanel")]
-    assert _final_bottoms(board, None, 30) == [(115, "LineScorePanel"), (123, "TeamBoxPanel")]  # its turn ran out
-    assert _final_bottoms(board, 6, 8) == [(145, "TeamBoxPanel")]  # an 8 s repeat: the next panel, all of it
-    assert board.pipeline.next_deadline(board.clock.read()) == MonotonicTime(157.0)  # the box score's turn ends
-    assert _final_bottoms(board, None, 20) == [(153, "TeamBoxPanel"), (157, "PlayerLinesPanel")]
+    assert up == [(75, "LineScorePanel"), (87, "TeamBoxPanel"), (99, "TeamBoxPanel 2"), (111, "PlayerLinesPanel")]
+    assert _final_bottoms(board, None, 30) == [(115, "PlayerLinesPanel"), (123, "LineScorePanel")]  # its turn ran out
+    assert _final_bottoms(board, 6, 8) == [(145, "LineScorePanel")]  # an 8 s repeat: the next panel, all of it
+    assert board.pipeline.next_deadline(board.clock.read()) == MonotonicTime(157.0)  # the line score's turn ends
+    assert _final_bottoms(board, None, 20) == [(153, "LineScorePanel"), (157, "TeamBoxPanel")]
 
 
 def test_a_final_without_a_slate_row_or_lines_folds_nothing_and_names_no_best_players() -> None:
