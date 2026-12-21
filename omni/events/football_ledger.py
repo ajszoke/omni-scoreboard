@@ -436,6 +436,17 @@ class PlayLedger:
         scorer = self.scorer(last)
         return PendingTry(scorer, last.number) if scorer is not None else None
 
+    def touchdown_after(self, side: HomeAway, after: int) -> FootballPlay | None:
+        """``side``'s first touchdown after play ``after`` that stands (`scorer`: a defense's or a return's is the other
+        side's), as its row now stands: the row the try's result lands on, once the feed writes one. A row first seen
+        late counts. None while the feed has none."""
+        rows = [
+            play
+            for play in self._plays.values()
+            if play.number > after and play.touchdown and not play.text.nullified and self.scorer(play) is side
+        ]
+        return min(rows, key=lambda play: play.number, default=None)
+
     def _snaps(self, period: int) -> list[FootballPlay]:
         """``period``'s plays in order, without the stoppages between them."""
         return sorted(

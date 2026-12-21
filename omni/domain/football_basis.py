@@ -4,6 +4,10 @@ in the down's place or beside it: a kickoff, the snap a kickoff leaves, a touchd
 The board's field comes from two feeds that don't move together: the scoreboard's down line, and the plays behind it.
 `FieldBasis` names which of them the field stands on and why, in our own words alone (no score, down, spot, clock or
 play), so a log can say which path a field took without retelling the game.
+
+A touchdown's try is named by its kind only when the down line tells it. While one is owed, `TryLine` classes what the
+line says of its kind, part by part, and `SettledTry` matches those classes with the kind the try turned out to be, so
+a log can count whether the line ever tells it.
 """
 
 from __future__ import annotations
@@ -13,7 +17,24 @@ from enum import Enum
 
 from omni.core.enum import StrEnumMixin
 
-__all__ = ["FieldBasis", "KickoffReason", "LineBasis", "LineGap", "PlaysBasis", "ScorePosting", "TryKind"]
+__all__ = [
+    "FieldBasis",
+    "KickoffReason",
+    "LineBasis",
+    "LineGap",
+    "PlaysBasis",
+    "ScorePosting",
+    "SettledTry",
+    "TryBall",
+    "TryDown",
+    "TryKind",
+    "TryLine",
+    "TryOutcome",
+    "TryPart",
+    "TryTold",
+    "TryWords",
+    "TryYards",
+]
 
 
 class KickoffReason(StrEnumMixin, str, Enum):
@@ -32,6 +53,66 @@ class TryKind(StrEnumMixin, str, Enum):
     KICK = "kick"  # an extra point, from the 15
     TWO = "two"  # a two-point try, from the 2
     UNKNOWN = "unknown"  # no fresh line has placed it
+
+
+class TryBall(StrEnumMixin, str, Enum):
+    """Whose ball the scoreboard's down line gives while a touchdown's try is owed."""
+
+    SCORER = "scorer"  # the side that scored the touchdown: the try's
+    OTHER = "other"  # the other side: the receiver's line after the kickoff, or one from before the score
+    NONE = "none"  # neither of the game's sides, or no line
+
+
+class TryDown(StrEnumMixin, str, Enum):
+    """Whether the scoreboard's down line gives a down (1 to 4) while a touchdown's try is owed: a try has none."""
+
+    GIVEN = "given"
+    NONE = "none"
+
+
+class TryYards(StrEnumMixin, str, Enum):
+    """What a yardage on the scoreboard's down line says of a try's kind while one is owed: its distance and its spot,
+    each read alone."""
+
+    KICK = "kick"  # the 15, where an extra point is snapped from
+    TWO = "two"  # the 2, where a two-point try is snapped from
+    NEITHER = "neither"  # another yardage
+    NONE = "none"  # none given
+
+
+class TryWords(StrEnumMixin, str, Enum):
+    """What the words of the scoreboard's down line say of a try's kind while one is owed."""
+
+    KICK = "kick"  # an extra point's: PAT, XP, extra point, kick
+    TWO = "two"  # a two-point try's: 2PT, 2-PT, two-point, conversion
+    DOWN = "down"  # a down and distance: 1st & 10, 3rd & Goal
+    OTHER = "other"  # anything else, words for both kinds included
+    NONE = "none"  # no words
+
+
+class TryPart(StrEnumMixin, str, Enum):
+    """A part of the scoreboard's down line that a `TryLine` classes, by the name a log gives it."""
+
+    BALL = "ball"  # `TryBall`
+    DOWN = "down"  # `TryDown`
+    DISTANCE = "distance"  # `TryYards`
+    SPOT = "spot"  # `TryYards`
+    WORDS = "words"  # `TryWords`
+
+
+class TryOutcome(StrEnumMixin, str, Enum):
+    """The kind a touchdown's try turned out to be, once it settled."""
+
+    KICK = "kick"  # an extra point
+    TWO = "two"  # a two-point try
+    UNSETTLED = "unsettled"  # neither the plays nor the points posted for it say: a miss with no result row, say
+
+
+class TryTold(StrEnumMixin, str, Enum):
+    """What told a settled try's kind."""
+
+    PLAYS = "plays"  # the touchdown's row, revised with the try's result
+    POINTS = "points"  # with no result row, the points the scoreboard posted for it: one for a kick, two for a two
 
 
 class PlaysBasis(StrEnumMixin, str, Enum):
@@ -97,3 +178,55 @@ class FieldBasis:
         if self.plays is not None:
             said += f" | {self.plays}" + (f" ({self.why})" if self.why is not None else "")
         return said
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TryLine:
+    """The scoreboard's down line in one answer while a touchdown's try is owed, part by part, by what each says of the
+    try's kind: what became of the line (`LineBasis`), whose ball it gives, whether it gives a down, and what its
+    distance, its spot and its words say. Only our own classes: no side, yardage or word of the feed's."""
+
+    line: LineBasis
+    ball: TryBall = TryBall.NONE
+    down: TryDown = TryDown.NONE
+    distance: TryYards = TryYards.NONE
+    spot: TryYards = TryYards.NONE
+    words: TryWords = TryWords.NONE
+
+    @property
+    def parts(self) -> tuple[tuple[TryPart, TryBall | TryDown | TryYards | TryWords], ...]:
+        """Each part and what it says, in the order a log gives them."""
+        return (
+            (TryPart.BALL, self.ball),
+            (TryPart.DOWN, self.down),
+            (TryPart.DISTANCE, self.distance),
+            (TryPart.SPOT, self.spot),
+            (TryPart.WORDS, self.words),
+        )
+
+    @property
+    def told(self) -> str:
+        """The line as a log says it: ``taken: ball scorer, down given, distance neither, spot neither, words down``.
+        A line that gives none of its parts, such as no line at all, is said by what became of it alone (``absent``)."""
+        if self == TryLine(line=self.line):
+            return str(self.line)
+        return f"{self.line}: " + ", ".join(f"{part} {said}" for part, said in self.parts)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SettledTry:
+    """A touchdown's try once it settled: the kind it turned out to be, what told it (None when nothing did), and each
+    down line the scoreboard showed while it was owed (`TryLine`), with how many answers showed it, in the order they
+    were first seen."""
+
+    kind: TryOutcome
+    told_by: TryTold | None = None
+    lines: tuple[tuple[TryLine, int], ...] = ()
+
+    @property
+    def words(self) -> str:
+        """The try as a log line says it: ``kick (plays) | absent x3; taken: ball scorer, down given, distance neither,
+        spot neither, words down x1``, or ``unsettled | none`` when it settled with no line seen."""
+        kind = str(self.kind) + (f" ({self.told_by})" if self.told_by is not None else "")
+        seen = "; ".join(f"{line.told} x{times}" for line, times in self.lines)
+        return f"{kind} | {seen or 'none'}"
