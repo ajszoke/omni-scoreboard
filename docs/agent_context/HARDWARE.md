@@ -30,7 +30,7 @@ The reference board is a Raspberry Pi 3 Model A+ (512 MB, `isolcpus` on core 3),
 
 **Panel type:** Waveshare's pages for this panel name no driver chip, and batches vary (Waveshare's P5 panel asks for FM6127).
 - Bring the first panel up with no panel type. If it stays dark, try `--led-panel-type=FM6126A`, then `FM6127`.
-- `tools/board_frame_sink.py` doesn't pass a panel type yet.
+- The sink takes it as `--panel-type FM6126A` (or `FM6127`), and refuses to start on bindings that can't set one.
 
 ## Pi and adapter
 
@@ -66,7 +66,7 @@ The reference board is a Raspberry Pi 3 Model A+ (512 MB, `isolcpus` on core 3),
 - It has three chains and works on Pi 0–5, but has no onboard power.
 - Its regular and `active3` pinouts put OE on GPIO 18, so hardware pulses need no jumper.
 - **Family boards use two of its three ports.** Port 3 is reserved, to free GPIO26 for the RESET button (below).
-- The sink takes the `regular` mapping as `--gpio-mapping regular`. A two-chain build also needs a parallel setting, which the sink fixes at 1 today.
+- The sink takes the `regular` mapping as `--gpio-mapping regular`, and a second chain as `--parallel 2`. A quad is two chains of two with no pixel mapper: `--gpio-mapping regular --chain 2 --parallel 2 --pixel-mapper ''`. The sink refuses `--parallel 3` (the reserved port) and a second chain on a single-port mapping, before it takes the panel.
 
 **Drivers:**
 - hzeller's rpi-rgb-led-matrix supports Pi 1–5. The Pi 5 uses the RP1's RIO or PIO backends; the README's own status note on it is inconsistent.

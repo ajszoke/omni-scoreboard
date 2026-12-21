@@ -18,7 +18,14 @@ way) says. The newest sink wins, and it says on stderr which one it replaced.
 
     python -m omni.app --profile quad_128x64 --sink-command "ssh omni-board sudo python3 omni/board_frame_sink.py"
 
-The matrix defaults match the reference 2x2 board (four 64x32 panels in a U, on an Adafruit HAT).
+The matrix defaults match the reference 2x2 board (four 64x32 panels in a U, on an Adafruit HAT). A family board
+drives its panels from an Adafruit Triple Bonnet, one row of panels a port, on its first two ports at most: the third
+is reserved, which keeps BCM26 free for the RESET button. A quad there is two chains of two, with no pixel mapper:
+
+    sudo python3 board_frame_sink.py --gpio-mapping regular --chain 2 --parallel 2 --pixel-mapper ''
+
+Its panels may need a panel type (``--panel-type FM6126A``, or ``FM6127``) to light at all. The settings are checked,
+and the bindings asked whether they take them, before the sink takes the panel.
 """
 
 import argparse
@@ -32,6 +39,10 @@ import time
 
 from PIL import Image
 from rgbmatrix import RGBMatrix, RGBMatrixOptions
+
+PANEL_TYPES = ("FM6126A", "FM6127")  # the panel initializations the driver knows; most panels need none
+MAX_PARALLEL = 2  # the Triple Bonnet's third port is reserved, for the RESET button's pin
+MULTI_PORT_MAPPINGS = ("regular",)  # the Triple Bonnet's mapping; the single-port HATs have no second chain
 
 
 def load(name):
@@ -61,34 +72,62 @@ def say(stream, replies):
 
 
 def matrix_options(args):
+    """The driver's options for ``args``. Stops the sink if the bindings can't take a panel type it was given."""
     options = RGBMatrixOptions()
     options.hardware_mapping = args.gpio_mapping
     options.rows = args.rows
     options.cols = args.cols
     options.chain_length = args.chain
-    options.parallel = 1
+    options.parallel = args.parallel
     options.pixel_mapper_config = args.pixel_mapper
     options.gpio_slowdown = args.slowdown
     options.pwm_bits = args.pwm_bits
     options.brightness = args.brightness
     if hasattr(options, "limit_refresh_rate_hz"):
         options.limit_refresh_rate_hz = args.limit_refresh
+    if args.panel_type is not None:
+        if not hasattr(type(options), "panel_type"):  # never read an unset one: the bindings crash on it
+            raise SystemExit(f"board_frame_sink: these rgbmatrix bindings can't set a panel type ({args.panel_type})")
+        options.panel_type = args.panel_type
     return options
 
 
-def main():
+def percent(text):
+    """A brightness, 1-100 as the driver takes it."""
+    value = int(text)
+    if not 1 <= value <= 100:
+        raise argparse.ArgumentTypeError(f"{value} isn't 1-100")
+    return value
+
+
+def parse(argv):
+    """The sink's settings from its command line, checked: it exits with a usage error on any it can't run."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--brightness", type=int, default=100)
+    parser.add_argument("--brightness", type=percent, default=100, help="1-100")
     parser.add_argument("--gpio-mapping", default="adafruit-hat-pwm")
     parser.add_argument("--rows", type=int, default=32)
     parser.add_argument("--cols", type=int, default=64)
     parser.add_argument("--chain", type=int, default=4)
-    parser.add_argument("--pixel-mapper", default="U-mapper")
+    parser.add_argument(
+        "--parallel",
+        type=int,
+        default=1,
+        choices=range(1, MAX_PARALLEL + 1),
+        help="chains of panels, one a port (the Triple Bonnet's third port is reserved)",
+    )
+    parser.add_argument("--pixel-mapper", default="U-mapper", help="'' for none")
+    parser.add_argument("--panel-type", choices=PANEL_TYPES, help="only for panels that stay dark without one")
     parser.add_argument("--slowdown", type=int, default=3)
     parser.add_argument("--pwm-bits", type=int, default=6)
     parser.add_argument("--limit-refresh", type=int, default=128)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.parallel > 1 and args.gpio_mapping not in MULTI_PORT_MAPPINGS:
+        parser.error(f"--parallel {args.parallel} needs a mapping with more than one port, not {args.gpio_mapping}")
+    return args
 
+
+def main():
+    options = matrix_options(parse(sys.argv[1:]))  # before the panel's lock: a sink that can't run takes nothing
     protocol = load("receiver")
     panel = load("sink_lock")
     for stop_signal in panel.STOP_SIGNALS:
@@ -104,7 +143,7 @@ def main():
         sys.stderr.write(replaced)
     matrix = None
     try:
-        matrix = RGBMatrix(options=matrix_options(args))
+        matrix = RGBMatrix(options=options)
         show(protocol, matrix, sys.stdin.buffer, sys.stdout.buffer)
     except KeyboardInterrupt:
         pass

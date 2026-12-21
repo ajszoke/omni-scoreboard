@@ -260,6 +260,89 @@ def test_a_session_the_watchdog_blanked_is_over_and_the_next_one_is_shown(start:
     assert board.matrix.swapped == [41, 43]
 
 
+# The panel's settings.
+
+
+class _Options:
+    """Bindings' options that can take a panel type, as hzeller's newer bindings' can. Reading one that was never set
+    crashes those bindings (a null string), so it fails the test here."""
+
+    _panel_type: str | None = None
+
+    @property
+    def panel_type(self) -> str:
+        assert self._panel_type is not None, "read a panel type that was never set: the bindings crash on that"
+        return self._panel_type
+
+    @panel_type.setter
+    def panel_type(self, value: str) -> None:
+        self._panel_type = value
+
+
+def test_the_reference_boards_settings_are_as_before(sink: types.ModuleType) -> None:
+    options = sink.matrix_options(sink.parse([]))
+    assert (options.hardware_mapping, options.rows, options.cols) == ("adafruit-hat-pwm", 32, 64)
+    assert (options.chain_length, options.parallel, options.pixel_mapper_config) == (4, 1, "U-mapper")
+    assert (options.brightness, options.gpio_slowdown, options.pwm_bits) == (100, 3, 6)
+    assert not hasattr(options, "panel_type")  # the reference board's bindings are never asked for one
+
+
+def test_a_family_quad_is_two_chains_of_two_with_no_mapper(
+    sink: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sink, "RGBMatrixOptions", _Options)
+    argv = ["--gpio-mapping", "regular", "--chain", "2", "--parallel", "2", "--pixel-mapper", "", "--brightness", "5"]
+    options = sink.matrix_options(sink.parse(argv))
+    assert (options.hardware_mapping, options.chain_length, options.parallel) == ("regular", 2, 2)
+    assert (options.pixel_mapper_config, options.brightness, options._panel_type) == ("", 5, None)  # none set
+
+
+@pytest.mark.parametrize("panel_type", ["FM6126A", "FM6127"])
+def test_a_panel_type_is_set_when_its_given(
+    sink: types.ModuleType, monkeypatch: pytest.MonkeyPatch, panel_type: str
+) -> None:
+    monkeypatch.setattr(sink, "RGBMatrixOptions", _Options)
+    assert sink.matrix_options(sink.parse(["--panel-type", panel_type])).panel_type == panel_type
+
+
+@pytest.mark.parametrize(
+    ("argv", "why"),
+    [
+        (["--parallel", "3"], "argument --parallel: invalid choice"),  # the third port is reserved
+        (["--parallel", "2"], "needs a mapping with more than one port, not adafruit-hat-pwm"),
+        (["--gpio-mapping", "adafruit-hat", "--parallel", "2"], "not adafruit-hat"),
+        (["--panel-type", "FM6128"], "argument --panel-type: invalid choice"),
+        (["--brightness", "0"], "0 isn't 1-100"),
+        (["--brightness", "101"], "101 isn't 1-100"),
+    ],
+)
+def test_settings_the_sink_cant_run_are_refused(
+    sink: types.ModuleType, capsys: pytest.CaptureFixture[str], argv: list[str], why: str
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        sink.parse(argv)
+    assert stopped.value.code == 2
+    assert why in capsys.readouterr().err
+
+
+def test_bindings_that_cant_take_a_panel_type_stop_the_sink(sink: types.ModuleType) -> None:
+    with pytest.raises(SystemExit, match=r"can't set a panel type \(FM6127\)"):
+        sink.matrix_options(sink.parse(["--panel-type", "FM6127"]))
+
+
+@pytest.mark.parametrize("argv", [["--parallel", "2"], ["--panel-type", "FM6127"]])
+def test_a_sink_that_cant_run_takes_nothing(
+    sink: types.ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str]
+) -> None:
+    loaded: list[str] = []
+    monkeypatch.setattr(sink, "load", loaded.append)
+    monkeypatch.setattr(sys, "argv", ["board_frame_sink.py", *argv])
+    with pytest.raises(SystemExit):
+        sink.main()
+    capsys.readouterr()
+    assert loaded == []  # neither the receiver nor the panel's lock: no sink it could replace is stopped
+
+
 # The board's Python.
 
 
