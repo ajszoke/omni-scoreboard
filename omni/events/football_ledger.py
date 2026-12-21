@@ -566,6 +566,16 @@ class PlayLedger:
         """The newest play's number, or -1 before any; a newer play means the feed has moved on."""
         return max(self._plays, default=-1)
 
+    def clock_after(self, number: int, period: int) -> int | None:
+        """The game clock as the newest of ``period``'s rows after play ``number`` reads it (`PlayText.clock_seconds`):
+        a stoppage the feed wrote after that play, or a snap; None when no row after it reads one."""
+        after = (play for play in self._plays.values() if play.number > number and play.quarter == period)
+        for play in sorted(after, key=lambda play: play.number, reverse=True):
+            reading = play.text.clock_seconds
+            if reading is not None:
+                return reading
+        return None
+
     def try_pending(self, side: HomeAway) -> bool:
         """Whether ``side``'s latest shown touchdown is still waiting on its try."""
         touchdowns = [

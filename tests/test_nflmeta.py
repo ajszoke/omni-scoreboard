@@ -794,6 +794,110 @@ def test_a_first_look_that_fails_partway_announces_nothing_until_the_game_is_all
     assert [event.summary.headline for event in second.events] == ["INCOMPLETE"]  # the latest, not a replay
 
 
+# Late in the 2nd, PIT throws incomplete from the 1:52 snap and the clock stops at 1:46. The scoreboard posts the play
+# with the next snap's line, 3rd and 10, and the clock at the play's own snap, 1:52.
+_INCOMPLETE = _change(
+    "p40", 40, "(1:52) (Shotgun) A.Passer pass incomplete short left to B.Catcher.", play_type="pass_incompletion"
+)
+
+
+_ORDINALS = {1: "1st", 3: "3rd"}
+
+
+def _late(clock: str, played: int | None, *, status: str = "matched", down: int = 3, period: int = 2) -> dict[str, Any]:
+    """The scoreboard late in the half: its clock, the next snap's line, posted to play ``played``."""
+    sync = {"status": status, "last_play_id": f"p{played}" if played else None, "last_play_number": played}
+    words = f"{_ORDINALS[down]} & 10"
+    line = {"possession_abbr": "PIT", "down": down, "distance": 10, "text": words, "yardline_100": 62}
+    return _row(period=period, clock=clock, status_detail=f"{clock} - 2nd", situation=line, play_sync=sync)
+
+
+def _shown_clock(*rows: Any, plays: list[Any]) -> list[tuple[int, int | None, int | None]]:
+    """The clock and the line each poll shows, every poll reading the play feed."""
+    feed = FakeFeed()
+    feed.scores, feed.plays = [_scores(row) for row in rows], plays
+    provider = _provider(feed, play_feed=PlayFeedPace.EVERY_POLL)
+    shown = []
+    for poll in range(len(rows)):
+        state = provider.poll(GAME, _at(T0 + poll * S10)).state
+        assert state is not None
+        shown.append((state.clock_seconds, state.down, state.distance))
+    return shown
+
+
+def test_a_stopped_clock_play_s_end_shows_only_once_a_row_after_it_reads_the_clock() -> None:
+    # The scoreboard's clock is its play's snap, a play behind its line. The feed names where the clock stopped only in
+    # a row written after the play: until one is, the board can show nothing newer than the snap's 1:52.
+    assert _shown_clock(_late("1:52", 40), plays=[_page(_INCOMPLETE)]) == [(112, 3, 10)]
+
+
+_FALSE_START = "5 yards, enforced at CIN 38 - No Play."
+
+
+@pytest.mark.parametrize(
+    "stopped",
+    [
+        _change("p41", 41, "Timeout #2 by CIN at 01:46.", play_type="timeout"),
+        _change("p41", 41, "(1:46) Timeout #2 by CIN at 01:46.", play_type="timeout"),
+        _change("p41", 41, f"(1:46) PENALTY on PIT-C.Center, False Start, {_FALSE_START}", play_type="penalty"),
+        _change("p41", 41, "(1:46) (Shotgun) A.Passer pass short right to B.Catcher to CIN 30 for 8 yards."),
+    ],
+    ids=["timeout", "tagged timeout", "pre-snap foul", "the next snap, ahead of the scoreboard"],
+)
+def test_a_row_after_the_scoreboard_s_play_that_reads_the_clock_shows_where_it_stopped(stopped: Any) -> None:
+    # The stoppage, or the next snap, reads the clock the incompletion left: 1:46 beside the line the scoreboard posted.
+    shown = _shown_clock(_late("1:52", 40), _late("1:52", 40), plays=[_page(_INCOMPLETE), _page(stopped)])
+    assert shown == [(112, 3, 10), (106, 3, 10)]
+
+
+def test_the_scoreboard_s_own_clock_shows_once_it_posts_a_play_after_the_row_that_read_it() -> None:
+    timeout = _change("p41", 41, "Timeout #2 by CIN at 01:46.", play_type="timeout")
+    snap = _change("p42", 42, "(1:46) (Shotgun) A.Passer pass short right to B.Catcher to CIN 26 for 12 yards.")
+    called = _change("p43", 43, "Timeout #3 by CIN at 01:31.", play_type="timeout")  # the clock ran after the catch
+    shown = _shown_clock(
+        _late("1:52", 40),
+        _late("1:46", None, status="awaiting_play", down=1),  # the catch posted at its snap's clock, its row not in
+        _late("1:46", 42, down=1),
+        _late("1:46", 42, down=1),
+        plays=[_page(_INCOMPLETE, timeout), _page(), _page(snap), _page(called)],
+    )
+    assert shown == [(106, 3, 10), (106, 1, 10), (106, 1, 10), (91, 1, 10)]
+
+
+@pytest.mark.parametrize(
+    ("row", "after"),
+    [
+        (_late("1:52", 40, status="awaiting_play"), "a row after a play the scoreboard posts but the feed lacks"),
+        (_late("1:52", 40, status="stale"), "a scoreboard that can't be treated as current"),
+        (_late("1:52", 40, status="unknown"), "no reference to place it by"),
+        (_late("1:52", None), "a match that names no play"),
+        (_late("1:52", 41), "the posted play itself"),
+        (_late("1:52", 40, period=3), "another period's row"),
+    ],
+)
+def test_a_row_the_feed_can_t_place_after_the_scoreboard_s_play_leaves_its_clock(row: Any, after: str) -> None:
+    timeout = _change("p41", 41, "Timeout #2 by CIN at 01:46.", play_type="timeout")
+    assert _shown_clock(row, plays=[_page(_INCOMPLETE, timeout)])[0][0] == 112, after
+
+
+def test_a_row_after_the_scoreboard_s_play_that_reads_no_clock_leaves_it() -> None:
+    run = _change("p40", 40, "(2:04) C.Back up the middle to CIN 40 for 3 yards.", yards_gained=3)
+    warning = _change("p41", 41, "Two-Minute Warning", play_type="two_minute_warning")
+    assert _shown_clock(_late("2:04", 40), plays=[_page(run, warning)]) == [(124, 3, 10)]
+
+
+def test_a_running_clock_reads_as_the_scoreboard_posts_it() -> None:
+    run = _change("p40", 40, "(9:12) C.Back up the middle to CIN 40 for 3 yards.", yards_gained=3)
+    after = _change("p41", 41, "(8:31) C.Back right end to CIN 33 for 7 yards.", yards_gained=7)
+    shown = _shown_clock(
+        _late("9:12", 40),
+        _late("8:31", None, status="awaiting_play"),
+        _late("8:31", 41),
+        plays=[_page(run), _page(after)],
+    )
+    assert [clock for clock, _, _ in shown] == [552, 511, 511]
+
+
 def test_timeouts_and_challenges_stay_unknown_until_the_play_feed_is_all_in() -> None:
     feed = FakeFeed()
     feed.scores = [_scores(_synced("p1"))]
