@@ -29,7 +29,17 @@ from omni.core.time import DurationSeconds
 from omni.domain.baseball import WinProbability
 from omni.domain.contest import TeamGame
 from omni.domain.football import FootballGameState, FootballInterval, PlaySummary, PlayTone, SetPiece
-from omni.domain.football_basis import FieldBasis, KickoffReason, LineBasis, LineGap, PlaysBasis
+from omni.domain.football_basis import (
+    FieldBasis,
+    KickoffReason,
+    LineBasis,
+    LineGap,
+    PlaysBasis,
+    SettledTry,
+    TryLine,
+    TryOutcome,
+    TryTold,
+)
 from omni.domain.basketball import BySide
 from omni.domain.football_box import FootballBox, PlayerGameLine, TeamGameStats
 from omni.domain.football_records import FootballRecord, RegularSeasonRecords
@@ -133,6 +143,7 @@ class FakeNflFeeds:
         receiver: HalfReceiver | None = None,
         basis: FieldBasis | None = None,
         box: FootballBox | None = None,
+        tries: tuple[SettledTry, ...] = (),
     ) -> None:
         snapshot = NflLiveSnapshot(
             game=game,
@@ -147,6 +158,7 @@ class FakeNflFeeds:
             receiver=receiver,
             basis=basis,
             box=box,
+            tries=tries,
         )
         reading = NflReading(snapshot, arrived, current_for)
         self.waiting[game.id].append(reading)
@@ -1030,3 +1042,21 @@ def test_a_fields_basis_is_told_when_an_answer_changes_it_and_only_then() -> Non
     board.answer(game, drive(), basis=taken, notes=held)  # a held row: the newest answer again, telling nothing
     live = CardId("nfl:nflmeta:401:live")
     assert board.at(20, game).fields == ((live, no_spot), (live, kicking))
+
+
+def test_each_settled_try_is_told_once_by_the_live_card_live_or_draining() -> None:
+    board = Board()
+    game = nfl_game()
+    live = CardId("nfl:nflmeta:401:live")
+    kick = SettledTry(kind=TryOutcome.KICK, told_by=TryTold.PLAYS, lines=((TryLine(line=LineBasis.ABSENT), 2),))
+    unsettled = SettledTry(kind=TryOutcome.UNSETTLED)
+    board.answer(game, drive(), tries=(kick,))
+    held = (FeedNote(FeedNoteKind.OLDER_ANSWER),)
+    board.answer(game, drive(), tries=(kick,), notes=held)  # a held row: the newest answer again, telling nothing
+    assert board.at(0, game).tries == ((live, kick),)
+    assert board.at(10, game).tries == ()
+    board.answer(game, FINAL_STATE, phase=NflPhase.POST)
+    board.at(110, game)
+    assert board.card(game, "final") is not None  # revealed: its feed drains from here
+    board.answer(game, FINAL_STATE, phase=NflPhase.POST, tries=(unsettled,))
+    assert board.at(120, game).tries == ((live, unsettled),)

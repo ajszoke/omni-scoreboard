@@ -25,6 +25,11 @@ One line per change, so a running board's log reads as a story rather than a hea
   took (`omni.domain.football_basis.FieldBasis`): what became of the scoreboard's down line, and what the plays put
   in the down's place or beside it, in typed reasons alone (``field: nfl:nflmeta:22920:live unreadable (no spot) |
   kickoff (score)``). No score, down, spot, clock, play or feed word goes into one.
+- A **try** line under a refresh names a live football card's touchdown try once it settles
+  (`omni.domain.football_basis.SettledTry`): the kind it turned out to be and what told it, then each down line the
+  scoreboard showed while it was owed, part by part in our own classes, with how many answers showed it (``try:
+  nfl:nflmeta:22920:live kick (plays) | left behind x2; taken: ball scorer, down given, distance kick, spot kick,
+  words down x1``). No score, side, yardage, clock, play or feed word goes into one.
 - An **up** line is written at a card's first committed frame, with why the queue chose it and how its
   teams were drawn: logo variant, tile or color bar, meter color, and the contrast policy that chose
   them. A **frame** line is written when an explicit frame goes up, with why.
@@ -142,7 +147,7 @@ class DecisionTracer:
         pipeline = refresh.pipeline
         key = (health.source, health.reason, health.held, health.unfed, pipeline.unconfirmed)
         dropped = pipeline.skipped + pipeline.warnings
-        news = dropped or refresh.unseen or pipeline.ends or pipeline.corrections or pipeline.fields
+        news = dropped or refresh.unseen or pipeline.ends or pipeline.corrections or pipeline.fields or pipeline.tries
         quotas = [league for league in refresh.leagues if league.quota != self._quotas.get(league.league)]
         if key == self._last_refresh and not news and not quotas:
             return
@@ -164,6 +169,8 @@ class DecisionTracer:
             self._log(f"  unseen: {missed.card.id.raw} ({missed.reason.value})")
         for card, basis in pipeline.fields:
             self._log(f"  field: {card.raw} {basis.words}")
+        for card, settled in pipeline.tries:
+            self._log(f"  try: {card.raw} {settled.words}")
         for card, ended in pipeline.ends:
             self._log(f"  final: {card.raw} ended {self._clock(ended.at)} ({ended.basis.value})")
         for card in pipeline.corrections:

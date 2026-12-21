@@ -129,7 +129,7 @@ from omni.domain.baseball import (
     pitching_feat_progress,
 )
 from omni.domain.contest import TeamGame
-from omni.domain.football_basis import FieldBasis
+from omni.domain.football_basis import FieldBasis, SettledTry
 from omni.events.baseball import BaseballGameEvent, BaseballGameEventType, LiveBaseballFeed
 from omni.events.mlb_breaks import mlb_break_evidence, mlb_latest_action
 from omni.policy.interrupts import InterruptClass, classify_baseball_final, classify_baseball_play
@@ -421,6 +421,7 @@ class PipelineResult:
     unconfirmed: tuple[LeagueScopedId, ...] = ()  # games the schedule calls final that their feed hasn't yet
     corrections: tuple[CardId, ...] = ()  # finals whose result a later final answer changed this pass
     fields: tuple[tuple[CardId, FieldBasis], ...] = ()  # each live football card whose field basis changed this pass
+    tries: tuple[tuple[CardId, SettledTry], ...] = ()  # each touchdown's try that settled this pass, by its live card
     policy: PolicyView = EMPTY_POLICY_VIEW  # what the board's policy may read after this pass: released state only
 
 

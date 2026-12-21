@@ -290,6 +290,8 @@ _FOUL_SIDE = re.compile(r"^(?:offensive|defensive)\s+(?=\S)", re.IGNORECASE)
 # What leads a play's words without being the play: formation tags ("(Shotgun) ", "(No Huddle, Shotgun) ",
 # "(14:21) ") and eligibility reports ("J.Bayer reported in as eligible. ").
 _LEADING_TAGS = re.compile(rf"^(?:\s*\([^)]*\)\s*|\s*{_NAME} reported in as eligible\.\s*)+")
+# The game clock among those tags, "(1:52)" or "(15:00)"; the league writes a time under a minute as "(:43)".
+_CLOCK_TAG = re.compile(r"\((?P<minutes>\d{0,2}):(?P<seconds>[0-5]\d)\)")
 _CONVERSION = re.compile(r"TOUCHDOWN(?: \[[^\]]*\])?\.\s*(?P<try>.+)$")  # "[Y.Black]" credits a QB hit
 _NO_PLAY = "No Play"
 # A kick and where it came down: "kicks 61 yards from CIN 35 to PIT 4", "kicks onside 12 yards from CIN 35 to CIN 47",
@@ -352,6 +354,21 @@ class PlayText:
             minutes, seconds = clock.split(":")
             clock = f"{int(minutes)}:{seconds}"
         return TimeoutCall(club_code(found["team"]), int(found["number"]), clock)
+
+    @property
+    def clock_seconds(self) -> int | None:
+        """The game clock the row reads, in seconds left in its period: the clock tag leading it ("(1:52)": at its
+        snap, or at the stoppage it records), else a club's timeout's ("Timeout #2 by CIN at 01:46"); None for words
+        that read none."""
+        leading = _LEADING_TAGS.match(self.raw)
+        tag = _CLOCK_TAG.search(leading.group()) if leading is not None else None
+        if tag is not None:
+            return int(tag["minutes"] or 0) * 60 + int(tag["seconds"])
+        timeout = self.timeout
+        if timeout is None or timeout.clock is None:
+            return None
+        minutes, seconds = timeout.clock.split(":")
+        return int(minutes) * 60 + int(seconds)
 
     @property
     def penalty(self) -> tuple[str, str] | None:

@@ -69,6 +69,25 @@ def test_reads_a_ruling_and_the_play_as_it_stands() -> None:
     assert cut_short.standing == cut_short.raw  # nothing after the ruling: the whole text stands
 
 
+@pytest.mark.parametrize(
+    ("words", "seconds"),
+    [
+        ("(1:52) (Shotgun) A.Passer pass incomplete short left to B.Catcher.", 112),
+        ("(Shotgun) (14:21) A.Passer pass short right to B.Catcher for 6 yards.", 861),  # among the leading tags
+        ("(:43) (No Huddle, Shotgun) A.Passer spiked the ball to stop the clock.", 43),
+        ("(15:00) A.Kicker kicks 65 yards from CIN 35 to end zone, Touchback.", 900),
+        ("Timeout #2 by CIN at 01:46.", 106),  # a club's timeout names its own
+        ("(1:46) Timeout #2 by CIN at 01:46.", 106),
+        ("(Timeout #3 by PIT.)", None),  # named without its time
+        ("Two-Minute Warning", None),
+        ("A.Passer pass incomplete short left (1:52) to B.Catcher.", None),  # a time that doesn't lead the words
+        ("(Shotgun) A.Passer pass incomplete short left to B.Catcher.", None),
+    ],
+)
+def test_a_row_reads_the_game_clock_from_the_tag_leading_it_or_its_timeout(words: str, seconds: int | None) -> None:
+    assert PlayText(words).clock_seconds == seconds
+
+
 def test_reads_timeouts_flags_and_tries() -> None:
     assert PlayText("Timeout #2 by CIN at 01:52.").timeout == TimeoutCall("CIN", 2, "1:52")
     assert PlayText("(Timeout #3 by PIT.)").timeout == TimeoutCall("PIT", 3)

@@ -22,8 +22,9 @@ quarter pips (filled gold once begun, a dim ring before), then ``OT``. A break's
 ``1st``, or ``END`` over ``Q1`` with the pips.
 
 A side's score is green from the moment it rises until its scoring play has shown (`just_scored`, held by the
-pipeline), and while a scoring play's caption is up, on every board. A ruling that changed a call (a won challenge, a
-call taken back) reads in the turnover's red. A blank panel (a stale play cleared) draws nothing.
+pipeline), and while a scoring play's caption is up, on every board (`greened_sides`, the one rule, which the
+board's record of what it showed reads too). A ruling that changed a call (a won challenge, a call taken back) reads in
+the turnover's red. A blank panel (a stale play cleared) draws nothing.
 
 Every player's stat line parts a number from its label by a thin space, half a space (``26 PTS``, ``6/7 FT``),
 and its stat groups, and its name, by a full one. A caption's players show their plus-minus after the name, in its
@@ -128,6 +129,7 @@ from omni.domain.basketball import (
     BoxStat,
     BySide,
     PlayerLine,
+    ScoringRun,
     TeamBox,
     by_impact,
     period_label,
@@ -148,7 +150,16 @@ from omni.renderers.text_lane import LaneAnchor, TextLane, draw_text_lane
 from omni.renderers.visual_treatment import MatchupVisualTreatment, resolve_matchup_treatment
 from omni.renderers.win_meter import draw_win_meter
 
-__all__ = ["LanePhase", "LiveBasketballRenderer", "TurnHalf", "caption_half", "lane_phase", "turn_half"]
+__all__ = [
+    "LanePhase",
+    "LiveBasketballRenderer",
+    "TurnHalf",
+    "caption_half",
+    "greened_sides",
+    "lane_phase",
+    "run_lines",
+    "turn_half",
+]
 
 _BLACK = RGBColor(0, 0, 0)
 _WHITE = RGBColor(255, 255, 255)
@@ -254,9 +265,9 @@ class _Card:
         return _LOSER if self.lost(which) else _WHITE
 
     def score_color(self, which: HomeAway) -> RGBColor:
-        """Green for a side whose score has just risen (held by the pipeline until its play has shown), or that a
-        scoring caption on the card scored for; otherwise as the side's text."""
-        return _GREEN if self.payload.just_scored[which] or which is _scorer(self) else self.text_color(which)
+        """Green for a side the card greens (`greened_sides`): its score just risen, or a scoring caption up for it;
+        otherwise as the side's text."""
+        return _GREEN if greened_sides(self.payload)[which] else self.text_color(which)
 
     def treatment(self, context: RenderContext, profile: PanelProfile, home_top: int) -> MatchupVisualTreatment:
         return resolve_matchup_treatment(
@@ -285,16 +296,14 @@ def _draw_meter(canvas: Canvas, treatment: MatchupVisualTreatment, card: _Card) 
         draw_win_meter(canvas, treatment, meter)
 
 
-def _caption(card: _Card) -> CaptionPanel | None:
-    bottom = card.payload.bottom
-    return bottom if isinstance(bottom, CaptionPanel) else None
-
-
-def _scorer(card: _Card) -> HomeAway | None:
-    """The side a scoring caption on the card scored for (`scoring_side`): a scoring play's, or, for a technical
-    whose free throw went in, the shooter's (the side the technical wasn't charged to)."""
-    caption = _caption(card)
-    return scoring_side(caption.caption) if caption is not None else None
+def greened_sides(payload: BasketballGameCardPayload) -> BySide[bool]:
+    """Each side whose score the card greens: one whose score has just risen (`just_scored`, held by the pipeline
+    until its play has shown), or that a scoring caption up scored for (`scoring_side`: a scoring play's, or, for a
+    technical whose free throw went in, the shooter's, the side the technical wasn't charged to)."""
+    bottom = payload.bottom
+    scorer = scoring_side(bottom.caption) if isinstance(bottom, CaptionPanel) else None
+    scored = payload.just_scored
+    return BySide(scored.away or scorer is HomeAway.AWAY, scored.home or scorer is HomeAway.HOME)
 
 
 def _names(canvas: Canvas, card: _Card, which: HomeAway, x: int, ys: tuple[int, int], fonts: tuple[str, str]) -> None:
@@ -530,13 +539,16 @@ def _span_text(seconds: int) -> str:
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
+def run_lines(run: ScoringRun, codes: BySide[str]) -> tuple[str, str]:
+    """A run, for clubs coded ``codes``, in the two lines the board draws it in: its side and score, ``MIN 7-0`` (an
+    answer's points after the dash), over the game clock it has spanned, ``LAST 1:28``."""
+    return f"{codes[run.team]} {run.scored}-{run.allowed}", f"LAST {_span_text(run.span_seconds)}"
+
+
 def _run_lines(card: _Card) -> tuple[str, str] | None:
-    """A run on, in two lines: its side and score, ``MIN 7-0``, over the game clock it has spanned, ``LAST 1:28``;
-    None with no run."""
+    """The card's run on, in its two lines (`run_lines`); None with no run."""
     run = card.payload.run
-    if run is None:
-        return None
-    return f"{card.codes[run.team]} {run.scored}-{run.allowed}", f"LAST {_span_text(run.span_seconds)}"
+    return run_lines(run, card.codes) if run is not None else None
 
 
 _SIGN_GAP = 1  # blank columns between a signed number's sign and its first digit, in any face

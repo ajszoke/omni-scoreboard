@@ -53,6 +53,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
   - **Shared board:** NBA's breaks for the director and NBA's odds (#128): Bovada's pregame line and Polymarket's meter.
   - **Fouls across a restart:** each live game's foul count is kept under `--state-dir` (`nba-fouls.json`, at most every 5 s and at exit). A restart or a host's gap takes it up from the first lines read after, if that read is within 15 minutes, in the same period and not behind, with every player kept still there and none two fouls down. A period begun in the gap stays unknown, as before.
   - **Captions:** no `i/N` queue count (#130). A long player name scrolls (#126).
+  - **The board's own recording** (2026-12-16, on by default; `--no-nba-recording` turns it off): while NBA reads BALLDONTLIE live, the shared app keeps every answer it gets, in the standalone recorder's format and with no request of its own, and a `shown.jsonl` of what the panel showed of NBA (a line a change, at the display's word: the card up, its clock, the score as shown (a held point off it until its caption) and each side's green, counts, the bottom panel's words and lines, the run as drawn), read through the renderer's own rules. A folder a night, by the US Eastern date: `build/recordings/balldontlie/nba/board/<date>/`. Kept, and gzipped once two days past. NBA alone: no NFL, meter or odds.
 
 ### Board policy and visuals
 
@@ -79,6 +80,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 - **`tools/redact_run_log.py --check`** gates anything bundled or shared, and fails closed on anything it can't vouch for.
 - **2026-11-25:** every raw NFLMeta copy on the dev machine was mined or redacted. That includes the round-4 review bundle, whose one raw log was swapped for its redaction.
 - **BALLDONTLIE's key** never goes onto a friend's board.
+- **BALLDONTLIE's data may be kept:** the recorder's nights and the board's own (`build/recordings/balldontlie/nba/board/`) are stamped to keep, and the sweep passes them by. Neither holds the key: a record keeps only the answer's own headers, never one that could carry a credential, and the HTTP client withholds the key from any answer that echoes it.
 
 ## Open
 

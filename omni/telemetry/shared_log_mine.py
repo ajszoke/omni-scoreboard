@@ -16,7 +16,11 @@ NFLMeta's recordings (`omni.app.app_log`), and what outlives it is counts.
 - **fields**: a live football card's field basis changing, by what became of the scoreboard's down line, the checks
   it failed and the score that left it behind; and by what the plays inferred (a kickoff, set aside or not, the snap
   after a kickoff, a spot from a kick, a try), the kickoffs by reason and the tries by kind
-  (`omni.domain.football_basis`).
+  (`omni.domain.football_basis`);
+- **try lines**: each touchdown's try once it settled, under the kind it turned out to be (`TryOutcome`): how many,
+  what told their kinds (`TryTold`), and the down lines the scoreboard showed while they were owed, part by part (what
+  became of the line, `LineBasis`, then each `TryPart`), by class: in how many answers (``answers``), and in how many
+  of the tries at all (``tries_with``).
 
 Every name it keeps is one of our enums' values or a word of its own; nothing of a line is copied, so no id, card,
 time of day, score or provider word reaches the day's digest (`build/telemetry/shared-app/<date>.json`, the day its
@@ -26,8 +30,9 @@ folder opened, pooled across every folder opened that day: `omni.telemetry.diges
 from __future__ import annotations
 
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -35,7 +40,21 @@ from typing import Any
 
 from omni.app.app_log import APP_LOG_FILE
 from omni.core.enum import League, StrEnumMixin
-from omni.domain.football_basis import KickoffReason, LineBasis, LineGap, PlaysBasis, ScorePosting, TryKind
+from omni.domain.football_basis import (
+    KickoffReason,
+    LineBasis,
+    LineGap,
+    PlaysBasis,
+    ScorePosting,
+    TryBall,
+    TryDown,
+    TryKind,
+    TryOutcome,
+    TryPart,
+    TryTold,
+    TryWords,
+    TryYards,
+)
 from omni.providers.nflmeta import FeedNoteKind
 from omni.providers.rights import RetentionStamp
 from omni.queue.scheduler import MissReason, SelectionReason
@@ -62,6 +81,7 @@ class AppLineKind(StrEnumMixin, str, Enum):
     CORRECTED = "corrected"
     UNCONFIRMED = "unconfirmed"
     FIELD = "field"
+    TRY = "try"
     NOTE = "note"
     PAINT_FAILED = "paint failed"
     PAINT_RECOVERED = "paint recovered"
@@ -133,6 +153,7 @@ _PREFIXES = (
     ("  corrected: ", AppLineKind.CORRECTED),
     ("  unconfirmed: ", AppLineKind.UNCONFIRMED),
     ("  field: ", AppLineKind.FIELD),
+    ("  try: ", AppLineKind.TRY),
     ("shadow ", AppLineKind.SHADOW),
     ("omni.app: ", AppLineKind.APP),
     ("expiry", AppLineKind.EXPIRY),
@@ -162,6 +183,20 @@ _REASONS: dict[str, tuple[str, type[Enum]]] = {
     PlaysBasis.KICKOFF_SET_ASIDE.value: ("set_aside", KickoffReason),
     PlaysBasis.TRY.value: ("tries", TryKind),
 }
+# A try line: the card, the kind the try turned out to be (and what told it), then each down line seen while it was
+# owed, with how many answers showed it: ``left behind x2; taken: ball scorer, down given, ... words down x1``.
+_TRY = re.compile(r"  try: \S+ (?P<kind>[a-z]+)(?: \((?P<told>[a-z]+)\))? \| (?P<seen>.+)")
+_SEEN_LINE = re.compile(r"(?P<line>[a-z ]+?)(?:: (?P<parts>[a-z ,]+))? x(?P<times>\d+)")
+_LINE = "line"  # what became of a down line seen while a try was owed
+# What each part of such a line counts under: what became of it, then the parts it gives.
+_TRY_PARTS: dict[str, type[Enum]] = {
+    _LINE: LineBasis,
+    TryPart.BALL.value: TryBall,
+    TryPart.DOWN.value: TryDown,
+    TryPart.DISTANCE.value: TryYards,
+    TryPart.SPOT.value: TryYards,
+    TryPart.WORDS.value: TryWords,
+}
 _NONE = "none"  # a card with no league, or a line with no reason
 _OTHER = "other"  # a reason, or a word, of no kind we know
 
@@ -183,7 +218,14 @@ MEASURES = measures_of(
     ScorePosting,
     SelectionReason,
     SourceHealth,
+    TryBall,
+    TryDown,
     TryKind,
+    TryOutcome,
+    TryPart,
+    TryTold,
+    TryWords,
+    TryYards,
     names=(
         _NONE,
         _OTHER,
@@ -217,6 +259,11 @@ MEASURES = measures_of(
         "kickoffs",
         "set_aside",
         "tries",
+        "try_lines",
+        "told",
+        "answers",
+        "tries_with",
+        _LINE,
     ),
 )
 
@@ -282,6 +329,52 @@ def _field(line: str, fields: dict[str, Counter[str]]) -> None:
         fields[name][_named(found["reason"], enum)] += 1
 
 
+@dataclass(slots=True)
+class _TryTally:
+    """What the try lines of one kind add up to: the tries, what told their kind, and each part of the down lines seen
+    while they were owed, by class: in how many answers, and in how many of the tries."""
+
+    tries: int = 0
+    told: Counter[str] = field(default_factory=Counter)
+    answers: defaultdict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
+    tries_with: defaultdict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
+
+    def counts(self) -> dict[str, Any]:
+        return {
+            "tries": self.tries,
+            "told": dict(sorted(self.told.items())),
+            "answers": {part: dict(sorted(tally.items())) for part, tally in sorted(self.answers.items())},
+            "tries_with": {part: dict(sorted(tally.items())) for part, tally in sorted(self.tries_with.items())},
+        }
+
+
+def _try(line: str, tallies: dict[str, _TryTally]) -> None:
+    """Count a try line under the kind the try turned out to be, each word as our enums' value: what told its kind,
+    and each part of each down line seen while it was owed. A line that gives none of its parts gives each as none."""
+    found = _TRY.fullmatch(line)
+    tally = tallies.setdefault(_named(found["kind"] if found is not None else None, TryOutcome), _TryTally())
+    tally.tries += 1
+    if found is None:
+        return
+    if found["told"] is not None:
+        tally.told[_named(found["told"], TryTold)] += 1
+    seen: set[tuple[str, str]] = set()
+    for said in found["seen"].split("; "):
+        parsed = _SEEN_LINE.fullmatch(said)
+        if parsed is None:
+            continue  # no line seen (``none``), or one too garbled to place
+        classes = dict.fromkeys(_TRY_PARTS, _NONE) | {_LINE: _named(parsed["line"], LineBasis)}
+        for part in parsed["parts"].split(", ") if parsed["parts"] is not None else ():
+            name, _, value = part.partition(" ")
+            if name in classes and name != _LINE:
+                classes[name] = _named(value, _TRY_PARTS[name])
+        for name, value in classes.items():
+            tally.answers[name][value] += int(parsed["times"])
+            seen.add((name, value))
+    for name, value in seen:
+        tally.tries_with[name][value] += 1
+
+
 def mine_lines(lines: Iterable[str]) -> dict[str, Any]:
     """The counts of the shared app's log ``lines``: by kind, and what each kind says in our own vocabulary."""
     kinds: Counter[str] = Counter()
@@ -299,6 +392,7 @@ def mine_lines(lines: Iterable[str]) -> dict[str, Any]:
     fields: dict[str, Counter[str]] = {
         name: Counter() for name in ("by_line", "gaps", "left_by", "by_plays", "kickoffs", "set_aside", "tries")
     }
+    tries: dict[str, _TryTally] = {}
     for line in lines:
         kind, rest = _kind(line)
         kinds[kind.value] += 1
@@ -334,6 +428,8 @@ def mine_lines(lines: Iterable[str]) -> dict[str, Any]:
             decisions["shadow"][word if word in _WORDS else _OTHER] += 1
         elif kind is AppLineKind.FIELD:
             _field(line, fields)
+        elif kind is AppLineKind.TRY:
+            _try(line, tries)
         elif kind is AppLineKind.DROPPED:
             noted = _feed_note(line)
             if noted is None:
@@ -348,6 +444,7 @@ def mine_lines(lines: Iterable[str]) -> dict[str, Any]:
         "refreshes": {"health": dict(sorted(health.items())), "took": span_histogram(took)},
         "feed_notes": dict(sorted(notes.items())) | {"dropped_other": dropped_other},
         "fields": {name: dict(sorted(tally.items())) for name, tally in fields.items()},
+        "try_lines": {kind: tally.counts() for kind, tally in sorted(tries.items())},
     }
 
 

@@ -89,6 +89,14 @@ folder and the shared app's as it starts, every hour while it runs, and as it st
 delete-by is mined into our own counts, then deleted, with a line naming it. A sweep that fails is logged, and the
 board carries on.
 
+While NBA reads BALLDONTLIE live, the app records what it read and what the board showed of NBA unless
+``--no-nba-recording`` turns it off: every answer the NBA source gets, in the standalone recorder's format, with no
+request of its own (`omni.providers.balldontlie_recording`), and a line for each change in an NBA card on the panel,
+at the display's word (`omni.app.nba_recording`), a folder a night under ``build/recordings/balldontlie/nba/board/``.
+BALLDONTLIE's terms allow keeping it, so no sweep deletes it; each night is gzipped once its date is two days past,
+as the app starts and every hour. Nothing of another league is recorded there, and the recording puts nothing in
+the log but a line as it starts, packs a night or stops.
+
 The log names NFLMeta's games and plays and the time of day, so it's a copy of NFLMeta's data to keep no longer than
 its recordings. ``--log-dir build/logs/shared`` has the app write it itself (`omni.app.app_log`): before anything else
 it points its stdout and stderr at ``app.log`` in a new folder under the root, stamped to expire with NFLMeta's
@@ -112,6 +120,7 @@ from zoneinfo import ZoneInfo
 
 from omni.core.clock import SystemClock
 from omni.app.app_log import AppLog
+from omni.app.background import Repeating
 from omni.app.display import MatrixDevice, MatrixDisplaySink
 from omni.app.expiry import EXPIRY_ROOTS, ExpirySweeper
 from omni.app.frame_stream import StreamDisplay, StreamDisplaySink, stream_display
@@ -159,6 +168,9 @@ if TYPE_CHECKING:
     from omni.app.quota import QuotaLedger
     from omni.domain.basketball import FavoriteLine
     from omni.domain.contest import TeamGame
+    from omni.app.loop import PanelWatcher
+    from omni.providers.balldontlie import BdlFetch
+    from omni.providers.balldontlie_recording import NightFolders
     from omni.providers.market_service import ServiceTransport
     from omni.providers.mlb_statsapi import MlbStatsApiProvider
 
@@ -173,6 +185,7 @@ _SHADOW = "5"  # the candidate a ranked board runs beside it unless told not to
 _RETIRED_POLICIES = {"2": ("3", ConfigMigration.BOARD_POLICY_2_IS_3)}
 # Each league that reads a keyed source, and the key's name in the environment or .env.
 _KEYS = {League.NFL: "NFLMETA_API_KEY", League.NBA: "BALLDONTLIE_API_KEY"}
+_PACK_EVERY = timedelta(hours=1)  # how often a run that lasts days gzips the NBA recording's finished nights
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -307,6 +320,13 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         default=BalldontliePlan.FREE.value,
         help="the BALLDONTLIE tier the key is on (default free: the day's games alone; all-star adds the players'"
         " lines, so the captions and the stat panels)",
+    )
+    parser.add_argument(
+        "--nba-recording",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="record what NBA reads from BALLDONTLIE and what the board shows of NBA, a folder a night under"
+        " build/recordings/balldontlie/nba/board (default on)",
     )
     parser.add_argument(
         "--state-dir",
@@ -645,15 +665,24 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
         )
     nba = None
     nba_fouls = None
+    recording: NightFolders | None = None
+    watchers: tuple[PanelWatcher, ...] = ()
     if League.NBA in leagues:
+        from omni.app.nba_recording import BOARD_RECORDINGS, NbaPanelRecorder
         from omni.providers.balldontlie import BalldontlieHttp
+        from omni.providers.balldontlie_recording import NightFolders, RecordingBdl
 
         nba_key = keys.get(League.NBA)
         assert nba_key is not None  # NBA runs only with a key
+        fetch: BdlFetch = BalldontlieHttp(nba_key)
+        if args.nba_recording:  # what NBA reads, and what the board shows of it
+            recording = NightFolders(BOARD_RECORDINGS, clock, log=log_line)
+            fetch = RecordingBdl(fetch, recording, clock)
+            watchers = (NbaPanelRecorder(recording),)
         planned_nba = planned_nba_source(
             plan,
             clock,
-            BalldontlieHttp(nba_key),
+            fetch,
             ledger=ledger,
             tier=tier,
             odds=_nba_odds(args, clock, ledger),
@@ -702,6 +731,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
         interruptions=InterruptionPolicy(),  # a sleep, a stall or a lost panel is noticed and taken in
         shadow=shadow,
         red_zone=red_zone,
+        watchers=watchers,
     )
     on = ", ".join(league.value for league in League if league in leagues)
     target = f"the board's receiver ({args.sink_command})" if board is not None else "http://localhost:8888/"
@@ -712,6 +742,11 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
         f"omni.app: {profile.value}, leagues {on}, delay {args.delay}s (nfl {args.nfl_delay}s, nba {args.nba_delay}s),"
         f"{nba_tier} favorites {args.favorites}, meter {meter}{quoted_meter} — {target}"
     )
+    if recording is not None:
+        log_line(f"omni.app: NBA is recorded under {recording.root}, a folder a night: what it reads and what it shows")
+    elif League.NBA in leagues:
+        log_line("omni.app: NBA isn't recorded (--no-nba-recording)")
+    packer = _packer(recording, clock)
     sweeper = ExpirySweeper(clock, log=log_line)
     sweeper.start()  # a sweep now, then every hour until the exit's
     if board is not None:
@@ -734,10 +769,29 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
         ledger.save(clock.read(), force=True)  # the month's usage, for the next run
         if nba_fouls is not None:
             nba_fouls.flush(clock.read())  # each live NBA game's foul count, for the next run to take up
+        if packer is not None:
+            packer.stop(timeout=10.0)  # a pack cut short finishes at the next run's
         sweeper.stop()
         if app_log is not None:
             app_log.stop()
     return 0
+
+
+def _packer(recording: NightFolders | None, clock: SystemClock) -> Repeating | None:
+    """The NBA recording's packing, now and then every hour on a thread of its own, so a night being gzipped never
+    holds up a frame or a read; None without a recording."""
+    if recording is None:
+        return None
+
+    def pack() -> None:
+        recording.pack()
+
+    def failed(exc: Exception) -> None:
+        log_line(f"omni.app: packing the NBA recording failed ({type(exc).__name__}); the next pack tries again")
+
+    packer = Repeating("nba-pack", clock, _PACK_EVERY, pack, on_error=failed)
+    packer.start()
+    return packer
 
 
 @dataclass(frozen=True, slots=True)
