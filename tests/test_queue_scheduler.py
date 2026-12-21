@@ -588,3 +588,24 @@ def test_restaging_a_card_with_new_timing_pins_its_new_window_as_of_then() -> No
     assert queue.publish().windows[later.dedupe_key.raw] == CardWindow(later.timing, MonotonicTime(15.0))
     assert queue.eligible(back, QUAD) == []
     assert queue.eligible(_stepped(15, timedelta(minutes=-10)), QUAD) == [later]
+
+
+def test_repinning_a_card_pins_its_window_anew_as_then_read_keeping_the_card_itself() -> None:
+    """A card whose window is its schedule's is pinned anew from each pass's reading: after the monotonic clock has run
+    15 s ahead of the wall clock, its window keeps to the wall clock. Clocks that agree move nothing, and a card no
+    longer staged has nothing to pin."""
+    queue = InterleavedCardQueue()
+    card = _card("g1", available_at=NOW + timedelta(seconds=60), expires_at=NOW + timedelta(seconds=600))
+    queue.ingest(card, _at(NOW))
+    first = queue.publish().windows[card.dedupe_key.raw]
+    assert first == CardWindow(card.timing, MonotonicTime(60.0), MonotonicTime(600.0))
+    queue.repin(card.dedupe_key.raw, _at(NOW + timedelta(seconds=300)))  # the clocks still agree
+    assert queue.publish().windows[card.dedupe_key.raw] is first
+    ahead = _stepped(300, timedelta(seconds=-15))  # 300 s on the monotonic clock, 285 s on the wall clock
+    queue.repin(card.dedupe_key.raw, ahead)
+    view = queue.publish()
+    assert view.windows[card.dedupe_key.raw] == CardWindow(card.timing, MonotonicTime(75.0), MonotonicTime(615.0))
+    assert view.card(card.dedupe_key.raw) is card
+    assert queue.prune(_stepped(607, timedelta(seconds=-15))) == []  # 8 s left by the wall clock: it can still start
+    queue.repin("gone", ahead)
+    assert queue.card("gone") is None and "gone" not in queue.publish().windows
