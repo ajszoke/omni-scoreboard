@@ -29,6 +29,8 @@ Everything lands in ``build/recordings/balldontlie/nba/``, a folder per probe (`
 night (``<date>/``): the raw answers as JSON lines, stamped with when they arrived, and ``summary.log``,
 a readable line per change in any game. Each folder is made with a ``RETENTION.json`` stamp;
 BALLDONTLIE's terms allow keeping what it answers, so the stamp says so (``tools/recordings_due.py``).
+The records' format is the shared app's own recording's too (`omni.providers.balldontlie_recording`), so the same
+replay reads either; the shared app records under ``board/`` beside these nights, so both can run the same night.
 """
 
 from __future__ import annotations
@@ -52,6 +54,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT))  # so `omni` resolves when this script is run directly
 
 from omni.core.env import read_env_file
+from omni.providers.balldontlie_recording import answer_record, instant_text, kept_headers, stat_views
 from omni.providers.rights import DataSource, stamp_recording
 
 _BASE = "https://api.balldontlie.io"
@@ -59,7 +62,6 @@ _KEY_VAR = "BALLDONTLIE_API_KEY"
 _EASTERN = ZoneInfo("America/New_York")  # the API dates games by their US Eastern date
 _OUT = _ROOT / "build" / "recordings" / "balldontlie" / "nba"
 _DONE = {"final", "postponed", "canceled", "abandoned"}  # status_state values that end a game's night
-_KEPT_HEADERS = ("ratelimit", "rate-limit", "retry-after", "cache", "age", "date", "etag", "last-modified", "cf-ray")
 _MAX_PAGES = 30  # a guard against a cursor that never ends
 # A player line's counters, in the order a change is described, with their short labels.
 _COUNTERS: tuple[tuple[str, str], ...] = (
@@ -87,15 +89,15 @@ class Answer:
     query: str
 
     def record(self, **extra: Any) -> dict[str, Any]:
-        return {
-            "received_at": _stamp(self.received),
-            "monotonic": round(time.monotonic(), 3),
-            "took_s": round(self.took, 3),
-            "status": self.status,
-            "headers": self.headers,
-            "query": self.query,
-            **extra,
-        }
+        fields = answer_record(
+            received=self.received,
+            monotonic=time.monotonic(),
+            took=self.took,
+            status=self.status,
+            headers=self.headers,
+            query=self.query,
+        )
+        return {**fields, **extra}
 
 
 class Admission:
@@ -193,7 +195,7 @@ def _now() -> datetime:
 
 
 def _kept(items: Any) -> dict[str, str]:
-    return {k.lower(): v for k, v in items if any(part in k.lower() for part in _KEPT_HEADERS)}
+    return kept_headers(dict(items))
 
 
 def _key() -> str:
@@ -204,7 +206,7 @@ def _key() -> str:
 
 
 def _stamp(moment: datetime) -> str:
-    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return instant_text(moment)
 
 
 def _local(moment: datetime) -> str:
@@ -502,9 +504,10 @@ class Recorder:
                     self._deltas.write(f"{_local(answer.received)}  {described}\n")
                 self._lines[row.get("id")] = row
             meta = answer.body.get("meta") if isinstance(answer.body, dict) else None
+            views = stat_views(_rows(answer.body)) if answer.status == 200 else []
             _append(
                 self._out / "stats.jsonl",
-                answer.record(meta=meta, rows=len(_rows(answer.body)), changed=changed, game_ids=game_ids),
+                answer.record(meta=meta, rows=len(_rows(answer.body)), changed=changed, game_ids=game_ids, views=views),
             )
 
     def try_plays(self, game_id: Any) -> None:

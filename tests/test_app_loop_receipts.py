@@ -5,6 +5,9 @@ instant its word was heard; a frame replaced before it was confirmed is never cr
 in flight. A first frame landing after the card's latest start is an accidental display, booked as nothing. A
 receiver that never confirms (an older one, credited on its own say-so) doesn't count as confirmed visibility. A
 display whose commit shows the frame (the emulator) keeps booking as the commit returns.
+
+A watcher (`PanelWatcher`, a record of what the panel showed) hears of each frame the receiver took, at its word,
+whatever the board made of it, and of none it never took.
 """
 
 from __future__ import annotations
@@ -13,19 +16,21 @@ from datetime import timedelta
 
 from omni.app.contest_store import ContestStore
 from omni.app.frame_stream import DisplayLink, StreamDisplaySink, StreamFrame, stream_display
-from omni.app.loop import UNSHOWN_AFTER, AppLoop, Painted
+from omni.app.loop import UNSHOWN_AFTER, AppLoop, Painted, PanelWatcher
 from omni.app.pipeline import LiveBaseballPipeline
 from omni.app.runner import build_loop
 from omni.app.supervisor import ProviderSupervisor
 from omni.cards.base import ScoreboardCard
 from omni.cards.factory import CardFactory
+from omni.core.clock import ClockReading
 from omni.core.time import DurationSeconds
 from omni.policy.settings import PolicySettings
 from omni.queue.delay_policy import DelayPolicy
 from omni.queue.priority import PriorityScorer
 from omni.queue.scheduler import InterleavedCardQueue, SelectionReason
 from omni.renderers.registry import default_registry
-from omni.tower.board import BoardNote
+from omni.tower.board import BoardFrame, BoardNote, BoardPayload
+from omni.tower.interruption import Interruption, InterruptionReason
 from omni.tower.lane import ChangeKind, EndReason
 from tests.test_app_loop_board import QUAD, T, _at, _card, _Slate
 from tests.test_frame_writer import _Process, _Spawner, _until
@@ -58,9 +63,32 @@ class _Receiver:
         self.link.shown(1, frame)
 
 
-def _board(receiver: _Receiver, *games: str, settings: PolicySettings | None = None) -> AppLoop:
+class _Watcher:
+    """A panel watcher that keeps what it's told: each frame's card (by its key) or board frame (by its kind), at the
+    instant it counts from, and each interruption's reason."""
+
+    def __init__(self) -> None:
+        self.frames: list[tuple[str, float]] = []
+        self.interruptions: list[InterruptionReason] = []
+
+    def shown(self, payload: BoardPayload, at: ClockReading, *, stale: bool) -> None:
+        name = payload.kind.value if isinstance(payload, BoardFrame) else payload.dedupe_key.raw
+        self.frames.append((name, at.monotonic.seconds))
+
+    def interrupted(self, interruption: Interruption) -> None:
+        self.interruptions.append(interruption.reason)
+
+
+def _board(
+    receiver: _Receiver,
+    *games: str,
+    settings: PolicySettings | None = None,
+    watchers: tuple[PanelWatcher, ...] = (),
+) -> AppLoop:
     slate = _Slate(*games)
-    return build_loop(slate, slate.feed, receiver.sink, broadcast_lag=DurationSeconds(0), settings=settings)
+    return build_loop(
+        slate, slate.feed, receiver.sink, broadcast_lag=DurationSeconds(0), settings=settings, watchers=watchers
+    )
 
 
 def _paint(loop: AppLoop, receiver: _Receiver, seconds: float) -> Painted:
@@ -117,6 +145,34 @@ def test_a_frame_replaced_before_it_was_confirmed_is_never_credited_and_each_con
     assert [key for paint in later for key in _ups(paint)] == []  # one card up, from one first frame
 
 
+def test_a_watcher_hears_of_each_frame_the_receiver_took_at_its_word_and_of_none_it_never_took() -> None:
+    receiver = _Receiver()
+    watcher = _Watcher()
+    loop = _board(receiver, "atl-nym", watchers=(watcher,))
+    loop.refresh(_at(0))
+    for seconds in (0.0, 0.1, 0.2):
+        _paint(loop, receiver, seconds)
+    assert watcher.frames == []  # handed over is not shown
+    first, _, third = (frame.id for frame in receiver.sent[:3])
+    receiver.show(third, at=0.25)  # the first two, replaced before their word, never show
+    _paint(loop, receiver, 0.3)  # and the frame drawn now has the pixels the panel shows: shown at once
+    receiver.show(first, at=0.35)  # the receiver's word on a frame it was sent before the one it confirmed
+    _paint(loop, receiver, 0.4)  # the frame drawn now goes out, and is never confirmed
+    receiver.taking = False
+    _paint(loop, receiver, 0.5)  # a frame the writer won't take
+    receiver.taking = True
+    receiver.link.ended(1)  # its process ended: what was in flight never shows
+    receiver.link.started(2)
+    receiver.link.ready(2)
+    _paint(loop, receiver, 0.6)  # the first frame to the new process
+    assert watcher.frames == [(ATL, 0.25), (ATL, 0.3)]
+    assert watcher.interruptions == [InterruptionReason.OUTPUT_LOSS]
+    receiver.now = 0.65
+    receiver.link.shown(2, receiver.sent[-1].id)
+    _paint(loop, receiver, 0.7)
+    assert watcher.frames[2:] == [(ATL, 0.65), (ATL, 0.7)]  # at the new process's word, then shown at once again
+
+
 def test_a_frame_the_writer_won_t_take_is_a_paint_failure_that_spends_nothing() -> None:
     receiver = _Receiver()
     loop = _board(receiver, "atl-nym")
@@ -154,6 +210,7 @@ def test_a_lost_panel_clears_what_was_in_flight_and_a_frame_unconfirmed_for_30_s
 
 def test_a_first_frame_that_lands_after_the_card_s_latest_start_is_an_accidental_display_booked_as_nothing() -> None:
     receiver = _Receiver()
+    watcher = _Watcher()
     queue = InterleavedCardQueue()
     slate = _Slate()
     loop = AppLoop(
@@ -169,6 +226,7 @@ def test_a_first_frame_that_lands_after_the_card_s_latest_start_is_an_accidental
         registry=default_registry(),
         sink=receiver.sink,
         fetch_feed=slate.feed,
+        watchers=(watcher,),
     )
     late = _card("col-lad", expires=20)  # its 8 s minimum must start by 12 s
     queue.ingest_all((late,), _at(0))
@@ -179,6 +237,7 @@ def test_a_first_frame_that_lands_after_the_card_s_latest_start_is_an_accidental
     [down] = landed.changes
     assert (down.kind, down.reason, down.aired) == (ChangeKind.DOWN, EndReason.LANDED_LATE, timedelta(0))
     assert landed.presented is None and not queue.aired(late.dedupe_key.raw)  # its pixels went up; nothing counts
+    assert watcher.frames == [(late.dedupe_key.raw, 12.5)]  # but the panel showed it, so its record keeps it
     on_time = _card("chc-stl", expires=40)
     queue.ingest_all((on_time,), _at(13))
     loop.refresh(_at(13))
@@ -189,12 +248,14 @@ def test_a_first_frame_that_lands_after_the_card_s_latest_start_is_an_accidental
 
 def test_an_older_receiver_s_frames_are_credited_unconfirmed_and_the_board_says_so_once() -> None:
     receiver = _Receiver(confirms=False)
-    loop = _board(receiver, "atl-nym", "bos-nyy")
+    watcher = _Watcher()
+    loop = _board(receiver, "atl-nym", "bos-nyy", watchers=(watcher,))
     loop.refresh(_at(0))
     painted = [_paint(loop, receiver, seconds / 10) for seconds in range(0, 61)]
     assert [paint.notes for paint in painted if paint.notes] == [(BoardNote.UNCONFIRMED_DISPLAY,)]
     [up] = [paint for paint in painted if _ups(paint)]
     assert up.at == T + timedelta(seconds=5) and up.reason is SelectionReason.ROTATION  # credited 5 s in
+    assert watcher.frames[0] == (_ups(up)[0], 5.0)  # a frame on its say-so is a frame the panel showed
 
 
 def test_under_policy_2_an_older_receiver_counts_for_nothing_and_the_board_rotates_by_policy_1() -> None:

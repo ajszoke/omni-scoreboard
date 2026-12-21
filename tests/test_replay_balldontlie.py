@@ -1,21 +1,25 @@
 """The three recorded games of 2026-11-18 replayed through the BALLDONTLIE provider: every read typed, in arrival
-order, and the moments the fixtures' README names read as they happened."""
+order, and the moments the fixtures' README names read as they happened; and the board's own recording of a game,
+replayed in turn, the same game."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import TypeVar
 
 import pytest
 
-from omni.core.clock import MonotonicTime
+from omni.core.clock import FakeClock, MonotonicTime
 from omni.core.enum import HomeAway
 from omni.domain.basketball import BasketballGameState, BasketballPhase, GameClock
 from omni.domain.basketball_reads import LinesRead, PlayerKey
-from omni.providers.balldontlie import BalldontlieProvider, LinesPoll, SlatePoll
+from omni.providers.balldontlie import BalldontlieProvider, BdlFetch, LinesPoll, SlatePoll
+from omni.providers.balldontlie_recording import NightFolders, RecordingBdl
 from omni.providers.nba_teams import NbaTeamRegistry
-from tests.balldontlie_replay import GAMES, BdlReplay, Kind, records
+from tests.balldontlie_replay import GAMES, BdlReplay, Kind, Step, records
 
 T = TypeVar("T")
 
@@ -39,15 +43,20 @@ class Replayed:
         return [game.read for poll in self.polls if isinstance(poll, LinesPoll) for game in poll.games]
 
 
-def _replay(name: str, page_size: int = 100) -> Replayed:
+def _replay(name: str | Path, page_size: int = 100, *, recording: NightFolders | None = None) -> Replayed:
+    """A fixture's game, or a recorded night, replayed through the provider; with ``recording``, its reads recorded
+    there as the board records them."""
     replay = BdlReplay(name, page_size=page_size)
-    provider = BalldontlieProvider(NbaTeamRegistry.default(), fetch=replay.fetch, clock=replay.clock)
+    fetch: BdlFetch = replay.fetch
+    if recording is not None:
+        fetch = RecordingBdl(fetch, recording, replay.clock)
+    provider = BalldontlieProvider(NbaTeamRegistry.default(), fetch=fetch, clock=replay.clock)
     polls: list[SlatePoll | LinesPoll] = []
     for step in replay:
         if step.kind is Kind.SLATE:
             polls.append(provider.poll_slate(step.day))
         else:
-            polls.append(provider.poll_lines([step.game]))
+            polls.append(provider.poll_lines(step.games))
     return Replayed(tuple(polls))
 
 
@@ -187,3 +196,25 @@ def test_the_replay_answers_only_in_turn() -> None:
     assert step.kind is Kind.SLATE and replay.clock.monotonic() == MonotonicTime(step.at)
     with pytest.raises(AssertionError, match="what the recorder asked"):
         replay.fetch("/v1/games", (("dates[]", "2026-11-19"), ("per_page", "100")))
+
+
+def _same(step: Step) -> tuple[object, ...]:
+    """A step as the provider is served it: all but when the record says it arrived by the wall clock."""
+    return (step.kind, step.at, step.path, step.query, step.status, step.headers, step.body)
+
+
+@pytest.mark.parametrize("page_size", [100, 7])
+def test_the_boards_recording_of_a_game_replays_as_the_game(tmp_path: Path, page_size: int) -> None:
+    replay = BdlReplay("hou-ind", page_size=page_size)
+    recording = NightFolders(tmp_path, replay.clock, log=pytest.fail)
+    replayed = _replay("hou-ind", page_size, recording=recording)
+    assert [read.lines for read in replayed.lines] == [read.lines for read in REPLAYS["hou-ind"].lines]
+    night = tmp_path / "2026-11-18"
+    assert sorted(path.name for path in night.iterdir()) == ["RETENTION.json", "games.jsonl", "stats.jsonl"]
+    assert [_same(step) for step in BdlReplay(night).steps] == [_same(step) for step in replay.steps]
+    again = _replay(night)
+    assert [read.lines for read in again.lines] == [read.lines for read in REPLAYS["hou-ind"].lines]
+    assert again.states == REPLAYS["hou-ind"].states
+    later = FakeClock(datetime(2026, 11, 21, 17, tzinfo=timezone.utc))
+    assert NightFolders(tmp_path, later, log=lambda line: None).pack() == (night,)
+    assert [_same(step) for step in BdlReplay(night).steps] == [_same(step) for step in replay.steps]

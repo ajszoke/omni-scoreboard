@@ -138,7 +138,8 @@ released state only (`omni.app.policy_facts`):
 **Notes.** What the feed says about a poll reaches the warnings in our own words alone (`FeedNote.ours`): its kind,
 how many, and which entry by our own label. The feed's own words go only to a log stamped to expire. An answer that
 changes what its game's live field rests on (`NflLiveSnapshot.basis`) is told too, by the live card and typed reasons
-alone, once per change (`PipelineResult.fields`).
+alone, once per change (`PipelineResult.fields`), and so is each touchdown's try an answer settles, by the live card
+and our own classes alone (`NflLiveSnapshot.tries`, `PipelineResult.tries`).
 
 **Priority** is the scheduler's bands: a favorite's game (`Favorites`, for NFL's own clubs) is in the favorite band;
 the others are normal.
@@ -207,7 +208,7 @@ from omni.domain.baseball import WinProbability
 from omni.domain.basketball import BySide
 from omni.domain.contest import TeamGame
 from omni.domain.football import FootballGameState
-from omni.domain.football_basis import FieldBasis
+from omni.domain.football_basis import FieldBasis, SettledTry
 from omni.domain.football_box import FootballBox
 from omni.domain.football_records import FootballRecord, RegularSeasonRecords
 from omni.events.football import FootballEvent, FootballEventKind
@@ -448,6 +449,7 @@ class _Pass:
     ends: list[tuple[CardId, GameEnd]] = field(default_factory=list)
     corrections: list[CardId] = field(default_factory=list)
     fields: list[tuple[CardId, FieldBasis]] = field(default_factory=list)
+    tries: list[tuple[CardId, SettledTry]] = field(default_factory=list)
     held: set[LeagueScopedId] = field(default_factory=set)
     releases: list[tuple[LeagueScopedId, MonotonicTime]] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
@@ -532,6 +534,7 @@ class LiveFootballPipeline:
             unconfirmed=tuple(sorted(self._unconfirmed, key=str)),
             corrections=tuple(out.corrections),
             fields=tuple(out.fields),
+            tries=tuple(out.tries),
             policy=self._policy_view(at),
         )
 
@@ -653,6 +656,7 @@ class LiveFootballPipeline:
 
     def _card(self, game: TeamGame, readings: list[NflReading], at: ClockReading, out: _Pass) -> None:
         """A live or final game: take its answers in, then card it for where it stands."""
+        out.tries += _settled_tries(game, readings)
         final = self._finals.get(game.id)
         if final is not None and final.key is not None:
             out.over.add(game.id)
@@ -1571,6 +1575,15 @@ def _field_of(state: FootballGameState) -> tuple[object, ...]:
 def _live_key(game: TeamGame) -> str:
     """A game's live card's id and dedupe key."""
     return f"{game.id}:live"
+
+
+def _settled_tries(game: TeamGame, readings: Iterable[NflReading]) -> list[tuple[CardId, SettledTry]]:
+    """The touchdowns' tries the answers settled, each named by the game's live card, live or draining alike. A held
+    row is the newest answer given again, so it tells none."""
+    card = CardId(_live_key(game))
+    return [
+        (card, settled) for reading in readings if not reading.snapshot.rejected for settled in reading.snapshot.tries
+    ]
 
 
 def _score(state: FootballGameState) -> tuple[int, int]:

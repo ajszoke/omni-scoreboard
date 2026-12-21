@@ -72,6 +72,12 @@ are isolated: a paint reports its failure in `Painted.render_error` and the loop
 Each card that reaches the panel is traced at its first committed frame, with how its matchup was drawn
 (`Presentation`).
 
+**Watchers** (`PanelWatcher`), when given, are told of every frame the display said it showed, at the reading it
+counts from (confirmed or on the display's say-so, whatever the board made of it), and of every interruption the
+board takes in, for a record of what was on the panel (`omni.app.nba_recording`). They hear of the frames the lines'
+clock counts as taken, and only those: a frame replaced before its word, lost in flight or never handed over tells
+them nothing. They decide nothing, and never raise: the board paints on regardless.
+
 **Shadows** (`omni.tower.shadow.ShadowLane`), when given, decide beside the board from the very input the board just
 cued from (`BoardCue.input`, whatever a refresh has published since), at each paint, each with its own queue and
 simulated receipts; the interruptions the board takes in reach them first, as they reach the board. What each decided
@@ -156,6 +162,7 @@ __all__ = [
     "InterruptibleSource",
     "LeagueHealth",
     "Painted",
+    "PanelWatcher",
     "Presentation",
     "QuotaNote",
     "Refresh",
@@ -290,6 +297,16 @@ class InterruptibleSource(Protocol):
     ) -> None: ...
 
 
+class PanelWatcher(Protocol):
+    """Told what the panel showed, for a record of it: each frame the display said it showed, at the reading it counts
+    from, drawn stale or not; and each interruption the board takes in, as the card up comes down. It decides nothing
+    and never raises."""
+
+    def shown(self, payload: BoardPayload, at: ClockReading, *, stale: bool) -> None: ...
+
+    def interrupted(self, interruption: Interruption) -> None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class _Sent:
     """A frame sent to a display that confirms what it shows, and what to book once it does."""
@@ -333,6 +350,7 @@ class AppLoop:
         interruptions: InterruptionPolicy | None = None,
         shadows: Sequence[ShadowLane] = (),
         shadow_budget: timedelta = SHADOW_BUDGET,
+        watchers: Sequence[PanelWatcher] = (),
     ) -> None:
         if not schedules:
             raise ValueError("a board needs at least one schedule source")
@@ -382,6 +400,7 @@ class AppLoop:
         self._stopped: list[ShadowStopped] = []  # the shadows stopped since the last paint
         self._frames = BoardFrameRenderer()
         self._health_changes_at: MonotonicTime | None = None  # when a league's health next changes by itself
+        self._watchers = tuple(watchers)  # told what the panel showed, for a record of it
 
     @property
     def settings(self) -> PolicySettings:
@@ -585,6 +604,8 @@ class AppLoop:
         its card up or continued it): a voided frame starts no caption and times no panel, nor does a frame credited
         on a display's say-so."""
         payload = cue.payload
+        for watcher in self._watchers:
+            watcher.shown(payload, shown, stale=cue.stale)
         outcome = self._board.committed(cue, shown, confirmed=confirmed)
         if confirmed and outcome.stands and not isinstance(payload, BoardFrame):
             if self._football is not None:
@@ -665,6 +686,8 @@ class AppLoop:
         for interruption in self._take(self._for_paint):
             self._sent.clear()  # sent before the interruption: its word renews nothing
             self._board.interrupted(interruption)
+            for watcher in self._watchers:
+                watcher.interrupted(interruption)
             self._shadow_gaps.append(interruption)  # the shadows take it in before their next step, after the frame
             self._resuming = interruption
             self._interrupted.append(interruption)
@@ -838,6 +861,7 @@ def _together(first: PipelineResult, second: PipelineResult) -> PipelineResult:
         unconfirmed=tuple(sorted(first.unconfirmed + second.unconfirmed, key=str)),
         corrections=first.corrections + second.corrections,
         fields=first.fields + second.fields,
+        tries=first.tries + second.tries,
         policy=PolicyView(
             MappingProxyType({**first.policy.games, **second.policy.games}), first.policy.offers + second.policy.offers
         ),
