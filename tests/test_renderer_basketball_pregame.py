@@ -148,7 +148,8 @@ def test_the_quads_clubs_face_each_other_across_the_top_with_the_odds_and_tip_un
     assert max(_ink(op)[1] for op in away) <= 61 and min(_ink(op)[0] for op in home) >= 66  # each in its half
     rows = [_ink(op)[2:] for op in away]
     assert rows == [(2, 8), (11, 16), (22, 27), (29, 34)] == [_ink(op)[2:] for op in home]  # the tile ends on row 19
-    lower = texts[8:]
+    assert texts[8].text == "VS"  # between the clubs
+    lower = texts[9:]
     assert [op.text for op in lower] == ["MIN -265 (-6.5)", "TIP", "6:00", "PM", "1h 23m"]
     odds, *tip = lower
     assert odds.font == "5x7" and _ink(odds)[2:] == (40, 45)  # five blank rows under the standing
@@ -176,9 +177,30 @@ def test_a_quad_column_centers_its_code_and_record_on_its_tile() -> None:
     assert [(op.text, _ink(op)[2:]) for op in bare[:2]] == [("POR", (6, 12)), ("MIN", (6, 12))]
 
 
+def test_the_quads_vs_sits_between_the_clubs_on_the_tiles_rows_a_letter_on_each_top_panel() -> None:
+    widest = WinLossRecord(wins=41, losses=41)  # the widest record a season reaches
+    texts = [op for op in _ops(_payload(records=BySide(widest, widest))) if op.op == "text"]
+    (vs,) = [op for op in texts if op.text == "VS"]
+    assert (vs.font, vs.color) == ("9x15B", _WHITE)
+    assert _ink(vs) == (55, 71, 5, 14)  # centered across the board, and on the tile's rows as the codes and records are
+    grid = rasterize(vs.font, vs.text)
+    assert not any(row[63 - vs.x] for row in grid)  # V on the left panel, S on the right, a blank column at the seam
+    away, home = [_ink(op)[:2] for op in texts if op.text == "41-41"]
+    assert (_ink(vs)[0] - away[1] - 1, home[0] - _ink(vs)[1] - 1) == (7, 8)  # blank columns to each record
+    postponed = _ops(_payload(phase=BasketballPhase.POSTPONED, tip=None, line=None))
+    assert [_ink(op) for op in postponed if op.op == "text" and op.text == "VS"] == [_ink(vs)]  # the same matchup
+
+
+@pytest.mark.parametrize("profile", [STACK, SINGLE])
+def test_only_the_quad_has_room_for_a_vs(profile: PanelProfile) -> None:
+    """COMPROMISE: the stack's odds row holds the rows between its clubs, and the single's clubs' rows meet."""
+    assert "VS" not in _texts(_payload(), profile)
+    assert "VS" not in _texts(_payload(line=None), profile)  # nor in the odds' place, so a card keeps one look
+
+
 def test_the_quads_tip_stands_alone_under_the_clubs_without_odds_and_fits_at_its_widest() -> None:
     texts = [op for op in _ops(_payload(line=None)) if op.op == "text"]
-    assert [_ink(op)[2:] for op in texts[4:]] == [(45, 53), (45, 54), (45, 53), (47, 53)]  # centered on rows 35-63
+    assert [_ink(op)[2:] for op in texts[5:]] == [(45, 53), (45, 54), (45, 53), (47, 53)]  # centered on rows 35-63
     late = datetime(2026, 11, 17, 6, 59, tzinfo=timezone.utc)  # 11:59 PM in Denver
     widest = [op for op in _ops(_payload(tip=late), now=late - timedelta(hours=23, minutes=59)) if op.op == "text"]
     tip = [op for op in widest if op.font in ("6x13", "6x10") and op.y > 32]

@@ -33,6 +33,7 @@ from omni.cards.basketball import (
     BestPlayers,
     BlankPanel,
     BottomPanel,
+    BoxLine,
     LineScorePanel,
     PlayerLinesPanel,
     TeamBoxPanel,
@@ -170,7 +171,13 @@ def test_each_stat_panel_in_words_each_line_led_by_its_clubs_code() -> None:
     assert panel(LineScorePanel()) == {"kind": "line score", "lines": ["POR 25 24 22", "MIN 20 26 22"]}
     assert panel(TeamBoxPanel.of([GRANT, HOLIDAY], [EDWARDS])) == {
         "kind": "team box",
+        "box_line": "first",
         "lines": ["POR 38% FG 2/7 3PT 6 REB 7 AST 3 TO", "MIN 56% FG 4/9 3PT 4 REB 3 AST 2 TO"],
+    }
+    assert panel(TeamBoxPanel.of([GRANT, HOLIDAY], [EDWARDS], BoxLine.SECOND)) == {  # in the board's column order
+        "kind": "team box",
+        "box_line": "second",
+        "lines": ["POR 3 PF 2/2 FT 1 OREB 4 STL 0 BLK", "MIN 1 PF 6/6 FT 0 OREB 1 STL 0 BLK"],
     }
     duel = PlayerLinesPanel(rank=2, players=BySide(GRANT, None))
     assert panel(duel) == {"kind": "players", "rank": 3, "lines": [f"POR {line_text(GRANT)}", "MIN -"]}
@@ -468,16 +475,21 @@ def test_a_point_held_back_behind_its_caption_is_recorded_as_the_score_the_card_
         for line in lines
         if line["monotonic"] >= 61
     ] == [
-        (61.0, [12, 8], [True, False], "players", None),  # the 12 clears the delay: green before its play is told
-        (66.0, [12, 8], [True, False], "players", None),  # the duel's lines as read at 36 s
-        (67.0, [12, 8], [True, False], "line score", None),
+        (61.0, [12, 8], [True, False], "team box", None),  # the 12 clears the delay: green before its play is told
+        (66.0, [12, 8], [True, False], "team box", None),  # the box's second line as read at 36 s: the drawn foul
+        (67.0, [12, 8], [True, False], "players", None),
         (73.0, [12, 8], [True, False], "caption", "UTA: 2PT FG + FOUL"),  # no line at 71 s: the 13 wasn't shown
         (79.0, [13, 8], [True, False], "caption", "UTA: FT 1 GOOD"),  # its point beside its own caption
-        (85.0, [13, 8], [False, False], "team box", None),
+        (85.0, [13, 8], [False, False], "line score", None),
     ]
-    held = drawn[71.0].payload  # the slate's 13 just clear of the delay: the line score up keeps its point back
-    assert isinstance(held.bottom, LineScorePanel) and held.state.away.periods == (12,)
-    assert lines[-4]["panel"]["lines"] == ["UTA 12", "LAL 8"]  # so the record's line score stood, as drawn
+    assert lines[-5]["panel"]["lines"][1].startswith("LAL 1 PF")
+    held = drawn[71.0].payload  # the slate's 13 just clear of the delay: the card up keeps its point back
+    assert isinstance(held.bottom, PlayerLinesPanel)
+    assert held.state.away.score == 12 and held.state.away.periods == (12,)
+    assert lines[-1]["panel"]["lines"] == [
+        "UTA 13",
+        "LAL 8",
+    ]  # the record's line score, its point back after its caption
     for line in lines[-3:-1]:  # beside the and-one, then its free throw
         away, home = line["score"]
         colors = {str(away): GREEN if line["green"][0] else WHITE, str(home): GREEN if line["green"][1] else WHITE}
