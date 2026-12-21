@@ -89,7 +89,7 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 - **On the device:**
   - `MatrixDisplaySink`/`MatrixCanvas` set pixels one at a time from Python; render into `PillowCanvas` and push one `SetImage`.
   - The app doesn't run on the Pi yet. Prototype parts were ordered on 2026-11-28: a Zero 2 W and two Triple Bonnets (`HARDWARE.md`).
-  - Waveshare P4 panels may need `--led-panel-type` (FM6126A, then FM6127, if a panel stays dark), which the sink doesn't pass yet.
+  - Waveshare P4 panels may need a panel type (FM6126A, then FM6127, if a panel stays dark): the sink's `--panel-type`. A family quad runs `--parallel 2` on the Triple Bonnet (`HARDWARE.md`).
 - **Board:**
   - one health for the whole board (its healthiest league's), so dimming isn't per league yet;
   - leverage models in shadow, to replace the proxies;
@@ -125,7 +125,7 @@ Its first step, safety and policy identity, is done (#147–#149).
    - target a Zero 2 W with the Adafruit Triple LED Matrix Bonnet, once the ordered parts arrive;
    - push one `SetImage` a frame;
    - run as a `systemd` service;
-   - add a panel-type option;
+   - measure each panel's type (the sink's `--panel-type`) on the bench;
    - measure p50/p95/p99 frame and data costs.
 2. **The family service and device basics** (BACKLOG M5-007 and M5-001 to M5-004, M5-008), in the design reference's phases.
 3. **The enclosure** (M5-005), once the panels arrive to measure. A quad of Waveshare P4 64x32 panels is 512×256 mm, so it prints in sections.
