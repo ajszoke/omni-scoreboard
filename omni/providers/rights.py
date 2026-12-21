@@ -465,6 +465,7 @@ MANIFEST: Mapping[DataSource, SourceRights] = {entry.source: entry for entry in 
 READS: Mapping[str, frozenset[DataSource]] = {
     "omni/providers/__init__.py": frozenset(),
     "omni/providers/balldontlie.py": frozenset({DataSource.BALLDONTLIE}),
+    "omni/providers/balldontlie_recording.py": frozenset({DataSource.BALLDONTLIE}),  # records its answers
     "omni/providers/base.py": frozenset(),
     "omni/providers/bovada_odds.py": frozenset({DataSource.BOVADA}),
     "omni/providers/market_service.py": frozenset({DataSource.OMNI_MARKET_SERVICE}),
@@ -494,6 +495,7 @@ READS: Mapping[str, frozenset[DataSource]] = {
     "cloud/market_service/store.py": frozenset(),
     # Readers outside the provider packages.
     "omni/app/football.py": frozenset({DataSource.NFLMETA}),
+    "omni/app/nba_recording.py": frozenset({DataSource.BALLDONTLIE}),  # records what the board showed of NBA
     "omni/app/nfl_records.py": frozenset({DataSource.NFLVERSE}),  # counts NFL's records from the schedule
     "tools/balldontlie_record.py": frozenset({DataSource.BALLDONTLIE}),
     "tools/fetch_mlb_logos.py": frozenset({DataSource.TEAM_LOGOS}),

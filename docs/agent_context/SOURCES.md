@@ -170,6 +170,9 @@ NBA providers (review round 4's research thread):
     - The recorder reads the slate and every running game's player lines every ~5 s within 55 a minute: on 2026-11-18
       (12 games, recorded from 18:23 Mountain with 8 already under way) every answer was 200 with at least 3 requests
       left in each window.
+    - Since 2026-12-16 the shared board also records every answer its own NBA source gets, in the recorder's format
+      and asking nothing more (`build/recordings/balldontlie/nba/board/<date>/`, beside the recorder's nights), with
+      what it showed of NBA. A night the recorder didn't run is still kept, at the board's cadence.
   - **Timeouts by length**, from the 2026-11-16, -17 and -18 recordings (25 games; 244 decrements, the first two
     nights read every ~13 s and the third every ~5 s). A decrement is posted a median 13 s after the clock stops
     (p90 52 s). Periods the recording joined midway are left out of the counts by order.

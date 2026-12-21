@@ -284,6 +284,11 @@ def test_the_live_meter_is_on_unless_turned_off() -> None:
     assert _parse_args(["--profile", "quad_128x64", "--no-meter"]).meter is False
 
 
+def test_nba_is_recorded_unless_turned_off() -> None:
+    assert _parse_args(["--profile", "quad_128x64"]).nba_recording is True
+    assert _parse_args(["--profile", "quad_128x64", "--no-nba-recording"]).nba_recording is False
+
+
 def test_parse_args_collects_favorites_and_overrides(capsys: pytest.CaptureFixture[str]) -> None:
     ns = _parse_args(
         [

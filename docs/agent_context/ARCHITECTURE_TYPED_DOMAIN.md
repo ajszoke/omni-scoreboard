@@ -621,6 +621,10 @@ Provider modules own raw API shape. The rest of the system never sees raw JSON. 
   - **What the sweep covers:** NFLMeta's recordings (`build/recordings/`), the NFL runner's run logs
     (`build/logs/nflmeta/`) and the shared app's log (`build/logs/shared/`, written by `omni/app/app_log.py` with
     `--log-dir`: a stamped folder before the first byte, a new one every day).
+  - **What it passes by:** a recording of a source whose terms allow keeping it is stamped to keep. BALLDONTLIE's
+    are: the standalone recorder's nights, and the shared app's own NBA recording under
+    `build/recordings/balldontlie/nba/board/` (`omni/providers/balldontlie_recording.py` records what NBA reads,
+    `omni/app/nba_recording.py` what the panel showed of it, through the loop's `PanelWatcher`).
   - **What mining keeps:** counts alone (`omni/telemetry/digest.py`, `omni-mined/2`), pooled into one digest per
     kind and day (`build/telemetry/<kind>/<date>.json` and its `.md`). Spans are counted by bucket; nothing names a
     game, club, play or time of day, and no score is kept. A guard refuses any name off the miners' declared lists.
