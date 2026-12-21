@@ -17,6 +17,11 @@ the game for its phase:
     has passed with no new one, it's done: it isn't staged again unless the schedule names a new kickoff, so a game
     that's late to start shows no pregame past its time, and a card the queue let go (expired, or too late to start)
     stays gone. A kickoff still to be set has no card.
+  - **The window keeps to the wall clock**, which the kickoff, the ramp and each pass's own check of the kickoff are
+    read on. The card is staged when the slate first lists its game, hours before its window opens, so each pass pins
+    the window anew (`InterleavedCardQueue.repin`). Kept from the first pass, the pin would hold the window to the
+    monotonic clock, and on a host whose two clocks drift apart could close it minutes before kickoff: the queue lets
+    an aired card go at its pinned expiry without a word, and it isn't staged again.
   - **The records** are counted at each pass until the card may first show, then frozen: the first records in hand
     once its window opens are the card's until it's gone. A card whose window opened with none takes the first that
     come before kickoff. They ride on the card alone; the policy's view never carries them.
@@ -594,9 +599,9 @@ class LiveFootballPipeline:
     # --- an upcoming game -----------------------------------------------------------------------------------------
 
     def _surface_pregame(self, game: TeamGame, at: ClockReading, out: _Pass) -> None:
-        """An upcoming game's pregame card, its window from `NflCardPolicy.pregame_lead` before kickoff to kickoff. A
-        kickoff past, or still to be set, has none; and a card the queue let go isn't staged again for the same
-        kickoff."""
+        """An upcoming game's pregame card, its window from `NflCardPolicy.pregame_lead` before kickoff to kickoff,
+        pinned anew as this pass reads the clock. A kickoff past, or still to be set, has none; and a card the queue let
+        go isn't staged again for the same kickoff."""
         kickoff = game.scheduled_start
         if game.start_tbd or at.utc >= kickoff:
             return
@@ -629,6 +634,9 @@ class LiveFootballPipeline:
         if current != card:
             self._queue.ingest(card, at)
             out.pregames.append(card.id)
+        # Staged hours before its window, the card would otherwise keep its first pass's pin, and the window would
+        # follow the monotonic clock wherever that has drifted from the wall clock the kickoff is read on.
+        self._queue.repin(key, at)
 
     def _pregame_records(self, game: TeamGame, timing: DisplayTiming, at: ClockReading) -> RegularSeasonRecords | None:
         """The records for a game's pregame card: counted afresh until its window opens, then the first in hand
