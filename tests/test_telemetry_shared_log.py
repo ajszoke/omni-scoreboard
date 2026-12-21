@@ -265,3 +265,81 @@ def test_field_lines_are_counted_by_their_typed_reasons_alone() -> None:
     written = json.dumps(counts)
     for named in (PHRASE, "40217", "22920"):
         assert named not in written
+
+
+def _each(classes: dict[str, str], times: int = 1) -> dict[str, dict[str, int]]:
+    """Each part's class, counted ``times``: one try's ``tries_with``, or its ``answers`` when its one line was seen
+    ``times`` times."""
+    return {part: {said: times} for part, said in classes.items()}
+
+
+def test_try_lines_are_counted_by_the_kind_each_try_turned_out_to_be_and_the_classes_seen_while_owed() -> None:
+    quokka = PHRASE.lower()
+    lines = [
+        f"  try: {GAME}:live kick (plays) | left behind x2; "
+        "taken: ball scorer, down given, distance neither, spot kick, words down x1",
+        f"  try: {GAME}:live kick (points) | absent x3; left behind x1",
+        f"  try: {GAME}:live two (plays) | unreadable: ball scorer, down none, distance none, spot two, words two x2",
+        f"  try: {GAME}:live unsettled | none",
+        f"  try: {GAME}:live quokka (velvet) | {quokka}: ball parade, quokka kick, words down x4; {PHRASE}",
+        f"  try: {GAME}:live!",
+    ]
+    counts = mine_lines(lines)
+    assert counts["lines"] == {"try": 6}
+    two = {"line": "unreadable", "ball": "scorer", "down": "none", "distance": "none", "spot": "two", "words": "two"}
+    other = {"line": "other", "ball": "other", "down": "none", "distance": "none", "spot": "none", "words": "down"}
+    assert counts["try_lines"] == {
+        "kick": {
+            "tries": 2,
+            "told": {"plays": 1, "points": 1},
+            "answers": {
+                "ball": {"none": 6, "scorer": 1},
+                "distance": {"neither": 1, "none": 6},
+                "down": {"given": 1, "none": 6},
+                "line": {"absent": 3, "left behind": 3, "taken": 1},
+                "spot": {"kick": 1, "none": 6},
+                "words": {"down": 1, "none": 6},
+            },
+            "tries_with": {
+                "ball": {"none": 2, "scorer": 1},
+                "distance": {"neither": 1, "none": 2},
+                "down": {"given": 1, "none": 2},
+                "line": {"absent": 1, "left behind": 2, "taken": 1},
+                "spot": {"kick": 1, "none": 2},
+                "words": {"down": 1, "none": 2},
+            },
+        },
+        "none": {"tries": 1, "told": {}, "answers": {}, "tries_with": {}},  # a line too garbled to read
+        "other": {
+            "tries": 1,
+            "told": {"other": 1},
+            "answers": _each(other, 4),
+            "tries_with": _each(other),
+        },
+        "two": {
+            "tries": 1,
+            "told": {"plays": 1},
+            "answers": _each(two, 2),
+            "tries_with": _each(two),
+        },
+        "unsettled": {"tries": 1, "told": {}, "answers": {}, "tries_with": {}},
+    }
+    assert {"try_lines", "told", "answers", "tries_with", "line", "unsettled", "scorer", "given", "neither"} <= MEASURES
+    written = json.dumps(counts)
+    for named in (PHRASE, "velvet", "quokka", "parade", "40217", "22920"):
+        assert named not in written
+
+
+def test_a_day_s_try_lines_add_up_across_its_folders(tmp_path: Path) -> None:
+    path = None
+    for hour in (20, 22):
+        opened = datetime(2026, 12, 13, hour, 0, tzinfo=timezone.utc)
+        folder = tmp_path / "shared" / f"{opened:%Y-%m-%dT%H%M%SZ}"
+        stamp = stamp_recording(folder, DataSource.NFLMETA, opened)
+        (folder / APP_LOG_FILE).write_text(f"  try: {GAME}:live kick (plays) | absent x2\n")
+        path = mine_app_log(folder, tmp_path / "telemetry", stamp)
+    assert path is not None
+    digest = read_digest(path, measures=MEASURES)
+    seen = {"line": "absent", "ball": "none", "down": "none", "distance": "none", "spot": "none", "words": "none"}
+    kick = {"tries": 2, "told": {"plays": 2}, "answers": _each(seen, 4), "tries_with": _each(seen, 2)}
+    assert (digest["mined"], digest["counts"]["try_lines"]) == (2, {"kick": kick})

@@ -35,6 +35,11 @@ Breaks drain the feed too:
   noted (`FeedNoteKind.FINAL_INCOMPLETE`), and the game settles anyway. A score no play accounts for is
   shown from the scoreboard on that read, since nothing is read after it.
 
+**The try's kind.** The board names a try by its kind only when a fresh down line places it. So while a touchdown's try
+is owed, each answer classes what its down line says of the kind, part by part (`TryLine`), and the answer the try
+settles with carries those classes beside the kind it turned out to be (`NflLiveSnapshot.tries`, `_watch_try`), for a
+log to count whether the line ever tells it.
+
 A row the game's feed clock can't place at or after the newest taken for its game (`FeedClock`, by ``observed_at``)
 answers as if its poll hadn't happened: the last answer, no events, and a note saying why (`NflLiveSnapshot.rejected`).
 It feeds nothing, and the play feed isn't read, so the next poll reads on from where the last left off. A row behind
@@ -108,7 +113,15 @@ from omni.domain.football_basis import (
     LineGap,
     PlaysBasis,
     ScorePosting,
+    SettledTry,
+    TryBall,
+    TryDown,
     TryKind,
+    TryLine,
+    TryOutcome,
+    TryTold,
+    TryWords,
+    TryYards,
 )
 from omni.domain.football_box import FootballBox
 from omni.events.football import (
@@ -373,6 +386,10 @@ class NflLiveSnapshot:
 
     ``box`` is the game's numbers as the plays tell them (`PlayLedger.box`): the line score while it agrees with the
     score, and the rest once the play feed has been read through. None before kickoff, or with nothing to vouch for.
+
+    ``tries`` are the touchdowns' tries that settled with this answer (`SettledTry`, `_watch_try`): each by the kind it
+    turned out to be, with what the down line said of it while it was owed. An answer given again (inside the halftime
+    hold, or for a held row) carries none.
     """
 
     game: TeamGame
@@ -389,6 +406,7 @@ class NflLiveSnapshot:
     receiver: HalfReceiver | None = None
     basis: FieldBasis | None = None
     box: FootballBox | None = None
+    tries: tuple[SettledTry, ...] = ()
 
     @property
     def rejected(self) -> bool:
@@ -413,6 +431,32 @@ class _Injury:
     team: str
     injury: str | None
     status: InjuryStatus
+
+
+@dataclass(slots=True)
+class _OwedTry:
+    """A touchdown's try from when it's first owed until it settles: the side that scored, the touchdown's row once the
+    plays have it (that side's first touchdown after play ``after``), whether the scoreboard has posted the touchdown,
+    the try's points once it posts them (1 or 2), and each down line shown while the try was owed, by how many answers
+    showed it."""
+
+    side: HomeAway
+    after: int
+    touchdown: int | None = None
+    posted: bool = False
+    points: int | None = None
+    lines: dict[TryLine, int] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class _TryWatch:
+    """A game's touchdown tries between polls: the one owed, the scoreboard's score and the newest play as of the last
+    answer, and each side's newest touchdown done with, so none is watched twice."""
+
+    owed: _OwedTry | None = None
+    scores: tuple[int, int] | None = None
+    latest: int = -1
+    done: dict[HomeAway, int] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -451,6 +495,7 @@ class _TrackedGame:
     shown_points: dict[HomeAway, int] = field(default_factory=dict)  # scored from the scoreboard alone
     gaps: dict[HomeAway, tuple[MonotonicTime, int]] = field(default_factory=dict)  # since, and the newest play then
     baselined: bool = False  # gaps already open on the first full look are old news, not events
+    tries: _TryWatch = field(default_factory=_TryWatch)  # the try owed, while one is, and what its down line said
 
 
 @dataclass(slots=True)
@@ -553,7 +598,7 @@ class NflMetaLiveProvider:
         """
         tracked = self._games.setdefault(game_id, _TrackedGame())
         if self.holding(game_id, at) and tracked.latest is not None:
-            return dataclasses.replace(tracked.latest, events=(), notes=())
+            return dataclasses.replace(tracked.latest, events=(), notes=(), tries=())
         first_look = tracked.latest is None
         body = self._get("/api/v1/live-scores", {"game_id": game_id})
         row = next((r for r in _rows(body) if r.get("game_id") == game_id), None)
@@ -561,7 +606,7 @@ class NflMetaLiveProvider:
             raise ProviderError(f"NFLMeta no longer lists game {game_id}")
         observed_at = _instant(row.get("observed_at"))
         if tracked.latest is not None and (held := tracked.clock.check(observed_at)) is not None:
-            return dataclasses.replace(tracked.latest, events=(), notes=(held,))  # as if this poll hadn't happened
+            return dataclasses.replace(tracked.latest, events=(), notes=(held,), tries=())  # as if it hadn't happened
         try:
             game = self._game(row)
             phase = NflPhase(row["phase"])
@@ -593,6 +638,7 @@ class NflMetaLiveProvider:
             scored = _unexplained_points(game, tracked, ledger, state, at.monotonic, last=last_read)
         events = scored + plays + _injury_events(tracked, row, at.utc)
         receiver = basis = box = None
+        tries: tuple[SettledTry, ...] = ()
         if state is not None:
             postseason = game.stage is SeasonStage.POSTSEASON
             call = ledger.kickoff_call(state.period) if tracked.caught_up_plays else None
@@ -610,6 +656,7 @@ class NflMetaLiveProvider:
             receiver = _half_receiver(ledger, known=tracked.caught_up_plays)
             basis = _field_basis(state, _read_line(row.get("situation"), game), left_by, call, passed=passed)
             box = ledger.box(state, complete=tracked.caught_up_plays)
+            tries = _watch_try(tracked, row, game, state, ledger, basis.line, last=last_read)
         caught_up = _caught_up(row, phase, tracked, ledger)
         if last_read and not caught_up:  # parked short of the game's end: say why
             short = "the last read after the final didn't finish" if tracked.draining else "no end of game in the feed"
@@ -632,6 +679,7 @@ class NflMetaLiveProvider:
             receiver=receiver,
             basis=basis,
             box=box,
+            tries=tries,
         )
         tracked.clock.take(observed_at)
         return tracked.latest
@@ -1183,6 +1231,200 @@ def _trying(state: FootballGameState, scorer: HomeAway) -> FootballGameState:
         coverage[FootballField.SPOT] = FieldCoverage.UNAVAILABLE
     kind = _TRY_SPOTS.get(to_goal, SetPiece.TRY)
     return _marked(state, coverage, set_piece=kind, possession=scorer, down=None, distance=None, yards_to_goal=to_goal)
+
+
+# What a yardage on the down line says of a try's kind: the marks a try is snapped from, as `_TRY_SPOTS` places them.
+_TRY_YARDS = {15: TryYards.KICK, 2: TryYards.TWO}
+# Words that name one kind of try, and words that give a down and distance.
+_KIND_WORDS = (
+    (TryWords.KICK, re.compile(r"\b(?:pat|xp|extra[ -]?point|kick)\b", re.IGNORECASE)),
+    (TryWords.TWO, re.compile(r"\b(?:2[ -]?pt|two[ -]?point|conversion)\b", re.IGNORECASE)),
+)
+_DOWN_WORDS = re.compile(r"\b(?:1st|2nd|3rd|4th)\s*(?:&|and)\s*(?:\d+|goal|inches)\b", re.IGNORECASE)
+_TRY_POINTS: dict[int | None, TryOutcome] = {1: TryOutcome.KICK, 2: TryOutcome.TWO}  # a try's points, by its kind
+_TOUCHDOWN = 6  # a touchdown's points, before its try
+
+
+def _watch_try(
+    tracked: _TrackedGame,
+    row: Mapping[str, Any],
+    game: TeamGame,
+    state: FootballGameState,
+    ledger: PlayLedger,
+    line: LineBasis,
+    *,
+    last: bool,
+) -> tuple[SettledTry, ...]:
+    """The tries that settle with this answer, once it has counted what its down line (``line`` says what became of
+    it) tells of an owed try's kind.
+
+    A touchdown's try is owed from the first of the scoreboard posting the touchdown and the plays' row for it without
+    its result (`PlayLedger.pending_try`). Each answer outside a break counts its down line (`_try_line_of`) while
+    either still owes it: the scoreboard until it posts the try's points or moves on (`_TrackedGame.try_for`), the
+    plays until their row has the result or a later snap. It settles by the plays once the touchdown's row carries the
+    try's result, whose column tells the kind. With no result row, it settles once it's plainly done (the plays have a
+    later snap and the scoreboard no longer owes it, another score posts, or the final has had its last read), by the
+    points the scoreboard posted for it: one for a kick, two for a two; with neither, it's unsettled. A touchdown taken
+    back has no try, nor does one that ended the game in overtime: those settle as nothing.
+    """
+    watch = tracked.tries
+    settled: list[SettledTry] = []
+    scores = (state.away_score, state.home_score)
+    if watch.scores is not None and scores != watch.scores:
+        settled += _try_scored(watch, ledger, watch.scores, scores)
+    watch.scores = scores
+    rule = rules.overtime(game)
+    pending = ledger.pending_try(state.period) if tracked.caught_up_plays else None
+    if pending is not None and not _try_owed(ledger, pending, state.period, rule):
+        pending = None
+    if watch.owed is None and pending is not None and pending.play > watch.done.get(pending.side, -1):
+        watch.owed = _OwedTry(pending.side, pending.play - 1, touchdown=pending.play)
+    owed = watch.owed
+    if owed is not None:
+        _find_touchdown(owed, ledger, pending, watch.done.get(owed.side, -1))
+        posting = tracked.try_for is owed.side
+        if (posting or (pending is not None and pending.play == owed.touchdown)) and state.interval is None:
+            seen = _try_line_of(row.get("situation"), game, owed.side, line)  # a break's line isn't the try's
+            owed.lines[seen] = owed.lines.get(seen, 0) + 1
+        settled += _try_done(watch, owed, ledger, rule, known=tracked.caught_up_plays, posting=posting, last=last)
+    watch.latest = ledger.latest
+    return tuple(settled)
+
+
+def _try_scored(
+    watch: _TryWatch, ledger: PlayLedger, before: tuple[int, int], after: tuple[int, int]
+) -> list[SettledTry]:
+    """A change of the scoreboard's score, for the tries it's about: the owed try's own touchdown or points (or those
+    points taken back), or a new touchdown, whose try is owed from now (its points too, when they post with it). Any
+    other change leaves the owed try plainly done, and settles it; one that takes its touchdown back leaves no try."""
+    gains = {HomeAway.AWAY: after[0] - before[0], HomeAway.HOME: after[1] - before[1]}
+    moved = [side for side, gained in gains.items() if gained]
+    side, gained = (moved[0], gains[moved[0]]) if len(moved) == 1 else (None, 0)
+    touchdown = _TOUCHDOWN <= gained <= _TOUCHDOWN + 2
+    owed, settled = watch.owed, []
+    if owed is not None and side is owed.side:
+        if owed.points is None and 0 < gained <= 2:
+            owed.points = gained
+            return []
+        if owed.points is not None and gained == -owed.points:
+            owed.points = None  # a correction: the try isn't done with
+            return []
+        if touchdown and not owed.posted:  # the plays had its touchdown first
+            owed.posted, owed.points = True, gained - _TOUCHDOWN or None
+            return []
+    if owed is not None:
+        settled = _try_ended(watch, ledger, tried=not (side is owed.side and gained <= -_TOUCHDOWN))
+    if side is not None and touchdown:
+        watch.owed = _OwedTry(side, watch.latest, posted=True, points=gained - _TOUCHDOWN or None)
+    return settled
+
+
+def _find_touchdown(owed: _OwedTry, ledger: PlayLedger, pending: PendingTry | None, done: int) -> None:
+    """Tie the owed try to its touchdown's row, once the plays have it: its side's first touchdown since the try was
+    first owed, or the one the plays owe a try now, whose row came before the scoreboard posted it. ``done`` is the
+    side's newest touchdown already done with."""
+    if owed.touchdown is not None:
+        return
+    found = ledger.touchdown_after(owed.side, max(owed.after, done))
+    if found is not None:
+        owed.touchdown = found.number
+    elif pending is not None and pending.side is owed.side and pending.play > done:
+        owed.touchdown = pending.play
+
+
+def _try_done(
+    watch: _TryWatch,
+    owed: _OwedTry,
+    ledger: PlayLedger,
+    rule: rules.Overtime,
+    *,
+    known: bool,
+    posting: bool,
+    last: bool,
+) -> list[SettledTry]:
+    """The owed try, if it's done: its touchdown's row has the try's result, or the plays (read through, ``known``)
+    have a later snap with none, once the scoreboard no longer owes its points (``posting``: they can post after the
+    kickoff); on the final's ``last`` read, whatever it's come to. A row that no longer stands, or a touchdown that
+    ended the game, leaves no try."""
+    row = _touchdown_row(owed, ledger)
+    if owed.touchdown is not None and row is None:
+        return _try_ended(watch, ledger, tried=False)
+    if row is not None:
+        if row.conversion is not None:
+            return _try_ended(watch, ledger)
+        touchdown = PendingTry(owed.side, row.number)
+        if not _try_owed(ledger, touchdown, row.quarter, rule):
+            return _try_ended(watch, ledger, tried=False)
+        if known and not posting and ledger.pending_try(row.quarter) != touchdown:
+            return _try_ended(watch, ledger)
+    return _try_ended(watch, ledger) if last else []
+
+
+def _try_ended(watch: _TryWatch, ledger: PlayLedger, *, tried: bool = True) -> list[SettledTry]:
+    """End the owed try: what it settled as, unless its touchdown has no try (``tried``). Its touchdown is done with
+    either way, so it isn't watched again."""
+    owed = watch.owed
+    assert owed is not None
+    watch.owed = None
+    if owed.touchdown is not None:
+        watch.done[owed.side] = max(owed.touchdown, watch.done.get(owed.side, -1))
+    return [_settled_try(owed, _touchdown_row(owed, ledger))] if tried else []
+
+
+def _touchdown_row(owed: _OwedTry, ledger: PlayLedger) -> FootballPlay | None:
+    """The owed try's touchdown, as its row now stands, while it stands; None before the plays have it."""
+    if owed.touchdown is None:
+        return None
+    row = ledger.touchdown_after(owed.side, owed.touchdown - 1)
+    return row if row is not None and row.number == owed.touchdown else None
+
+
+def _settled_try(owed: _OwedTry, row: FootballPlay | None) -> SettledTry:
+    """What an owed try turned out to be: the kind its touchdown's ``row`` has a result for, else the kind the points
+    the scoreboard posted for it say, else unsettled."""
+    lines = tuple(owed.lines.items())
+    if row is not None and row.extra_point is not None:
+        return SettledTry(kind=TryOutcome.KICK, told_by=TryTold.PLAYS, lines=lines)
+    if row is not None and row.two_point is not None:
+        return SettledTry(kind=TryOutcome.TWO, told_by=TryTold.PLAYS, lines=lines)
+    posted = _TRY_POINTS.get(owed.points)
+    if posted is not None:
+        return SettledTry(kind=posted, told_by=TryTold.POINTS, lines=lines)
+    return SettledTry(kind=TryOutcome.UNSETTLED, lines=lines)
+
+
+def _try_line_of(situation: Any, game: TeamGame, scorer: HomeAway, line: LineBasis) -> TryLine:
+    """The scoreboard's down line (the row's ``situation``) while ``scorer``'s try is owed, each part classed alone by
+    what it says of the try's kind (`TryLine`). ``line`` is what became of it: one left behind is from before the
+    score, so it says nothing of the try."""
+    read = _read_line(situation, game) if line is not LineBasis.LEFT_BEHIND else None
+    if read is None:
+        return TryLine(line=line)
+    holder, raw_down = read.possession, situation.get("down")
+    return TryLine(
+        line=line,
+        ball=TryBall.NONE if holder is None else TryBall.SCORER if holder is scorer else TryBall.OTHER,
+        down=TryDown.GIVEN if isinstance(raw_down, int) and 1 <= raw_down <= 4 else TryDown.NONE,
+        distance=_try_yards(situation.get("distance")),
+        spot=_try_yards(situation.get("yardline_100")),
+        words=_try_words(situation.get("text")),
+    )
+
+
+def _try_yards(raw: Any) -> TryYards:
+    """What a yardage on the down line says of a try's kind (`_TRY_YARDS`)."""
+    return _TRY_YARDS.get(raw, TryYards.NEITHER) if isinstance(raw, int) else TryYards.NONE
+
+
+def _try_words(raw: Any) -> TryWords:
+    """What the down line's words say of a try's kind: words for one kind name it; words for both, or for neither but
+    a down and distance, don't."""
+    if not isinstance(raw, str) or not raw.strip():
+        return TryWords.NONE
+    named = [kind for kind, words in _KIND_WORDS if words.search(raw)]
+    if len(named) == 1:
+        return named[0]
+    return TryWords.DOWN if not named and _DOWN_WORDS.search(raw) else TryWords.OTHER
 
 
 def _half_receiver(ledger: PlayLedger, *, known: bool) -> HalfReceiver | None:

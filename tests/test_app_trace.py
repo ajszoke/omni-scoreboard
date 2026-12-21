@@ -10,7 +10,21 @@ from omni.app.trace import DecisionTracer
 from omni.cards.base import CardId, EndBasis, GameEnd
 from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.ids import SourceRef
-from omni.domain.football_basis import FieldBasis, KickoffReason, LineBasis, LineGap, PlaysBasis
+from omni.domain.football_basis import (
+    FieldBasis,
+    KickoffReason,
+    LineBasis,
+    LineGap,
+    PlaysBasis,
+    SettledTry,
+    TryBall,
+    TryDown,
+    TryLine,
+    TryOutcome,
+    TryTold,
+    TryWords,
+    TryYards,
+)
 from omni.queue.scheduler import Missed, MissReason, SelectionReason
 from omni.tower.board import BoardFrame, BoardHealth, BoardNote, BoardPayload, FrameKind, SourceHealth
 from omni.tower.lane import ChangeKind, EndReason, LaneChange
@@ -137,6 +151,37 @@ def test_a_live_football_fields_basis_is_written_when_it_changes() -> None:
         lines[0],
         "  field: nfl:nflmeta:22920:live unreadable (no spot, no down) | kickoff (score)",
         "  field: nfl:nflmeta:22920:live taken",
+    ]
+
+
+def test_a_settled_try_is_written_in_our_own_classes_alone() -> None:
+    lines: list[str] = []
+    tracer = DecisionTracer(lines.append, timezone=timezone.utc)
+    refresh = _refresh()
+    tracer.refreshed(refresh, took=timedelta(0), next_at=LATER)
+    live = CardId("nfl:nflmeta:22920:live")
+    received = TryLine(
+        line=LineBasis.TAKEN,
+        ball=TryBall.OTHER,
+        down=TryDown.GIVEN,
+        distance=TryYards.NEITHER,
+        spot=TryYards.NEITHER,
+        words=TryWords.DOWN,
+    )
+    kick = SettledTry(
+        kind=TryOutcome.KICK, told_by=TryTold.POINTS, lines=((TryLine(line=LineBasis.ABSENT), 3), (received, 1))
+    )
+    tries = ((live, kick), (live, SettledTry(kind=TryOutcome.UNSETTLED)))
+    tracer.refreshed(
+        dataclasses.replace(refresh, pipeline=dataclasses.replace(refresh.pipeline, tries=tries)),
+        took=timedelta(0),
+        next_at=LATER,
+    )
+    assert lines[1:] == [
+        lines[0],  # nothing else is news: the tries alone write the refresh again
+        "  try: nfl:nflmeta:22920:live kick (points) | absent x3; "
+        "taken: ball other, down given, distance neither, spot neither, words down x1",
+        "  try: nfl:nflmeta:22920:live unsettled | none",
     ]
 
 

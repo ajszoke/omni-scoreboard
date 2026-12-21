@@ -838,6 +838,7 @@ def _together(first: PipelineResult, second: PipelineResult) -> PipelineResult:
         unconfirmed=tuple(sorted(first.unconfirmed + second.unconfirmed, key=str)),
         corrections=first.corrections + second.corrections,
         fields=first.fields + second.fields,
+        tries=first.tries + second.tries,
         policy=PolicyView(
             MappingProxyType({**first.policy.games, **second.policy.games}), first.policy.offers + second.policy.offers
         ),
