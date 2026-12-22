@@ -88,8 +88,8 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
   - The design is `docs/design/family-service-2026-11.md`. Setup is QR-first, assigned at handoff, with authorized browsers (2026-11-29). Then the owner pivoted the same day: a hard RESET button, no paper setup card, and a passkey only for the Danger Zone (Wi-Fi and networking, hardware admin, identity). The button's behavior and the paper-free Wi-Fi handoff are settled (2026-11-30, review round 9's second follow-up) and in the design record.
 - **On the device:**
   - `MatrixDisplaySink`/`MatrixCanvas` set pixels one at a time from Python; render into `PillowCanvas` and push one `SetImage`.
-  - The app doesn't run on the Pi yet. Prototype parts were ordered on 2026-11-28: a Zero 2 W and two Triple Bonnets (`HARDWARE.md`).
-  - Waveshare P4 panels may need a panel type (FM6126A, then FM6127, if a panel stays dark): the sink's `--panel-type`. A family quad runs `--parallel 2` on the Triple Bonnet (`HARDWARE.md`).
+  - The app doesn't run on the Pi yet. The first family board (a Zero 2 W and a Triple Bonnet) lit all four of its panels through the sink on 2026-12-21, one at a time, with no panel type (`HARDWARE.md`).
+  - A family quad runs `--parallel 2` on the Triple Bonnet. The sink's default of 6 PWM bits shows nothing under about 13% brightness, so a board that dims needs more bits (`HARDWARE.md`).
 - **Board:**
   - one health for the whole board (its healthiest league's), so dimming isn't per league yet;
   - leverage models in shadow, to replace the proxies;
@@ -122,10 +122,10 @@ in the external review's log (`~/omni-review/plans/omni-build-fidelity-REVIEWS.m
 Its first step, safety and policy identity, is done (#147–#149).
 
 1. **The app on the Pi:**
-   - target a Zero 2 W with the Adafruit Triple LED Matrix Bonnet, once the ordered parts arrive;
+   - target a Zero 2 W with the Adafruit Triple LED Matrix Bonnet (its panels need no panel type);
    - push one `SetImage` a frame;
    - run as a `systemd` service;
-   - measure each panel's type (the sink's `--panel-type`) on the bench;
+   - choose PWM bits for the dimmed brightness levels, against the refresh rate;
    - measure p50/p95/p99 frame and data costs.
 2. **The family service and device basics** (BACKLOG M5-007 and M5-001 to M5-004, M5-008), in the design reference's phases.
 3. **The enclosure** (M5-005), once the panels arrive to measure. A quad of Waveshare P4 64x32 panels is 512×256 mm, so it prints in sections.
