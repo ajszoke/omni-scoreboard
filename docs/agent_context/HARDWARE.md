@@ -31,6 +31,13 @@ The reference board is a Raspberry Pi 3 Model A+ (512 MB, `isolcpus` on core 3),
 **Panel type:** Waveshare's pages for this panel name no driver chip, and batches vary (Waveshare's P5 panel asks for FM6127).
 - Bring the first panel up with no panel type. If it stays dark, try `--led-panel-type=FM6126A`, then `FM6127`.
 - The sink takes it as `--panel-type FM6126A` (or `FM6127`), and refuses to start on bindings that can't set one.
+- **The first four (2026-12-21) need none:** each lit on its own, on port 1 of a Triple Bonnet, with no panel type. A
+  dark tile there was its ribbon in the OUT socket; it lit once moved to IN.
+
+**Brightness costs color depth.** hzeller's driver works in 11-bit levels after its luminance correction, and shows
+only the top `--pwm-bits` of them. At the sink's default of 6, a full-strength color drops below the lowest level
+shown under about 13% brightness, and the panel stays dark (it lit at 5% with all 11). A board that dims needs more
+bits, at some cost in refresh rate.
 
 ## Pi and adapter
 
@@ -43,7 +50,19 @@ The reference board is a Raspberry Pi 3 Model A+ (512 MB, `isolcpus` on core 3),
 | i7-1360P, before #131 | 2.6 | 2.2 | 1.6 | 1.0 |
 
 - **Why the drop:** before #131, about 55% of a frame was re-rasterizing the same text in pure Python, and about 17% was recomputing each matchup's visual treatment. Caching both and pasting in C took a quad frame from 104 ms to 11.7 ms, within the app's 10 fps.
-- **The Pi Zero 2 W:** projected, not measured. It has the same A53 cores at 1 GHz against the 3A+'s 1.4 GHz, so the 3A+'s 11.7 ms scales to about 16 ms a quad frame, which would fit every profile. That stays a projection until a native canary measures it on the device.
+- **The Pi Zero 2 W, measured 2026-12-22** (`main` @ `0f37d9f`, Python 3.13, render into `PillowCanvas` only, from NFL, NBA and MLB fixture cards at a simulated 10 fps, warm caches):
+
+| Zero 2 W, ms a frame | Median | p99 | Max |
+|---|---|---|---|
+| Quad NFL | 3.7 | 4.6 | 6.1 |
+| Quad NBA | 3.4 | 8.1 | 10.0 |
+| Quad MLB | 3.6 | 4.2 | 7.2 |
+| Stack (all three) | 2.7–3.1 | 3.1–5.7 | 35.8 (one frame) |
+| Single (all three) | 2.0–2.3 | 2.8–3.0 | 4.0 |
+
+  - Every profile fits 10 fps with room: about 20 times the cost on an i7-1360P, far under the 16 ms projected from the 3A+. The 3A+'s 11.7 ms came from another harness and Python 3.9, so the two don't compare directly.
+  - **One-time hitches:** the first frame of a fresh process takes 115–715 ms (the quad's is the longest), and the first card that needs a new font repeats it once (126–451 ms), as bdfparser parses each BDF in pure Python. Preloading the fonts at startup would move that cost there.
+  - The process peaks at 35–50 MB.
 - **Still to do on the device:** `MatrixDisplaySink`/`MatrixCanvas` set pixels one at a time from Python. Render into `PillowCanvas` and push one `SetImage`, as the sink does.
 
 **Pis, 2026:**
@@ -78,9 +97,13 @@ The reference board is a Raspberry Pi 3 Model A+ (512 MB, `isolcpus` on core 3),
 _Settled 2026-11-30. Its gestures, the reset sequence and the service are in `docs/design/family-service-2026-11.md` ("The RESET button")._
 
 - **The switch:** one recessed, normally open momentary switch on the enclosure, labeled **RESET / HOLD 10s**. The enclosure (M5-005) needs a recessed opening for it.
-- **The pin:** BCM26, physical pin 37, active low. The switch pulls it to ground (pin 39 is beside it) against a pull-up to 3.3 V of about 10 kΩ, with an optional 1 kΩ series resistor on the switch. These are prototype values; wire it at a verified header or breakout point.
+- **The pin:** BCM26, physical pin 37, active low. The switch pulls it to ground (pin 39 is beside it) against a pull-up to 3.3 V of about 10 kΩ, through a 1 kΩ series resistor. These are prototype values.
+- **The 1 kΩ is required.** The adafruit-hat mappings (the sink's default among them) drive BCM26 and BCM16, and so does a third port in `regular`: a sink started with the wrong settings would otherwise short a driven pin through a closed switch.
+- **Wire it at the Pi's own header, never through port 3's connector.** The Bonnet passes every matrix pin through a 74AHCT245 level shifter, from the Pi to the panel only. A switch on port 3's R2 pin never reaches BCM26, and closing it shorts the shifter's driven output. On a Zero 2 W under a Bonnet, the header's solder joints on the Pi's underside are the place (pin 1's pad is square).
 - **Port 3 of the Triple Bonnet is reserved.** With all three chains, the Bonnet uses BCM2–27, and in hzeller's `regular` mapping BCM26 drives port 3's second red (R2). So port 3 stays disconnected and marked, and a board runs at most two chains (parallel ≤ 2), which covers all three profiles. A future board that needs all three ports takes a separate input, such as a USB GPIO controller. ([Triple Bonnet pinout](https://learn.adafruit.com/adafruit-triple-led-matrix-bonnet-for-raspberry-pi-with-hub75/pinouts), [hzeller's wiring table](https://github.com/hzeller/rpi-rgb-led-matrix/blob/master/wiring.md))
 - **Not with `adafruit-hat-pwm`.** That mapping, the sink's default (`tools/board_frame_sink.py --gpio-mapping`), drives GPIO26 as row address B. So the reference board gets no button.
+- **Measured (2026-12-21):** with `regular` and one port, BCM26 and BCM16 stayed undriven inputs through a run of the sink (`pinctrl get 26,16`, every half second).
+- **A display switch (proposed) on BCM16,** physical pin 36, port 3's second green (G2), with ground on pin 34: a maintained switch, such as a pull chain, wired like the button. Open or missing means dark; closed lets the schedule run. The pull-up makes a broken wire read as open, so it fails dark. Leave the RESET input parked until its hold logic is verified.
 - **The reader** is a small libgpiod service at normal priority, off the refresh core if one is isolated. It never runs on, or blocks, hzeller's refresh thread.
 
 ## Leading choice (to confirm with a prototype)
