@@ -50,7 +50,19 @@ bits, at some cost in refresh rate.
 | i7-1360P, before #131 | 2.6 | 2.2 | 1.6 | 1.0 |
 
 - **Why the drop:** before #131, about 55% of a frame was re-rasterizing the same text in pure Python, and about 17% was recomputing each matchup's visual treatment. Caching both and pasting in C took a quad frame from 104 ms to 11.7 ms, within the app's 10 fps.
-- **The Pi Zero 2 W:** projected, not measured. It has the same A53 cores at 1 GHz against the 3A+'s 1.4 GHz, so the 3A+'s 11.7 ms scales to about 16 ms a quad frame, which would fit every profile. That stays a projection until a native canary measures it on the device.
+- **The Pi Zero 2 W, measured 2026-12-22** (`main` @ `0f37d9f`, Python 3.13, render into `PillowCanvas` only, from NFL, NBA and MLB fixture cards at a simulated 10 fps, warm caches):
+
+| Zero 2 W, ms a frame | Median | p99 | Max |
+|---|---|---|---|
+| Quad NFL | 3.7 | 4.6 | 6.1 |
+| Quad NBA | 3.4 | 8.1 | 10.0 |
+| Quad MLB | 3.6 | 4.2 | 7.2 |
+| Stack (all three) | 2.7–3.1 | 3.1–5.7 | 35.8 (one frame) |
+| Single (all three) | 2.0–2.3 | 2.8–3.0 | 4.0 |
+
+  - Every profile fits 10 fps with room: about 20 times the cost on an i7-1360P, far under the 16 ms projected from the 3A+. The 3A+'s 11.7 ms came from another harness and Python 3.9, so the two don't compare directly.
+  - **One-time hitches:** the first frame of a fresh process takes 115–715 ms (the quad's is the longest), and the first card that needs a new font repeats it once (126–451 ms), as bdfparser parses each BDF in pure Python. Preloading the fonts at startup would move that cost there.
+  - The process peaks at 35–50 MB.
 - **Still to do on the device:** `MatrixDisplaySink`/`MatrixCanvas` set pixels one at a time from Python. Render into `PillowCanvas` and push one `SetImage`, as the sink does.
 
 **Pis, 2026:**

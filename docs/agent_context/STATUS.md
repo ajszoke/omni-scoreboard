@@ -126,7 +126,7 @@ Its first step, safety and policy identity, is done (#147–#149).
    - push one `SetImage` a frame;
    - run as a `systemd` service;
    - choose PWM bits for the dimmed brightness levels, against the refresh rate;
-   - measure p50/p95/p99 frame and data costs.
+   - measure p50/p95/p99 data costs (render is measured: a quad frame takes about 3.7 ms at the median on a Zero 2 W, `HARDWARE.md`).
 2. **The family service and device basics** (BACKLOG M5-007 and M5-001 to M5-004, M5-008), in the design reference's phases.
 3. **The enclosure** (M5-005), once the panels arrive to measure. A quad of Waveshare P4 64x32 panels is 512×256 mm, so it prints in sections.
 4. **NBA and NFL presentation:**
