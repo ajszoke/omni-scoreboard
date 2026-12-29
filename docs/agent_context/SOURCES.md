@@ -264,8 +264,13 @@ it whenever a ruling or a choice leans on non-commercial use.
   revisit is "before any commercial use". NFLMeta's family display rests on it.
 - **NBA.com's terms, §1 (the owner's ruling, 2026-12-28).** §1 allows downloading "to any single computer only for
   your personal, noncommercial use". The owner reads it as covering this closed loop for now, for the game listings
-  behind per-source viewing delays. Commercial use would need NBA's permission. Nothing reads NBA.com yet: its CDN
-  refuses a plain scripted read.
+  behind per-source viewing delays. For those, the owner ruled (2026-12-29) that a once-a-day read of NBA's team
+  schedule pages (`www.nba.com/<team>/schedule`) fits §1; NBA's JSON feeds refuse scripted reads, and nothing gets
+  around that. Family boards, and any commercial use, would need NBA's written permission.
+- **The generic "third-party website" viewing source (the owner's ruling, 2026-12-29).** Per-source delays model
+  one placeholder source for unofficial streaming websites, which "are used with all accepted risks by the board's
+  user without further consideration". Omni never names, links or checks a site, and takes on no risk of its own by
+  modeling the delay. A product would need its own review of that stance.
 - **MLB StatsAPI.** MLBAM's notice allows individual, non-commercial, non-bulk use only; any other use needs its
   written authorization (family MLB already waits for it).
 - **NFLMeta.** Free is personal and non-commercial. Its terms (last updated 2026-12-22, re-read 2026-12-28) allow
