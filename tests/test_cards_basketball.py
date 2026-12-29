@@ -12,6 +12,7 @@ from omni.cards.basketball import (
     BasketballPregameCardPayload,
     BestPlayers,
     BlankPanel,
+    BoxLine,
     CaptionPanel,
     LineScorePanel,
     PlayerLinesPanel,
@@ -100,10 +101,25 @@ def test_player_lines_count_their_rank_from_zero() -> None:
         PlayerLinesPanel.ranked(-1, POR_Q3, MIN_Q3)
 
 
-def test_the_box_sums_each_team() -> None:
+def test_the_box_sums_each_team_and_shows_its_first_line_unless_told_the_second() -> None:
     panel = TeamBoxPanel.of(POR_Q3, MIN_Q3)
-    assert panel.box[A] == TeamBox(fg_pct=44, threes_made=8, threes_attempted=20, rebounds=25, assists=13, turnovers=8)
-    assert panel.box[H].fg_pct == 54
+    assert panel.box[A] == TeamBox(
+        fg_pct=44,
+        threes_made=8,
+        threes_attempted=20,
+        rebounds=25,
+        assists=13,
+        turnovers=8,
+        ft_made=6,
+        ft_attempted=9,
+        offensive_rebounds=6,
+        steals=5,
+        blocks=3,
+        fouls=12,
+    )
+    assert panel.box[H].fg_pct == 54 and panel.line is BoxLine.FIRST
+    second = TeamBoxPanel.of(POR_Q3, MIN_Q3, BoxLine.SECOND)
+    assert second.box == panel.box and second.line is BoxLine.SECOND
 
 
 def test_a_finals_best_players_go_by_plus_minus_not_points() -> None:

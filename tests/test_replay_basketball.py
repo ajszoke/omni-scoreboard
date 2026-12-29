@@ -143,7 +143,7 @@ def test_the_play_queue_runs_its_plays_6_s_each_and_a_lone_one_a_whole_turn_with
     holds = _caption_holds()
     assert holds[6.0, "caption"] and holds[12.0, "stat"]  # a run's plays, and one alone before the rotation
     stats = {line.split("  ")[-1] for line in panels if not line.split("  ")[-1][:1].isupper()}
-    assert {"line score", "team box", "players #1"} <= stats
+    assert {"line score", "team box", "team box, line 2", "players #1"} <= stats
     assert any("unseen (too late to start)" in line for line in _lines("skip"))  # never shown late
 
 

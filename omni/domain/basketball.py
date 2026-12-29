@@ -7,6 +7,9 @@ has no state; its card carries the tip and the pregame numbers instead, and its 
 Beside the state sit the numbers the cards draw: a club's record and standing ranks, the favorite's betting line,
 each player's box-score line (as the stat rows carry it), a team's box summed from its players, and a scoring run.
 
+A player's sixth personal foul (`FOUL_LIMIT`) puts them out of the game, and their line says so
+(`PlayerLine.fouled_out`), so a board that began watching midway knows it as well as one that saw the foul.
+
 A player's stats are ranked for their line by Hollinger's Game Score (`by_impact`): each stat the board shows
 carries its terms of the score, and the ones that moved the player's plus-minus's way lead, unless the plus-minus is
 too near even to say which way that is; a stat worth less than a point never leads.
@@ -311,6 +314,12 @@ class PlayerLine:
     def rebounds(self) -> int:
         return self.offensive_rebounds + self.defensive_rebounds
 
+    @property
+    def fouled_out(self) -> bool:
+        """Whether the player has fouled out: their sixth personal foul puts them out for the rest of the game,
+        overtime included. A correction that takes it off puts them back in."""
+        return self.fouls >= FOUL_LIMIT
+
 
 class BoxStat(StrEnumMixin, str, Enum):
     """A stat a board shows in a player's line, in the box score's order, each carrying its terms of the player's
@@ -390,7 +399,9 @@ def best_player(lines: Iterable[PlayerLine]) -> PlayerLine | None:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TeamBox:
-    """A team's box-score line: field-goal percentage, threes made and tried, rebounds, assists, turnovers."""
+    """A team's box score, in two lines. The first: field-goal percentage, threes made and tried, rebounds, assists,
+    turnovers. The second: free throws made and tried, offensive rebounds, steals, blocks, and personal fouls, the
+    game's so far (not the period's, which the team rows count)."""
 
     fg_pct: int
     threes_made: int
@@ -398,18 +409,38 @@ class TeamBox:
     rebounds: int
     assists: int
     turnovers: int
+    ft_made: int
+    ft_attempted: int
+    offensive_rebounds: int
+    steals: int
+    blocks: int
+    fouls: int
 
     def __post_init__(self) -> None:
         if not 0 <= self.fg_pct <= 100:
             raise ValueError("a percentage is 0..100")
-        if min(self.threes_made, self.rebounds, self.assists, self.turnovers) < 0:
+        counts = (
+            self.threes_made,
+            self.rebounds,
+            self.assists,
+            self.turnovers,
+            self.ft_made,
+            self.offensive_rebounds,
+            self.steals,
+            self.blocks,
+            self.fouls,
+        )
+        if min(counts) < 0:
             raise ValueError("a box-score count can't be negative")
-        if self.threes_made > self.threes_attempted:
+        if self.threes_made > self.threes_attempted or self.ft_made > self.ft_attempted:
             raise ValueError("makes can't outnumber attempts")
+        if self.offensive_rebounds > self.rebounds:
+            raise ValueError("offensive rebounds are rebounds: they can't outnumber them")
 
     @classmethod
     def of(cls, lines: Sequence[PlayerLine]) -> TeamBox:
-        """The team's line, summed from its players'; a team that hasn't tried a shot shoots 0%."""
+        """The team's box, summed from every player's line, one who has fouled out included; a team that hasn't
+        tried a shot shoots 0%."""
         attempted = sum(line.fg_attempted for line in lines)
         made = sum(line.fg_made for line in lines)
         return cls(
@@ -419,6 +450,12 @@ class TeamBox:
             rebounds=sum(line.rebounds for line in lines),
             assists=sum(line.assists for line in lines),
             turnovers=sum(line.turnovers for line in lines),
+            ft_made=sum(line.ft_made for line in lines),
+            ft_attempted=sum(line.ft_attempted for line in lines),
+            offensive_rebounds=sum(line.offensive_rebounds for line in lines),
+            steals=sum(line.steals for line in lines),
+            blocks=sum(line.blocks for line in lines),
+            fouls=sum(line.fouls for line in lines),
         )
 
 

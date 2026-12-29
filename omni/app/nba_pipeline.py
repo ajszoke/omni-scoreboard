@@ -14,7 +14,8 @@ each once and in arrival order, through the game's own `BasketballFeedDeriver`, 
   it, aged from its own arrival and dropped `NbaCardPolicy.meter_expiry` past the delay, so it never knows more than
   the score), a halftime counting down to 15 minutes after the first halftime read (on the viewer's clock), and the
   bottom panel (`omni.app.nba_panel`):
-  the play queue and the stat rotation, its stat panels from the newest players' lines to have cleared the delay; and
+  the play queue and the stat rotation, its stat panels from the newest players' lines to have cleared the delay (the
+  duel without a player whose line shows six fouls, once their foul-out has had its turn, until the final); and
   each team's fouls in the period on the card (`omni.app.nba_fouls`), counted from the deriver's personal fouls as each
   lines read is taken in, and released with that read. Each game's count is kept while it's live
   (`omni.app.nba_fouls_store`), so a restart takes it up again from its first lines read, when that read agrees with
@@ -110,6 +111,7 @@ from omni.domain.basketball import (
 )
 from omni.domain.basketball_reads import LinesRead, SlateRead
 from omni.domain.contest import TeamGame
+from omni.events.basketball import FoulOut
 from omni.events.basketball_feed import BasketballFeedDeriver, FeedCaption, TimeoutEnd, TimeoutOnset
 from omni.events.basketball_run import RunPolicy, RunSample, ScoringRunTracker
 from omni.events.nba_breaks import NbaBreaks
@@ -175,6 +177,10 @@ class _Holding(Generic[T]):
 
     def next_release(self) -> MonotonicTime | None:
         return min((held.release for held in self._held), default=None)
+
+    def waiting(self) -> tuple[T, ...]:
+        """The items still inside the delay, in the order admitted."""
+        return tuple(held.value for held in self._held)
 
 
 def _sides(read: LinesRead) -> BySide[tuple[PlayerLine, ...]]:
@@ -662,6 +668,7 @@ class LiveBasketballPipeline:
             timeout=bool(live.open),
             lines=self._lines_of(live) if self._feeds.lines else None,
             shown=shown.arrival.received.monotonic,
+            foul_outs_due=self._foul_outs_due(live),
         )
         live.view = view
         visible = shown.arrival.received
@@ -706,6 +713,13 @@ class LiveBasketballPipeline:
             self._queue.ingest(card, at)
             out.ingested.append(card.id)
         live.card = key
+
+    @staticmethod
+    def _foul_outs_due(live: _Live) -> frozenset[FoulOut]:
+        """The foul-outs on their way to the panel: held by the deriver with an and-one's basket, or told and still
+        inside the delay. The lines that showed the sixth foul can clear it first, as an and-one's do."""
+        told = (each.told.caption for each in live.captions.waiting())
+        return frozenset(c for c in (*live.deriver.foul_outs_held, *told) if isinstance(c, FoulOut))
 
     def _fouls_of(self, live: _Live, period: int) -> BySide[int | None]:
         """Each team's fouls in ``period``, as the newest count to have cleared the delay has them; unknown without

@@ -25,6 +25,7 @@ from omni.events.basketball import (
     CaptionLines,
     ChallengeWon,
     FieldGoalMade,
+    FoulOut,
     FreeThrow,
     FreeThrows,
     PersonalFoul,
@@ -306,11 +307,12 @@ _EDWARDS = "A.George"
 _WIDEST = (
     FreeThrow(side=H, shooter=_EDWARDS, place=3, made=False, game_made=18, game_attempted=19),
     TechnicalFoul(side=A, shooter=_EDWARDS, made=False, game_made=8, game_attempted=9),
+    FoulOut(side=A, player=_EDWARDS),
 )
 
 
 @pytest.mark.parametrize("caption", _WIDEST, ids=lambda caption: type(caption).__name__)
-def test_the_quads_free_throw_and_technical_lines_fit_whole(caption: BasketballCaption) -> None:
+def test_the_quads_free_throw_technical_and_foul_out_lines_fit_whole(caption: BasketballCaption) -> None:
     words = caption.words(BySide("ATL", "MIN"))
     texts = _panel_texts(caption, QUAD, 1.0)
     assert texts == [words.headline, words.detail]  # drawn whole: a line that overflowed would be clipped
@@ -336,7 +338,8 @@ _HEADLINES = (
     FreeThrows(side=A, shooter=_EDWARDS, made=0, attempted=2, game_made=17, game_attempted=19),
     FreeThrows(side=A, shooter=_EDWARDS, made=0, attempted=1, game_made=17, game_attempted=19),
     FreeThrow(side=A, shooter=_EDWARDS, place=3, made=False, game_made=18, game_attempted=19),
-    PersonalFoul(side=A, player=_EDWARDS, count=6),
+    PersonalFoul(side=A, player=_EDWARDS, count=5),
+    FoulOut(side=A, player=_EDWARDS),
     Turnover(side=A, player=_EDWARDS, stealer="J.Holiday"),
     Turnover(side=A, player=_EDWARDS),
     TechnicalFoul(side=A, shooter=_EDWARDS, made=False, game_made=8, game_attempted=9),
@@ -365,7 +368,8 @@ _P = player  # name, +/-, FGM, FGA, 3PM, 3PA, FTM, FTA, OREB, DREB, AST, STL, BL
 _SCORER = _P("A.George", 9, 14, 25, 0, 0, 9, 10, 0, 1, 0, 0, 0, 0, 0)  # 37 PTS 14/25
 _ASSISTER = _P("D.Avdija", 9, 12, 20, 0, 0, 9, 10, 0, 1, 15, 0, 0, 0, 0)  # 33 PTS 15 AST
 _SHOOTER = _P("A.George", 9, 9, 20, 0, 0, 15, 18, 0, 1, 0, 0, 0, 0, 0)  # 33 PTS 15/18 FT
-_FOULER = _P("A.George", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 0, 0, 0, 6)  # 6 PF 33 PTS
+_FOULER = _P("A.George", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 0, 0, 0, 5)  # 5 PF 33 PTS
+_FOULED_OUT = _P("A.George", -19, 12, 20, 0, 0, 9, 10, 0, 1, 0, 0, 0, 0, 6)  # 6 PF 33 PTS, a two-digit minus
 _STEALER = _P("D.Avdija", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 9, 0, 0, 0)  # 9 STL 33 PTS
 _LOSER = _P("A.George", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 0, 0, 9, 0)  # 9 TO 33 PTS
 _DEFENDER = _P("J.Holiday", 9, 12, 20, 0, 0, 9, 10, 0, 1, 0, 0, 0, 0, 6)  # 6 PF 33 PTS
@@ -386,7 +390,8 @@ _SECOND_HALVES = (
         caption=FreeThrows(side=A, shooter=_SHOOTER.name, made=2, attempted=2, game_made=15, game_attempted=18),
         players=(_SHOOTER,),
     ),
-    CaptionPanel(caption=PersonalFoul(side=A, player=_FOULER.name, count=6), players=(_FOULER,)),
+    CaptionPanel(caption=PersonalFoul(side=A, player=_FOULER.name, count=5), players=(_FOULER,)),
+    CaptionPanel(caption=FoulOut(side=A, player=_FOULED_OUT.name), players=(_FOULED_OUT,)),
     CaptionPanel(caption=Turnover(side=A, player=_LOSER.name), players=(_LOSER,)),
 )
 

@@ -17,6 +17,7 @@ from omni.events.basketball import (
     ChallengeWon,
     FeaturedPlayer,
     FieldGoalMade,
+    FoulOut,
     FreeThrow,
     FreeThrows,
     PersonalFoul,
@@ -25,6 +26,7 @@ from omni.events.basketball import (
     TechnicalFoul,
     TimeoutTaken,
     Turnover,
+    personal_foul,
     points_scored,
     scoring_side,
 )
@@ -101,6 +103,7 @@ def test_an_and_one_features_its_scorer_then_its_fouler_its_assister_named_in_th
         (TechnicalFoul(side=A, shooter="A.Edwards", made=True, game_made=1, game_attempted=1), H),
         (TechnicalFoul(side=A, shooter="A.Edwards", made=False, game_made=0, game_attempted=1), None),
         (PersonalFoul(side=A, player="D.Clingan", count=2), None),
+        (FoulOut(side=A, player="D.Clingan"), None),
         (Turnover(side=A, player="D.Clingan"), None),
         (TimeoutTaken(side=H, left=5), None),
     ],
@@ -120,6 +123,7 @@ def test_a_caption_scores_for_the_side_whose_points_it_tells(caption: Basketball
         (FreeThrow(side=H, shooter="A.Edwards", place=1, made=False, game_made=0, game_attempted=1), 0),
         (TechnicalFoul(side=A, shooter="A.Edwards", made=True, game_made=1, game_attempted=1), 1),
         (PersonalFoul(side=A, player="D.Clingan", count=2), 0),
+        (FoulOut(side=A, player="D.Clingan"), 0),
     ],
     ids=lambda value: type(value).__name__ if not isinstance(value, int) else str(value),
 )
@@ -266,7 +270,7 @@ def test_a_technical_refuses_a_game_line_that_leaves_its_free_throw_out(changes:
         )
 
 
-@pytest.mark.parametrize("count, detail", [(1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th"), (6, "6th")])
+@pytest.mark.parametrize("count, detail", [(1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th"), (5, "5th")])
 def test_a_foul_names_the_foulers_team_and_the_players_count(count: int, detail: str) -> None:
     foul = PersonalFoul(side=A, player="D.Clingan", count=count)
     narrow = CaptionLines("POR: FOUL", f"D.Clingan ({detail} foul)")
@@ -279,10 +283,37 @@ def test_a_foul_names_the_foulers_team_and_the_players_count(count: int, detail:
     assert foul.featured == (FeaturedPlayer("D.Clingan", PlayerRole.FOULER),)
 
 
-@pytest.mark.parametrize("changes", [{"count": 0}, {"count": 7}, {"player": ""}], ids=str)
-def test_a_foul_refuses_an_impossible_count(changes: dict[str, Any]) -> None:
+@pytest.mark.parametrize("changes", [{"count": 0}, {"count": 6}, {"count": 7}, {"player": ""}], ids=str)
+def test_a_foul_refuses_an_impossible_count_and_a_sixth_which_fouls_out(changes: dict[str, Any]) -> None:
     with pytest.raises(ValueError):
         PersonalFoul(**{"side": A, "player": "D.Clingan", "count": 2, **changes})
+
+
+def test_a_sixth_foul_fouls_the_player_out_its_headline_whole_on_every_lane_over_the_player_alone_when_narrow() -> None:
+    out = FoulOut(side=A, player="D.Clingan")
+    narrow = CaptionLines("POR: FOULED OUT", "D.Clingan")
+    assert out.words(CODES) == CaptionWords(
+        tone=PlayTone.ALERT,
+        headline="POR: FOULED OUT",
+        detail="D.Clingan (6th foul)",
+        narrow=(narrow, narrow),
+    )
+    assert out.featured == (FeaturedPlayer("D.Clingan", PlayerRole.FOULER),)
+    with pytest.raises(ValueError):
+        FoulOut(side=A, player="")
+
+
+@pytest.mark.parametrize(
+    "count, told",
+    [
+        (1, PersonalFoul(side=H, player="A.Edwards", count=1)),
+        (5, PersonalFoul(side=H, player="A.Edwards", count=5)),
+        (6, FoulOut(side=H, player="A.Edwards")),
+    ],
+    ids=str,
+)
+def test_a_players_foul_is_told_by_its_count_the_sixth_as_a_foul_out(count: int, told: BasketballCaption) -> None:
+    assert personal_foul(H, "A.Edwards", count) == told
 
 
 def test_a_turnover_with_a_steal_is_the_stealers_play_and_features_him_then_the_player_who_lost_it() -> None:

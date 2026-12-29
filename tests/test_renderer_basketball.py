@@ -28,6 +28,7 @@ from omni.cards.basketball import (
     PlayerLinesPanel,
     TeamBoxPanel,
 )
+from omni.cards.basketball import BoxLine
 from omni.core.clock import MonotonicTime
 from omni.core.colors import RGBColor
 from omni.core.enum import GameStatus, HomeAway, League, PanelProfile
@@ -87,7 +88,20 @@ from omni.renderers.period_style import PeriodStyle
 from omni.renderers.pillow_canvas import PillowCanvas
 from omni.renderers.text import text_width
 from omni.renderers.text_lane import LaneClock, LaneFrame, Marquee
-from tests.basketball_fixtures import MIN_Q3, POR_Q3, SPECIMENS, T, ZONE, Specimen, game_card, live, player, side
+from tests.basketball_fixtures import (
+    MIN_OT,
+    MIN_Q3,
+    POR_OT,
+    POR_Q3,
+    SPECIMENS,
+    T,
+    ZONE,
+    Specimen,
+    game_card,
+    live,
+    player,
+    side,
+)
 
 GOLDEN_DIR = Path(__file__).parent / "golden"
 LOGOS = LogoStore()
@@ -585,6 +599,58 @@ def test_the_quads_box_score_labels_the_turnovers_to() -> None:
     assert "TO" in texts and "TOV" not in texts
 
 
+def _box_table(lines: tuple[Sequence[PlayerLine], Sequence[PlayerLine]], line: BoxLine) -> dict[int, list[DrawOp]]:
+    """The quad's box score on ``line``, each row's text ops by their row, left to right."""
+    ops = _ops(_live(bottom=TeamBoxPanel.of(*lines, line)), QUAD).texts()
+    return {y: sorted((op for op in ops if op.y == y), key=lambda op: op.x) for y in (42, 49, 56)}
+
+
+def _right(op: DrawOp) -> int:
+    return op.x + text_width(op.text, op.font)
+
+
+def test_the_quads_second_box_line_keeps_the_first_s_shape_a_count_then_a_made_att_pair_to_the_same_edges() -> None:
+    first, second = (_box_table((POR_Q3, MIN_Q3), line) for line in BoxLine)
+    assert [op.text for op in second[42]] == ["PF", "FT", "OREB", "STL", "BLK"]
+    assert [op.text for op in second[49]] == ["POR", "12", "6-9", "6", "5", "3"]  # each team's game total of fouls
+    assert [op.text for op in second[56]] == ["MIN", "10", "6-9", "6", "4", "4"]
+    for row in (42, 49, 56):
+        edges = [_right(op) for op in second[row] if op.text not in ("POR", "MIN")]
+        assert edges == [44, 72, 92, 109, 126]
+        assert edges[:2] == [_right(op) for op in first[row] if op.text not in ("POR", "MIN")][:2]
+    for table in (first, second):  # alike in their colors: gray labels over white codes and numbers
+        assert {op.color for op in table[42]} == {SECONDARY}
+        assert {op.color for op in table[49] + table[56]} == {WHITE}
+
+
+def test_the_quads_second_box_line_at_its_widest_leaves_a_blank_column_between_every_two_columns() -> None:
+    table = _box_table((POR_OT, MIN_OT), BoxLine.SECOND)
+    assert [op.text for op in table[49]] == ["POR", "25", "35-44", "10", "7", "5"]
+    assert [op.text for op in table[56]] == ["MIN", "35", "30-39", "13", "10", "4"]
+    for ops in table.values():
+        for before, after in zip(ops, ops[1:]):
+            assert after.x >= _right(before) + 1  # the text's own trailing blank column, and one more
+        assert _right(ops[-1]) <= 128
+
+
+@pytest.mark.parametrize(
+    "lines, drawn",
+    [
+        ((POR_Q3, MIN_Q3), ["PF", "12-10", "FT", "6/9 6/9"]),
+        ((POR_OT, MIN_OT), ["PF", "25-35", "FT", "35/44 30/39"]),  # the widest the free throws read
+    ],
+    ids=["q3", "widest"],
+)
+def test_the_stacks_second_box_line_keeps_the_fouls_over_the_free_throws_centered(
+    lines: tuple[Sequence[PlayerLine], Sequence[PlayerLine]], drawn: list[str]
+) -> None:
+    ops = [op for op in _ops(_live(bottom=TeamBoxPanel.of(*lines, BoxLine.SECOND)), STACK).texts() if op.y > 50]
+    assert [op.text for op in ops] == drawn and [op.y for op in ops] == [52, 52, 58, 58]
+    assert [op.color for op in ops] == [SECONDARY, WHITE, SECONDARY, WHITE]
+    for label, values in (ops[:2], ops[2:]):
+        assert (64 - _right(values)) - label.x in (0, 1)  # centered, as the line's text runs
+
+
 def test_past_three_overtimes_the_quads_line_score_gives_up_its_earliest_periods() -> None:
     periods = ((26, 25, 22, 25, 7, 6, 5, 9), (26, 33, 28, 11, 7, 6, 5, 4))
     payload = live(side(125, 1, False, periods[0]), side(120, 0, True, periods[1]), 8, 400, home_win=80.0)
@@ -1071,6 +1137,8 @@ def test_a_finals_rotation_draws_its_stat_panels_the_stack_its_best_players_in_t
     assert _bottom(first)[0] == "A.Edwards "  # the line score's place: the winner's best player first, as before
     box = dataclasses.replace(first, bottom=TeamBoxPanel.of(POR_Q3, MIN_Q3))
     assert _bottom(box)[:2] == ["FG%", "44-54"] and "FG%" in _texts(box, QUAD)  # the box score, on both boards
+    second = dataclasses.replace(first, bottom=TeamBoxPanel.of(POR_Q3, MIN_Q3, BoxLine.SECOND))
+    assert _bottom(second)[:2] == ["PF", "12-10"] and "OREB" in _texts(second, QUAD)  # its second line, as well
     players = dataclasses.replace(first, bottom=PlayerLinesPanel.ranked(1, POR_Q3, MIN_Q3))
     assert _bottom(players)[0] == "S.Sharpe " and "R.Gobert" in _texts(players, QUAD)  # a rank's players, by name
     single = _texts(players, SINGLE)

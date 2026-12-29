@@ -27,7 +27,8 @@ payload as the renderer reads it, in words rather than pixels:
   on;
 - the bottom panel (`ShownPanel`): a caption's tone, headline and detail, with the full lines of the players its
   second half shows; the line score's points by period, as shown (a held point off its period too); each team's box
-  line; the players' duel, its rank and each side's line; or a blank, where a play gone stale came off;
+  line, the first or the second (``box_line``), in the board's columns; the players' duel, its rank and each side's
+  line; or a blank, where a play gone stale came off;
 - the run on, worded as the board draws it (`omni.renderers.live_basketball.run_lines`, its two lines on one: ``MIN
   7-2 LAST 1:28``, an answer's points after the dash), halftime's end, a final's best players, and whether the card
   was drawn stale.
@@ -56,6 +57,7 @@ from omni.cards.basketball import (
     BestPlayers,
     BlankPanel,
     BottomPanel,
+    BoxLine,
     CaptionPanel,
     PlayerLinesPanel,
     TeamBoxPanel,
@@ -126,6 +128,7 @@ class ShownPanel:
     headline: str | None = None
     detail: str | None = None
     rank: int | None = None
+    box_line: BoxLine | None = None
     lines: tuple[str, ...] = ()
 
     @classmethod
@@ -138,7 +141,8 @@ class ShownPanel:
                 kind=PanelKind.CAPTION, tone=words.tone, headline=words.headline, detail=words.detail, lines=lines
             )
         if isinstance(bottom, TeamBoxPanel):
-            return cls(kind=PanelKind.TEAM_BOX, lines=tuple(_box_text(codes[side], bottom.box[side]) for side in sides))
+            boxes = tuple(_box_text(codes[side], bottom.box[side], bottom.line) for side in sides)
+            return cls(kind=PanelKind.TEAM_BOX, box_line=bottom.line, lines=boxes)
         if isinstance(bottom, PlayerLinesPanel):
             duel = tuple(_coded(codes[side], bottom.players[side]) for side in sides)
             return cls(kind=PanelKind.PLAYERS, rank=bottom.rank + 1, lines=duel)
@@ -157,6 +161,8 @@ class ShownPanel:
             record["detail"] = self.detail
         if self.rank is not None:
             record["rank"] = self.rank
+        if self.box_line is not None:
+            record["box_line"] = self.box_line.value
         if self.lines:
             record["lines"] = list(self.lines)
         return record
@@ -395,10 +401,16 @@ def _coded(code: str, line: PlayerLine | None) -> str:
     return f"{code} {line_text(line) if line is not None else '-'}"
 
 
-def _box_text(code: str, box: TeamBox) -> str:
+def _box_text(code: str, box: TeamBox, line: BoxLine) -> str:
+    """A team's numbers on the box line shown, in the board's column order, each before its label."""
+    if line is BoxLine.FIRST:
+        return (
+            f"{code} {box.fg_pct}% FG {box.threes_made}/{box.threes_attempted} 3PT {box.rebounds} REB"
+            f" {box.assists} AST {box.turnovers} TO"
+        )
     return (
-        f"{code} {box.fg_pct}% FG {box.threes_made}/{box.threes_attempted} 3PT {box.rebounds} REB {box.assists} AST"
-        f" {box.turnovers} TO"
+        f"{code} {box.fouls} PF {box.ft_made}/{box.ft_attempted} FT {box.offensive_rebounds} OREB {box.steals} STL"
+        f" {box.blocks} BLK"
     )
 
 
