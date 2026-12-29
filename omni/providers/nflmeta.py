@@ -54,8 +54,10 @@ It feeds nothing, and the play feed isn't read, so the next poll reads on from w
 the newest by no more than `LATE_COPY_SPAN` is a late copy (`FeedNoteKind.OLDER_ANSWER`), and one with no time can't
 be placed at all (`UNTIMED_ANSWER`). One further behind may be the feed's clock gone back, or one stray cached row, so
 it's held as a suspect (`SUSPECT_CLOCK`): the clock is taken to have gone back only once the row after it bears it
-out, and a row back on the newest's own clock ends the suspicion. A repeat (as old as the newest) is taken, and so is
-every row until one with a time has been.
+out with its game as far on as the newest's (no earlier period, neither score lower), and a row back on the newest's
+own clock ends the suspicion. A repeat (as old as the newest) is taken, and so is every row until one with a time has
+been. Each answer carries the clock's verdict on its row (`ClockVerdict`): where it placed it, and the epoch it reads
+it in, which a step back of the clock starts anew, so the plan and the board's currency go by the same clock.
 
 Each poll is given the clock's two readings. Instants are dated on the wall clock: the break's onset
 (for its countdown), when the feed wrote a play, an injury's report. Spans run on the monotonic clock:
@@ -158,9 +160,12 @@ __all__ = [
     "MISMATCH_RETRY",
     "NFLMETA_SOURCE",
     "SCHEDULE_TIMEZONE",
+    "ClockPlace",
+    "ClockVerdict",
     "FeedClock",
     "FeedNote",
     "FeedNoteKind",
+    "GameMark",
     "InjuryStatus",
     "NflLiveSnapshot",
     "NflMetaFetcher",
@@ -242,6 +247,16 @@ class FeedNoteKind(StrEnumMixin, str, Enum):
     UNTIMED_ANSWER = "untimed answer"  # no time to place it by, once one with a time was taken: the newest stands
     SUSPECT_CLOCK = "suspect clock"  # further behind than a late copy: held until the row after it bears it out
 
+    @property
+    def tells_the_game(self) -> bool:
+        """Whether a note of this kind tells something of the game itself, so it's no sooner news than its answer: a
+        late play's label weighs and kinds the play, and a final's gap says the game is over. The rest tell only of
+        the feed: a read, the place in it, a play it lacks, a row's time."""
+        return self in _OF_THE_GAME
+
+
+_OF_THE_GAME = frozenset({FeedNoteKind.LATE_PLAY, FeedNoteKind.FINAL_INCOMPLETE})
+
 
 @dataclass(frozen=True, slots=True)
 class FeedNote:
@@ -271,54 +286,119 @@ class FeedNote:
         return f"{self.kind.value}: {self.quoting}" if self.quoting is not None else self.told
 
 
-_HELD_ROWS = frozenset({FeedNoteKind.OLDER_ANSWER, FeedNoteKind.UNTIMED_ANSWER, FeedNoteKind.SUSPECT_CLOCK})
+class ClockPlace(StrEnumMixin, str, Enum):
+    """Where a game's feed clock placed a row, against the newest taken for the game (`FeedClock.place`)."""
+
+    AHEAD = "ahead"  # observed after the newest taken, or the first with a time: taken, and the clock moves on
+    REPEAT = "repeat"  # observed at the newest taken's time: taken, and the clock stands
+    UNTIMED = "untimed"  # no time, while none has been taken: taken, with nothing to place it by
+    RESET = "reset"  # the clock gone back, borne out by this row with its game as far on: taken, in a new epoch
+    LATE_COPY = "late copy"  # behind the newest by no more than `LATE_COPY_SPAN`: held (`FeedNoteKind.OLDER_ANSWER`)
+    SUSPECT = "suspect"  # further behind, or a step back its game doesn't bear out: held (`FeedNoteKind.SUSPECT_CLOCK`)
+    NO_TIME = "no time"  # no time, once one with a time was taken: held (`FeedNoteKind.UNTIMED_ANSWER`)
+
+    @property
+    def held(self) -> bool:
+        """Whether a row placed here is held: answered as the newest taken again, for its note alone."""
+        return self in _HELD_PLACES
+
+
+_HELD_PLACES = frozenset({ClockPlace.LATE_COPY, ClockPlace.SUSPECT, ClockPlace.NO_TIME})
+
+
+@dataclass(frozen=True, slots=True)
+class ClockVerdict:
+    """How a game's feed clock placed one row (`FeedClock.place`): where, and the epoch it reads the row in. The
+    provider, the plan and the board's currency all go by this one verdict. A step back of the clock that's borne out
+    starts a new epoch, so whatever counts by the feed's own times starts over from it, rather than waiting for the
+    feed to observe the game past a time from before the step."""
+
+    place: ClockPlace = ClockPlace.AHEAD
+    epoch: int = 0
+
+    @property
+    def held(self) -> bool:
+        return self.place.held
+
+
+@dataclass(frozen=True, slots=True)
+class GameMark:
+    """How far on a row has the game, for whether a step back of its feed's clock is borne out: its period and each
+    side's score. Before kickoff it's nowhere yet."""
+
+    period: int = 0
+    away: int = 0
+    home: int = 0
+
+    @classmethod
+    def of(cls, state: FootballGameState | None) -> GameMark:
+        """Where ``state`` has the game; before kickoff (no state), nowhere yet."""
+        return cls(state.period, state.away_score, state.home_score) if state is not None else cls()
+
+    def behind(self, other: GameMark) -> bool:
+        """Whether this is behind ``other``: an earlier period, or either side's score lower."""
+        return self.period < other.period or self.away < other.away or self.home < other.home
 
 
 @dataclass(slots=True)
 class FeedClock:
-    """Where a game's feed clock stands, by the rows taken for it: the newest time one was observed at, and a row held
-    as a suspected step back of the clock, while one is.
+    """Where a game's feed clock stands, by the rows taken for it: the newest time one was observed at, how far on the
+    newest taken row had the game, a row held as a suspected step back of the clock while one is, and the clock's
+    epoch.
 
     NFLMeta observes a game about every ten seconds, so a row observed before the newest taken is a copy from before
     it, and moving the field to it would move the game back. A row far behind could instead be the feed's clock gone
     back, so it's held as a suspect, and the clock is taken to have gone back once the row after it bears that out:
-    observed after it by no more than `LATE_COPY_SPAN`, as the feed's next look would be, and still further behind the
-    newest than a late copy. One stray cached row (or the same one served again) can't roll the field back that way,
-    and a row back on the newest's clock, a late copy of it included, ends the suspicion.
+    observed after it by no more than `LATE_COPY_SPAN`, as the feed's next look would be, still further behind the
+    newest than a late copy, and with the game as far on as the newest had it (`GameMark`). One stray cached row (or
+    the same one served again) can't roll the field back that way, nor can a lagging cache's old rows, however their
+    times run on; and a row back on the newest's clock, a late copy of it included, ends the suspicion. A step back
+    taken starts a new epoch.
     """
 
     newest: datetime | None = None
     suspect: datetime | None = None
+    game: GameMark = GameMark()  # nowhere yet, until a row is taken
+    epoch: int = 0
 
-    def check(self, observed_at: datetime | None) -> FeedNote | None:
-        """None to take a row observed at ``observed_at``; else the note it's held with, the newest taken standing.
+    def place(self, observed_at: datetime | None, game: GameMark) -> tuple[ClockVerdict, FeedNote | None]:
+        """Where a row observed at ``observed_at``, with the game at ``game``, stands; for one held, the note it's held
+        with, the newest taken standing.
 
         A row is taken until one with a time has been, since there's nothing to place it against; after that, one at
         or after the newest is taken (a repeat is as old), and so is the row after a suspect that bears it out.
         """
-        newest = self.newest
+        epoch, newest = self.epoch, self.newest
         if newest is None:
-            return None
+            return ClockVerdict(ClockPlace.UNTIMED if observed_at is None else ClockPlace.AHEAD, epoch), None
         if observed_at is None:
-            return FeedNote(FeedNoteKind.UNTIMED_ANSWER, "no time to place it by: the newest taken stands")
+            note = FeedNote(FeedNoteKind.UNTIMED_ANSWER, "no time to place it by: the newest taken stands")
+            return ClockVerdict(ClockPlace.NO_TIME, epoch), note
         behind = newest - observed_at
         if behind <= timedelta(0):
-            return None
+            return ClockVerdict(ClockPlace.AHEAD if behind else ClockPlace.REPEAT, epoch), None
         said = f"observed {behind.total_seconds():g} s before the newest taken"
         if behind <= LATE_COPY_SPAN:
             self.suspect = None  # the feed's clock is where it was: the suspect was a stray copy
-            return FeedNote(FeedNoteKind.OLDER_ANSWER, f"{said}: that one stands")
-        suspect = self.suspect
-        if suspect is not None and suspect < observed_at <= suspect + LATE_COPY_SPAN:
-            return None  # the row after the suspect bears it out: the feed's clock has gone back
-        self.suspect = observed_at
-        return FeedNote(FeedNoteKind.SUSPECT_CLOCK, f"{said}: held until a later row bears it out")
+            return ClockVerdict(ClockPlace.LATE_COPY, epoch), FeedNote(
+                FeedNoteKind.OLDER_ANSWER, f"{said}: that one stands"
+            )
+        suspect, self.suspect = self.suspect, observed_at
+        held = ClockVerdict(ClockPlace.SUSPECT, epoch)
+        if suspect is None or not suspect < observed_at <= suspect + LATE_COPY_SPAN:
+            return held, FeedNote(FeedNoteKind.SUSPECT_CLOCK, f"{said}: held until a later row bears it out")
+        if game.behind(self.game):
+            # Old rows whose times run on, from a cache that lags: the game they show is from before the newest.
+            return held, FeedNote(FeedNoteKind.SUSPECT_CLOCK, f"{said}: its game is behind the newest's: held")
+        return ClockVerdict(ClockPlace.RESET, epoch + 1), None  # borne out: the feed's clock has gone back
 
-    def take(self, observed_at: datetime | None) -> None:
-        """A row taken: its time is the newest from now on, and no step back is suspected. One with no time leaves
-        the clock as it was."""
+    def take(self, verdict: ClockVerdict, observed_at: datetime | None, game: GameMark) -> None:
+        """A row taken as ``verdict`` placed it: its time is the newest from now on, and how far on it has the game, no
+        step back is suspected, and the clock reads in the verdict's epoch. One with no time leaves the time as it was.
+        """
         if observed_at is not None:
             self.newest, self.suspect = observed_at, None
+        self.game, self.epoch = game, verdict.epoch
 
 
 class InjuryStatus(StrEnumMixin, str, Enum):
@@ -398,6 +478,9 @@ class NflLiveSnapshot:
     ``tries`` are the touchdowns' tries that settled with this answer (`SettledTry`, `_watch_try`): each by the kind it
     turned out to be, with what the down line said of it while it was owed. An answer given again (inside the halftime
     hold, or for a held row) carries none.
+
+    ``clock`` is the game's feed clock's verdict on the row (`ClockVerdict`): where it placed it, and in which epoch. A
+    slate's answer has none of its own until the plan's clock places it.
     """
 
     game: TeamGame
@@ -415,12 +498,13 @@ class NflLiveSnapshot:
     basis: FieldBasis | None = None
     box: FootballBox | None = None
     tries: tuple[SettledTry, ...] = ()
+    clock: ClockVerdict = ClockVerdict()
 
     @property
     def rejected(self) -> bool:
         """Whether this is the last answer again because its poll's row was held (`FeedClock`): a late copy, a row
         with no time, or a suspect clock. Nothing in it is news, and its note is the only thing it says."""
-        return any(note.kind in _HELD_ROWS for note in self.notes)
+        return self.clock.held
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -606,21 +690,25 @@ class NflMetaLiveProvider:
         """
         tracked = self._games.setdefault(game_id, _TrackedGame())
         if self.holding(game_id, at) and tracked.latest is not None:
-            return dataclasses.replace(tracked.latest, events=(), notes=(), tries=())
+            again = ClockVerdict(ClockPlace.REPEAT, tracked.clock.epoch)
+            return dataclasses.replace(tracked.latest, events=(), notes=(), tries=(), clock=again)
         first_look = tracked.latest is None
         body = self._get("/api/v1/live-scores", {"game_id": game_id})
         row = next((r for r in _rows(body) if r.get("game_id") == game_id), None)
         if row is None:
             raise ProviderError(f"NFLMeta no longer lists game {game_id}")
         observed_at = _instant(row.get("observed_at"))
-        if tracked.latest is not None and (held := tracked.clock.check(observed_at)) is not None:
-            return dataclasses.replace(tracked.latest, events=(), notes=(held,), tries=())  # as if it hadn't happened
         try:
             game = self._game(row)
             phase = NflPhase(row["phase"])
             state = _state(row, game) if phase is not NflPhase.PRE else None
         except (KeyError, TypeError, ValueError) as exc:
             raise ProviderError(f"NFLMeta sent an unreadable game {game_id}: {exc}") from exc
+        mark = GameMark.of(state)
+        verdict, held = tracked.clock.place(observed_at, mark)
+        if held is not None:
+            assert tracked.latest is not None  # the clock holds a row only against one taken
+            return dataclasses.replace(tracked.latest, events=(), notes=(held,), tries=(), clock=verdict)  # unread
         left_by = _left_behind(tracked, row, state) if state is not None else None
         if state is not None and left_by is not None:
             left_behind = {field: FieldCoverage.UNAVAILABLE for field in _NEXT_SNAP if state.known(field)}
@@ -688,8 +776,9 @@ class NflMetaLiveProvider:
             basis=basis,
             box=box,
             tries=tries,
+            clock=verdict,
         )
-        tracked.clock.take(observed_at)
+        tracked.clock.take(verdict, observed_at, mark)
         return tracked.latest
 
     def _follow_plays(

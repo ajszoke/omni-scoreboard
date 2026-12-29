@@ -47,13 +47,22 @@ from omni.events.football import EntryLabel, FootballEvent, FootballEventKind
 from omni.models.states import HalfReceiver
 from omni.preferences.favorites import Favorites
 from omni.providers.nfl_teams import NflTeamRegistry
-from omni.providers.nflmeta import NFLMETA_SOURCE, FeedNote, FeedNoteKind, NflLiveSnapshot, NflPhase
+from omni.providers.nflmeta import (
+    NFLMETA_SOURCE,
+    ClockPlace,
+    ClockVerdict,
+    FeedNote,
+    FeedNoteKind,
+    NflLiveSnapshot,
+    NflPhase,
+)
 from omni.queue.delay_policy import DelayPolicy
 from omni.queue.scheduler import InterleavedCardQueue
 from omni.tower.interruption import Interruption, InterruptionReason
 
 T = datetime(2026, 11, 22, 18, 0, tzinfo=timezone.utc)
 LAG = 45
+LATE_COPY = ClockVerdict(ClockPlace.LATE_COPY)  # a held row's verdict: a copy from before the newest
 LONG = timedelta(minutes=10)  # how long a test's answer is current unless the test is about staleness
 _TEAMS = NflTeamRegistry.default(source=NFLMETA_SOURCE)
 
@@ -144,6 +153,8 @@ class FakeNflFeeds:
         basis: FieldBasis | None = None,
         box: FootballBox | None = None,
         tries: tuple[SettledTry, ...] = (),
+        clock: ClockVerdict = ClockVerdict(),
+        untimed: bool = False,
     ) -> None:
         snapshot = NflLiveSnapshot(
             game=game,
@@ -152,13 +163,14 @@ class FakeNflFeeds:
             events=events,
             caught_up=True,
             break_ends_at=break_ends_at,
-            observed_at=observed if observed is not None else arrived.utc,
+            observed_at=None if untimed else observed if observed is not None else arrived.utc,
             poll_every=DurationSeconds(poll_every),
             notes=notes,
             receiver=receiver,
             basis=basis,
             box=box,
             tries=tries,
+            clock=clock,
         )
         reading = NflReading(snapshot, arrived, current_for)
         self.waiting[game.id].append(reading)
@@ -304,7 +316,7 @@ def test_the_card_shows_the_newest_state_to_have_cleared_and_isn_t_restaged_when
 @pytest.mark.parametrize(
     ("written", "release"),
     [
-        (-10, 35),  # written 10 s before the answer that brought it: shown 10 s sooner
+        (-10, 35),  # written 10 s before the answer that brought it: released 10 s sooner
         (-180, 45),  # written longer ago than a play reaches a board: its time isn't believed
         (30, 45),  # written after the answer that brought it: one of the clocks is off
     ],
@@ -315,10 +327,13 @@ def test_a_play_s_own_write_time_shortens_its_hold_only_when_credible(written: i
     board.at(45, GAME)
     board.to(50)
     board.answer(GAME, drive(clock=880), events=(play("p1", board.now.utc + timedelta(seconds=written)),))
-    board.at(50 + release - 0.1, GAME)
-    assert board.caption(GAME) is None
-    board.at(50 + release, GAME)
+    board.at(50 + LAG - 0.1, GAME)
+    assert board.caption(GAME) is None  # however soon the play clears, its answer's field is still in the delay
+    board.at(50 + LAG, GAME)
     assert board.caption(GAME) == "RUN +4"
+    staged = board.payload(GAME).caption
+    assert staged is not None
+    assert _seconds(staged.latest_start) == 50 + release + NflCardPolicy().recent_line.total_seconds()
 
 
 def test_the_first_answer_s_plays_are_from_before_the_board_tuned_in_and_never_caption_it() -> None:
@@ -339,9 +354,9 @@ def test_an_older_play_released_after_a_newer_one_never_takes_its_place() -> Non
     fresh = play("newer", T + timedelta(seconds=8), headline="NEWER")  # credible: 2 s sooner
     board.answer(GAME, drive(), events=(late, fresh))
     board.at(53, GAME)
-    assert board.caption(GAME) == "NEWER"
+    assert board.caption(GAME) is None  # the newer play has cleared, but not the field its answer brought
     board.at(55, GAME)
-    assert board.caption(GAME) == "NEWER"
+    assert board.caption(GAME) == "NEWER"  # and the older one, clearing with it, never takes its place
 
 
 # --- the line's lifetime ---------------------------------------------------------------------------------------------
@@ -422,6 +437,20 @@ def _live_at_45(board: Board, game: TeamGame = GAME) -> None:
 
 
 FINAL_STATE = drive(17, 10, period=4, interval=FootballInterval.FINAL)
+
+
+def test_a_final_in_the_delay_is_reported_held_as_one_more_live_state_would_be() -> None:
+    board = Board()
+    board.answer(GAME, drive(clock=880))
+    board.to(10)
+    board.answer(GAME, drive(clock=870))
+    board.to(20)
+    board.answer(GAME, FINAL_STATE, phase=NflPhase.POST)
+    for seconds, held in ((30, 45), (45, None), (50, 55), (56, None), (60, 20 + LAG)):
+        result = board.at(seconds, GAME)  # held on a pass that clears nothing, by the earliest release waiting
+        releases = ((GAME.id, MonotonicTime(held)),) if held is not None else ()
+        assert (result.held, result.releases) == (((GAME.id,), releases) if held else ((), ())), seconds
+    assert board.at(20 + LAG, GAME).finals == (CardId(FINAL_KEY),)
 
 
 def test_a_final_reveals_from_the_feed_s_own_answer_after_the_delay_and_replaces_the_live_card() -> None:
@@ -623,22 +652,33 @@ def test_a_second_final_answer_before_the_reveal_waits_its_own_delay_then_correc
     assert board.payload(GAME, "final").state == newer
 
 
-def test_the_schedule_calling_a_game_final_reveals_nothing_until_its_feed_does() -> None:
-    board = Board()
+@pytest.mark.parametrize(
+    ("lag", "checks"),
+    [
+        (10, ((59.9, False, False), (60, True, False), (79.9, True, False), (80, True, True))),  # 30 s to agree
+        (LAG, ((94.9, False, False), (95, True, True))),  # and no sooner than the schedule's word clears the delay
+    ],
+)
+def test_the_schedule_calling_a_game_final_reveals_nothing_until_its_feed_does(
+    lag: int, checks: tuple[tuple[float, bool, bool], ...]
+) -> None:
+    board = Board(lag=lag)
     _live_at_45(board)
     over = nfl_game(status=GameStatus.FINAL)
     board.answer(over, drive(14, 10, period=4, clock=5))
     result = board.at(50, over)
-    assert result.unconfirmed == (over.id,) and result.finals == () and board.card(over, "final") is None
-    assert board.pipeline.next_deadline(board.now) == MonotonicTime(80)  # its feed has 30 s to agree
-    stale = board.at(80, over)
-    assert stale.stale == (over.id,) and "stale: the schedule says final" in stale.warnings[0]
+    assert result.unconfirmed == () and result.finals == () and board.card(over, "final") is None
+    assert board.pipeline.next_deadline(board.now) == MonotonicTime(min(50 + lag, 45 + lag))
+    for seconds, said, dimmed in checks:
+        result = board.at(seconds, over)
+        assert (result.unconfirmed == (over.id,), result.stale == (over.id,)) == (said, dimmed), seconds
+    assert "stale: the schedule says final" in result.warnings[0]
     card = board.card(over)
-    assert card is not None and card.stale_since == T + timedelta(seconds=80)
+    assert card is not None and card.stale_since == T + timedelta(seconds=checks[-1][0])
     board.answer(over, FINAL_STATE, phase=NflPhase.POST)
-    agreed = board.at(90, over)
-    assert agreed.unconfirmed == () and agreed.stale == ()
-    assert board.at(135, over).finals == (CardId(FINAL_KEY),)
+    agreed = board.at(checks[-1][0] + 5, over)
+    assert agreed.unconfirmed == () and agreed.stale == () and agreed.finals == ()
+    assert board.at(checks[-1][0] + lag, over).finals == (CardId(FINAL_KEY),)
 
 
 def test_a_final_by_the_schedule_with_no_answer_at_all_is_unfed_and_shows_nothing() -> None:
@@ -840,11 +880,14 @@ def test_a_feed_s_notes_are_passed_on_as_warnings_in_our_own_words_alone_a_line_
         FeedNote(FeedNoteKind.PLAY_MISSING, "not in the feed yet: reading again next poll"),
     )
     board.answer(GAME, drive(), notes=notes)
-    assert board.at(0, GAME).warnings == (
+    assert board.at(0, GAME).warnings == (  # of the feed alone: told at once
         f"{GAME.id}: play read failed",
-        f"{GAME.id}: late play x2: routine play #12; routine injury",
         f"{GAME.id}: matched play missing: not in the feed yet: reading again next poll",
     )
+    assert board.pipeline.next_deadline(board.now) == MonotonicTime(LAG)
+    assert board.at(LAG - 0.1, GAME).warnings == ()
+    late = board.at(LAG, GAME)  # of the game itself: told once their answer clears the delay, as its state does
+    assert late.warnings == (f"{GAME.id}: late play x2: routine play #12; routine injury",)
 
 
 # --- priority, phases and teardown ------------------------------------------------------------------------------
@@ -903,8 +946,8 @@ def test_a_game_off_the_slate_before_its_feed_agrees_is_forgotten_and_held_for_n
     _live_at_45(board)
     over = nfl_game(status=GameStatus.FINAL)
     board.at(50, over)
-    assert board.at(80, over).stale == (over.id,)  # unconfirmed, and its card dimmed
-    gone = board.at(85)
+    assert board.at(95, over).stale == (over.id,)  # unconfirmed, and its card dimmed
+    gone = board.at(100)
     assert gone.removed == (over.id,) and gone.stale == () and gone.unconfirmed == ()
     assert board.pipeline.next_deadline(board.now) is None and len(board.queue) == 0
 
@@ -1031,17 +1074,22 @@ def test_a_fields_basis_is_told_when_an_answer_changes_it_and_only_then() -> Non
     taken = FieldBasis(line=LineBasis.TAKEN)
     no_spot = FieldBasis(line=LineBasis.TAKEN, gaps=(LineGap.SPOT,))
     kicking = FieldBasis(line=LineBasis.ABSENT, plays=PlaysBasis.KICKOFF, why=KickoffReason.SCORE)
+    live = CardId("nfl:nflmeta:401:live")
     board.answer(game, None)  # before kickoff: nothing to tell
     board.answer(game, drive(), basis=taken)
-    assert board.at(0, game).fields == ((CardId("nfl:nflmeta:401:live"), taken),)
+    assert board.at(0, game).fields == ()  # held with its answer, through the delay
+    board.to(10)
     board.answer(game, drive(clock=590), basis=taken)
-    assert board.at(10, game).fields == ()
+    board.at(10, game)
+    board.to(20)
     board.answer(game, drive(clock=580), basis=no_spot)
     board.answer(game, KICKOFF, basis=kicking)
     held = (FeedNote(FeedNoteKind.OLDER_ANSWER),)
-    board.answer(game, drive(), basis=taken, notes=held)  # a held row: the newest answer again, telling nothing
-    live = CardId("nfl:nflmeta:401:live")
-    assert board.at(20, game).fields == ((live, no_spot), (live, kicking))
+    board.answer(game, drive(), basis=taken, notes=held, clock=LATE_COPY)  # a held row: the newest answer again
+    assert board.at(20, game).fields == () and board.at(LAG - 0.1, game).fields == ()
+    assert board.at(LAG, game).fields == ((live, taken),)
+    assert board.at(10 + LAG, game).fields == ()  # the same again
+    assert board.at(20 + LAG, game).fields == ((live, no_spot), (live, kicking))  # each answer's, in one pass
 
 
 def test_each_settled_try_is_told_once_by_the_live_card_live_or_draining() -> None:
@@ -1052,11 +1100,14 @@ def test_each_settled_try_is_told_once_by_the_live_card_live_or_draining() -> No
     unsettled = SettledTry(kind=TryOutcome.UNSETTLED)
     board.answer(game, drive(), tries=(kick,))
     held = (FeedNote(FeedNoteKind.OLDER_ANSWER),)
-    board.answer(game, drive(), tries=(kick,), notes=held)  # a held row: the newest answer again, telling nothing
-    assert board.at(0, game).tries == ((live, kick),)
-    assert board.at(10, game).tries == ()
+    board.answer(game, drive(), tries=(kick,), notes=held, clock=LATE_COPY)  # a held row: the newest answer again
+    assert board.at(0, game).tries == ()  # held with its answer, through the delay
+    assert board.at(LAG, game).tries == ((live, kick),)
+    assert board.at(LAG + 10, game).tries == ()
     board.answer(game, FINAL_STATE, phase=NflPhase.POST)
     board.at(110, game)
     assert board.card(game, "final") is not None  # revealed: its feed drains from here
     board.answer(game, FINAL_STATE, phase=NflPhase.POST, tries=(unsettled,))
-    assert board.at(120, game).tries == ((live, unsettled),)
+    assert board.at(120, game).tries == ()
+    assert board.pipeline.next_deadline(board.now) == MonotonicTime(110 + LAG)
+    assert board.at(110 + LAG, game).tries == ((live, unsettled),)

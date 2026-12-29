@@ -43,7 +43,8 @@ S = timedelta(seconds=1)
 
 
 class _Feed(_NflMeta):
-    """NFLMeta as a fake whose play reads fail, with the marker in their message, while ``failing``."""
+    """NFLMeta as a fake that observes the game a second before each read of its row, as the feed does, and whose play
+    reads fail, with the marker in their message, while ``failing``."""
 
     failing = False
 
@@ -51,6 +52,9 @@ class _Feed(_NflMeta):
         if self.failing and path.endswith("/play-changes"):
             self.requests.append((self.clock.now(), path, dict(query)))
             raise OSError(f"timed out reading {MARKER}")
+        if not path.endswith("/play-changes"):
+            for row in self.rows.values():
+                row["observed_at"] = (self.clock.now() - S).isoformat().replace("+00:00", "Z")
         return super().__call__(path, query)
 
 
