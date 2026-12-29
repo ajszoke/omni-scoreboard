@@ -251,3 +251,33 @@ clock as sampled: no blinking colon, no countdown between reads.
 | NBA | BALLDONTLIE (ALL-STAR) | No, on any tier: `/v1/games` has a sampled `time`; GOAT's `/v1/plays` gives each play's `clock` | Two reads with a moving clock show it ran between them. Stoppages could be read from GOAT's play types (fouls, timeouts, violations, free throws, a made basket in the last 2:00), but the restart (the inbound touch) is no event. Sportradar's Push Game Clock has `clocks.running` (Realtime customers only, by contract) | No, at our tiers |
 | NHL | Not chosen | **Yes, in the NHL's own web API:** `api-web.nhle.com/v1/gamecenter/{id}/play-by-play` carries `clock.running` and `clock.inIntermission`. Seen only on a finished game, so a live `true` is unverified; the terms for automated use are unverified. Sportradar's NHL Push Clock has `clocks.running` (contract) | Hockey's clock stops on every whistle, which the flag reports directly | Likely, if the NHL's API terms allow it |
 | PGA | Not chosen | No game clock | Tee times and holes | Not applicable |
+
+## Before any commercial use
+
+Omni is a closed loop today: the owner's board and an invite-only friends-and-family fleet, with nothing sold and
+nothing shown to the public. Several sources' terms and the owner's rulings rest on that. This is the one list of
+what to settle before any commercial use (selling boards or a subscription, or showing a board in public). Add to
+it whenever a ruling or a choice leans on non-commercial use.
+
+- **The display ruling (2026-11-17).** Showing a source's data on the family's own boards, from a short-lived copy
+  that expires, isn't redistribution (`FAMILY_DISPLAY_RULING` in `omni/providers/rights.py`; above). Its own
+  revisit is "before any commercial use". NFLMeta's family display rests on it.
+- **NBA.com's terms, §1 (the owner's ruling, 2026-12-28).** §1 allows downloading "to any single computer only for
+  your personal, noncommercial use". The owner reads it as covering this closed loop for now, for the game listings
+  behind per-source viewing delays. Commercial use would need NBA's permission. Nothing reads NBA.com yet: its CDN
+  refuses a plain scripted read.
+- **MLB StatsAPI.** MLBAM's notice allows individual, non-commercial, non-bulk use only; any other use needs its
+  written authorization (family MLB already waits for it).
+- **NFLMeta.** Free is personal and non-commercial, and paid plans may display scores; it bars redistribution, a
+  standing copy and training. Commercial use needs its commercial terms. Its terms were updated after the
+  2026-11-17 read that `rights.py` records, so re-read them first.
+- **Polymarket US.** Clause 22: its data "may not be redistributed except as PMUS expressly permits". The family
+  meter already waits for its written scope.
+- **Bovada.** Private personal use only (8.1) and no commercial use (9.9). It's already off for family boards.
+- **BALLDONTLIE.** §6 allows any lawful personal or commercial use. What stays: no substitute feed, no shared key.
+- **Team logos and names.** The logos are the teams' trademarks, whatever the license of the table that points at
+  them. Selling a board that shows them needs a license or a different look.
+- **Credits.** nflverse's data (CC BY 4.0) and Wikipedia's team colors (CC BY-SA 4.0) need attribution wherever a
+  product ships them.
+- **The code.** Omni is GPL-3.0, from upstream MLB-LED-Scoreboard: shipping it on a sold board means offering its
+  source under the same license.
