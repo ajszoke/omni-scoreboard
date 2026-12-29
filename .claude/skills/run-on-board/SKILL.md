@@ -54,14 +54,15 @@ scp tools/pi/sshd-omni-keepalive.conf omni-board: && ssh omni-board \
   alone. It decides nothing the board shows. It's a code default under policy 4 or 3, with its model, so the launch
   names no flag for it (`--no-shadow` turns it off);
 - the user's favorites;
-- NBA's TV delay at the flag's own default, 0 s, like NFL's, so the launch names no `--nba-delay` (the owner's since
-  2026-12-28: the delay is almost all the viewing source's, and an antenna is about live; it was 20 s from 12-20);
+- NBA's TV delay at 5 s, `--nba-delay 5` (the owner's since 2026-12-28). The delay is mostly the viewing source's,
+  but BALLDONTLIE's score beat even an antenna by a few seconds (a made free throw). NFL showed no such lead on the
+  same channel, so it stays at the flag's 0 s. NBA's was 20 s from 2026-12-20;
 - `--scroll-speed medium`;
 - 90% brightness (the owner's default since 2026-12-20; 80% from 2026-12-10).
 
 ```bash
 cd /opt/omni-scoreboard && setsid -f .venv/bin/python -m omni.app --profile quad_128x64 \
-    --leagues nfl,nba --nflmeta-plan builder --balldontlie-plan all-star \
+    --leagues nfl,nba --nba-delay 5 --nflmeta-plan builder --balldontlie-plan all-star \
     --favorite nfl:CAR --favorite nba:CHA --scroll-speed medium --timezone America/Denver \
     --sink-command "ssh -o ServerAliveInterval=15 omni-board sudo python3 omni/board_frame_sink.py --brightness 90" \
     --log-dir build/logs/shared > /dev/null 2>&1 < /dev/null
