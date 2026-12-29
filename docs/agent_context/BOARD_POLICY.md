@@ -426,9 +426,18 @@ the factor, before and after the floor.
 - **The shadow packet** (`tools/red_zone_packet.py`; `tests/fixtures/replay/red-zone-packet.md`): /4 and /5 over
   it as shadows of one board, on the committed mixed days and eleven synthetic pathologies. Over /4 the guard holds:
   with a factor above 1 in the pool, the per-league target change after the floor is p95 1.72 points and at most
-  1.75, and no game waits longer by more than a turn. 66 of 73 released red-zone moments qualify; the mixed days' NFL
-  games have no season stage, so none of theirs do, and there the two policies turn alike to the second. Their Sunday
-  afternoon games aren't primetime, so those runs are the same over /3.
+  1.75, and no game's longest wait grows by more than 12 s, an allowance pinned in seconds. 66 of 73 released
+  red-zone moments qualify; the mixed days' NFL games have no season stage, so none of theirs do, and there the two
+  policies turn alike to the second. Their Sunday afternoon games aren't primetime, so those runs are the same over
+  /3.
+- **What the verdict rests on:** the pathologies that exercise the bump are material, each over the base it's judged
+  on: ten over /4, and the primetime night over /3 as well. The one whose snaps are all kept at 1 isn't, nor are the
+  mixed days. Before anything is compared, each material slate must be in the packet over its base, with at least
+  one qualified red-zone moment and a bump; one that isn't makes the verdict insufficient, so an empty or partial
+  packet never reads as holding. The tool exits 0 when the packet holds, 1 when the guard fails over /4 and 2 when
+  the evidence is insufficient, and says which. The packet can't certify the season stage or timeouts: its synthetic
+  games carry what their scripts set, and the mixed days have no verified stage. A verified stage and current timeout
+  counts stay a gate before /5 may drive a board.
 - **A primetime night** (the owner's Monday, Thursday and Sunday nights): a primetime game, tied late with a
   red-zone drive each way, while CHA plays. Under /4 the two share the floor, so the bump moves 0.67 to 1.13 points
   of target from CHA to the primetime game, and the rest of the slate keeps its share; in confirmed turns the game
