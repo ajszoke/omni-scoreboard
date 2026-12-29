@@ -109,11 +109,15 @@ nothing already held.
 the answer that first brought the newest time the feed observed the game at (``observed_at``); through a halftime
 hold, until the break the newest answer names is over and that long again. A repeat of that time counts from its own
 arrival while the time has stood still no longer than that, so a feed that has stopped observing the game goes stale
-on time, however often it answers. A held row (`NflLiveSnapshot.rejected`: a late copy, no time, a suspect clock)
-counts for nothing, and is told only by its note. A live game with no answer at all is stale at once. Once not
-current, the card is marked stale (drawn dimmed), and `stale_for` after it, it comes down. It's current again only
-once its feed is and a state the feed observed after the newest time it had when the card went stale has cleared the
-delay: until then, what it shows is from before. It is measured on the monotonic clock.
+on time, however often it answers. A held row (`NflLiveSnapshot.rejected`: a late copy, no time, a suspect clock) is
+the newest answer again, and counts as a repeat; it brings nothing else, and is told by its note. Times are read in
+the epoch the feed's clock gives them (`ClockVerdict`): a step back of that clock, once borne out, starts the mark
+over, so a feed whose clock went back stays current as it answers. While the feed gives no time, an answer counts
+from its arrival only when it moves the game on, so one that never changes goes stale a span after the last that
+did. A live game with no answer at all is stale at once. Once not current, the card is marked stale (drawn dimmed),
+and `stale_for` after it, it comes down. It's current again only once its feed is and a state the feed observed after
+the newest time it had when the card went stale (in a new epoch, one that arrived after) has cleared the delay: until
+then, what it shows is from before. It is measured on the monotonic clock.
 
 **The policy's view.** Each pass ends with what the board's policy may read (`omni.policy.view.PolicyView`), from
 released state only (`omni.app.policy_facts`):
@@ -227,7 +231,7 @@ from omni.policy.leverage import football_proxy
 from omni.policy.promotion import CandidateOrigin, PromotionKey
 from omni.policy.view import GameFacts, PolicyView
 from omni.preferences.favorites import Favorites
-from omni.providers.nflmeta import FeedNote, FeedNoteKind, NflPhase
+from omni.providers.nflmeta import ClockPlace, FeedNote, FeedNoteKind, NflPhase
 from omni.queue.delay_policy import Arrival, DelayPolicy, Held, ReleaseGuard
 from omni.queue.delayed_event_stream import DelayedEventStream
 from omni.queue.delayed_feed import DelayedFeed
@@ -427,13 +431,16 @@ class _Live:
 @dataclass(slots=True)
 class _Currency:
     """How current a game's answers say its field is: the newest time its feed observed the game at (``mark``; None
-    while it gives none), when the answer that first brought it arrived (``moved``), the newest answer that counts
-    toward currency (``counted``), and the newest answer of all, for the halftime hold it names (``newest``)."""
+    while it gives none), when the answer that first brought it arrived (``moved``; while there's no time, the newest
+    that moved the game on), the newest answer that counts toward currency (``counted``), the newest answer of all,
+    for the halftime hold it names (``newest``), and the epoch of the feed's clock those times are in (``epoch``,
+    `ClockVerdict`)."""
 
     mark: datetime | None
     moved: MonotonicTime
     counted: NflReading
     newest: NflReading
+    epoch: int = 0
 
 
 @dataclass(slots=True)
@@ -773,12 +780,15 @@ class LiveFootballPipeline:
         self, game: TeamGame, live: _Live, reading: NflReading, at: ClockReading, out: _Pass, origin: CandidateOrigin
     ) -> None:
         """One answer: its plays into the delay, and its state as the field or, once the game is over, the result. A
-        live state's break and action evidence is held with it. ``origin`` is where the answer came from."""
+        live state's break and action evidence is held with it. ``origin`` is where the answer came from. A held row
+        is the newest answer again: it counts toward currency as a repeat would (`_count`), and brings nothing else."""
         snapshot = reading.snapshot
-        if snapshot.rejected:
-            return  # a held row: the newest answer again, for its note alone
         self._count(game.id, reading)
-        arrival = Arrival(received=reading.arrived, as_of=snapshot.observed_at)
+        if snapshot.rejected:
+            return
+        # The row that bears out a step back of its feed's clock gives no time to age its plays by: the full delay.
+        reset = snapshot.clock.place is ClockPlace.RESET
+        arrival = Arrival(received=reading.arrived, as_of=None if reset else snapshot.observed_at)
         state = snapshot.state
         context = PlayContext(
             live.last, state, self._guard.pin(arrival, at), origin, live.last_arrived, reading.arrived
@@ -1247,15 +1257,29 @@ class LiveFootballPipeline:
         """Note how current an answer makes its game's field, and keep it as the game's newest answer. One its feed
         observed after the newest time it had moves the mark, and counts from its arrival; one that repeats that time
         counts from its own while the mark has stood still no longer than an answer counts for (`_span`), and not
-        after, so a feed that has stopped observing the game goes stale on time however often it answers. Any other
-        counts for nothing. Until the feed gives a time, each answer moves the mark."""
-        observed = reading.snapshot.observed_at
+        after, so a feed that has stopped observing the game goes stale on time however often it answers. A held row
+        is the newest answer again (`NflLiveSnapshot.rejected`): a repeat. Any other counts for nothing.
+
+        A step back of the feed's clock, once borne out, starts a new epoch (`ClockVerdict`): the times before it say
+        nothing of the times after, so the mark starts over from the answer that bore it out, and a card that went
+        stale before it comes back by what arrives after it went stale (`_observed_since`). Until the feed gives a
+        time, an answer counts from its arrival only when it moves the game on from the last that did (`_progressed`),
+        so a feed whose answers never change goes stale a span after the last that moved it."""
+        snapshot = reading.snapshot
+        observed, arrived, epoch = snapshot.observed_at, reading.arrived.monotonic, snapshot.clock.epoch
         currency = self._currency.get(game_id)
-        if currency is None or currency.mark is None or (observed is not None and observed > currency.mark):
-            self._currency[game_id] = _Currency(observed, reading.arrived.monotonic, reading, reading)
+        if currency is None or currency.epoch != epoch:
+            self._currency[game_id] = _Currency(observed, arrived, reading, reading, epoch)
+            if game_id in self._stale_marks:
+                self._stale_marks[game_id] = None  # its old times say nothing now: it comes back by arrival
             return
         currency.newest = reading
-        if observed == currency.mark and reading.arrived.monotonic.since(currency.moved) <= self._span(reading):
+        if observed is not None and (currency.mark is None or observed > currency.mark):
+            currency.mark, currency.moved, currency.counted = observed, arrived, reading
+        elif observed is None and currency.mark is None:
+            if _progressed(reading, currency.counted):
+                currency.moved, currency.counted = arrived, reading
+        elif observed == currency.mark and arrived.since(currency.moved) <= self._span(reading):
             currency.counted = reading
 
     def _span(self, reading: NflReading) -> timedelta:
@@ -1656,6 +1680,19 @@ def _field_of(state: FootballGameState) -> tuple[object, ...]:
 def _live_key(game: TeamGame) -> str:
     """A game's live card's id and dedupe key."""
     return f"{game.id}:live"
+
+
+def _progressed(reading: NflReading, over: NflReading) -> bool:
+    """Whether an answer with no time moves its game on from ``over``, the last that did: it brings plays, or a field
+    that differs without stepping the game's time back (an earlier period, or more on the same period's clock). A copy
+    from before ``over`` doesn't, nor does the same answer again."""
+    if reading.snapshot.events:
+        return True
+    state, then = reading.snapshot.state, over.snapshot.state
+    if state is None or then is None:
+        return state is not None and then is None  # kicked off
+    back = state.period < then.period or (state.period == then.period and state.clock_seconds > then.clock_seconds)
+    return state != then and not back
 
 
 def _score(state: FootballGameState) -> tuple[int, int]:

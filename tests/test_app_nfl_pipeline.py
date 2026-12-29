@@ -47,13 +47,22 @@ from omni.events.football import EntryLabel, FootballEvent, FootballEventKind
 from omni.models.states import HalfReceiver
 from omni.preferences.favorites import Favorites
 from omni.providers.nfl_teams import NflTeamRegistry
-from omni.providers.nflmeta import NFLMETA_SOURCE, FeedNote, FeedNoteKind, NflLiveSnapshot, NflPhase
+from omni.providers.nflmeta import (
+    NFLMETA_SOURCE,
+    ClockPlace,
+    ClockVerdict,
+    FeedNote,
+    FeedNoteKind,
+    NflLiveSnapshot,
+    NflPhase,
+)
 from omni.queue.delay_policy import DelayPolicy
 from omni.queue.scheduler import InterleavedCardQueue
 from omni.tower.interruption import Interruption, InterruptionReason
 
 T = datetime(2026, 11, 22, 18, 0, tzinfo=timezone.utc)
 LAG = 45
+LATE_COPY = ClockVerdict(ClockPlace.LATE_COPY)  # a held row's verdict: a copy from before the newest
 LONG = timedelta(minutes=10)  # how long a test's answer is current unless the test is about staleness
 _TEAMS = NflTeamRegistry.default(source=NFLMETA_SOURCE)
 
@@ -144,6 +153,8 @@ class FakeNflFeeds:
         basis: FieldBasis | None = None,
         box: FootballBox | None = None,
         tries: tuple[SettledTry, ...] = (),
+        clock: ClockVerdict = ClockVerdict(),
+        untimed: bool = False,
     ) -> None:
         snapshot = NflLiveSnapshot(
             game=game,
@@ -152,13 +163,14 @@ class FakeNflFeeds:
             events=events,
             caught_up=True,
             break_ends_at=break_ends_at,
-            observed_at=observed if observed is not None else arrived.utc,
+            observed_at=None if untimed else observed if observed is not None else arrived.utc,
             poll_every=DurationSeconds(poll_every),
             notes=notes,
             receiver=receiver,
             basis=basis,
             box=box,
             tries=tries,
+            clock=clock,
         )
         reading = NflReading(snapshot, arrived, current_for)
         self.waiting[game.id].append(reading)
@@ -1073,7 +1085,7 @@ def test_a_fields_basis_is_told_when_an_answer_changes_it_and_only_then() -> Non
     board.answer(game, drive(clock=580), basis=no_spot)
     board.answer(game, KICKOFF, basis=kicking)
     held = (FeedNote(FeedNoteKind.OLDER_ANSWER),)
-    board.answer(game, drive(), basis=taken, notes=held)  # a held row: the newest answer again, telling nothing
+    board.answer(game, drive(), basis=taken, notes=held, clock=LATE_COPY)  # a held row: the newest answer again
     assert board.at(20, game).fields == () and board.at(LAG - 0.1, game).fields == ()
     assert board.at(LAG, game).fields == ((live, taken),)
     assert board.at(10 + LAG, game).fields == ()  # the same again
@@ -1088,7 +1100,7 @@ def test_each_settled_try_is_told_once_by_the_live_card_live_or_draining() -> No
     unsettled = SettledTry(kind=TryOutcome.UNSETTLED)
     board.answer(game, drive(), tries=(kick,))
     held = (FeedNote(FeedNoteKind.OLDER_ANSWER),)
-    board.answer(game, drive(), tries=(kick,), notes=held)  # a held row: the newest answer again, telling nothing
+    board.answer(game, drive(), tries=(kick,), notes=held, clock=LATE_COPY)  # a held row: the newest answer again
     assert board.at(0, game).tries == ()  # held with its answer, through the delay
     assert board.at(LAG, game).tries == ((live, kick),)
     assert board.at(LAG + 10, game).tries == ()
