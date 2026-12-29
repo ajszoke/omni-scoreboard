@@ -237,7 +237,7 @@ def test_the_market_service_s_copies_expire_within_what_its_entry_records() -> N
 def test_an_nflmeta_recording_is_due_seven_days_after_it_was_made() -> None:
     stamp = retention_stamp(DataSource.NFLMETA, NOW)
     assert stamp.delete_by == NOW + timedelta(days=7) and stamp.archive is Archive.DIAGNOSIS
-    assert stamp.terms_read == date(2026, 11, 17) and stamp.manifest == "omni/providers/rights.py#nflmeta"
+    assert stamp.terms_read == date(2026, 12, 28) and stamp.manifest == "omni/providers/rights.py#nflmeta"
     assert stamp.status(NOW + timedelta(days=7) - timedelta(seconds=1)) is DueStatus.CURRENT
     assert stamp.status(NOW + timedelta(days=7)) is DueStatus.OVERDUE
 
@@ -263,7 +263,7 @@ def test_a_recording_folder_is_made_with_its_stamp_which_says_its_source_dates_a
         "created": "2026-11-17T21:00:00+00:00",
         "archive": "diagnosis",
         "delete_by": "2026-11-24T21:00:00+00:00",
-        "terms_read": "2026-11-17",
+        "terms_read": "2026-12-28",
         "terms_url": "https://nflmeta.org/terms",
         "manifest": "omni/providers/rights.py#nflmeta",
     }
