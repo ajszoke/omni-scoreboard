@@ -122,6 +122,19 @@ def test_attributions_are_carried_as_required() -> None:
     assert fastrmodels.redistribute.granted and "MIT" in fastrmodels.family_display.why
 
 
+def test_nba_com_s_team_pages_are_read_for_the_owner_s_board_alone_and_never_kept_past_the_day() -> None:
+    nba_com = MANIFEST[DataSource.NBA_COM]
+    assert (nba_com.terms_url, nba_com.terms_read) == ("https://www.nba.com/termsofuse", date(2026, 12, 28))
+    assert nba_com.display.granted and nba_com.archive is Archive.NONE and nba_com.key_shared is None
+    assert not nba_com.redistribute.granted and not nba_com.train.granted
+    assert (
+        "you may download material displayed on the Services to any single computer only for your personal,"
+        " noncommercial use, provided you also maintain all intellectual property, including copyright and other"
+        " proprietary notices contained on or associated with the materials."
+    ) in nba_com.notes
+    assert "owner's ruling" in nba_com.notes and "written permission" in nba_com.family_display.why
+
+
 def test_a_retention_goes_with_a_diagnosis_archive_and_only_with_one() -> None:
     entry = MANIFEST[DataSource.BALLDONTLIE]
     fields: dict[str, Any] = {name: getattr(entry, name) for name in SourceRights.__dataclass_fields__}
@@ -157,6 +170,7 @@ def test_each_source_answers_for_the_family_s_boards_and_says_where_the_answer_c
         DataSource.RETROSHEET: (True, Basis.TERMS),
         DataSource.WIKIPEDIA_COLORS: (True, Basis.TERMS),
         DataSource.TEAM_LOGOS: (True, Basis.TERMS),
+        DataSource.NBA_COM: (False, Basis.TERMS),  # relaying its listings needs NBA's written permission
     }
     assert all(entry.family_display.why for entry in MANIFEST.values())
 

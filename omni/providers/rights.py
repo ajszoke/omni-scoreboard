@@ -100,6 +100,7 @@ class DataSource(StrEnumMixin, str, Enum):
     RETROSHEET = "retrosheet"
     WIKIPEDIA_COLORS = "wikipedia_colors"
     TEAM_LOGOS = "team_logos"
+    NBA_COM = "nba_com"  # NBA.com's team schedule pages, for who shows each game
 
 
 class Permission(StrEnumMixin, str, Enum):
@@ -458,6 +459,36 @@ _ENTRIES = (
             why="Display only, as the boards' committed tiles, never beyond the boards.",
         ),
     ),
+    SourceRights(
+        source=DataSource.NBA_COM,
+        terms_url="https://www.nba.com/termsofuse",  # "LAST UPDATED: July 13, 2026"
+        terms_read=date(2026, 12, 28),  # read 2026-12-28, for the broadcast-listings research
+        display=Permission.ALLOWED,  # §1, under the owner's ruling: a download to one computer for personal use
+        cache=Permission.ALLOWED,  # §1: on that one computer; only the day's typed listings are kept
+        archive=Archive.NONE,  # read 2026-12-28: the terms don't speak to keeping it; the stricter value
+        train=Permission.DENIED,  # §1: no Basketball Content "otherwise used except as provided"
+        redistribute=Permission.DENIED,  # §1: none "transmitted, ... distributed" without written permission
+        attribution=None,  # nothing of the pages is shown; §1's notices stay with the materials
+        on_termination=OnTermination.DELETE,  # no agreement to end; the stricter value
+        key_shared=None,
+        notes=(
+            "Each team's schedule page, read once a day for the home clubs of the day's games, for the owner's board"
+            " alone. Only who shows each game is kept, for the day, to time its hold; nothing from the pages is"
+            ' shown. §1: "you may download material displayed on the Services to any single computer only for your'
+            " personal, noncommercial use, provided you also maintain all intellectual property, including copyright"
+            " and other proprietary notices contained on or associated with the materials.\" The owner's ruling"
+            " (2026-12-28, and for the team pages 2026-12-29): the closed loop fits §1. NBA's JSON feeds refuse"
+            " scripted reads, and nothing gets around that."
+        ),
+        family_display=FamilyDisplay(
+            allowed=False,
+            basis=Basis.TERMS,
+            why=(
+                "§1 bars Basketball Content being transmitted or distributed without the Operator's written"
+                " permission, so relaying the listings to family boards needs NBA's in writing first."
+            ),
+        ),
+    ),
 )
 
 MANIFEST: Mapping[DataSource, SourceRights] = {entry.source: entry for entry in _ENTRIES}
@@ -474,6 +505,7 @@ READS: Mapping[str, frozenset[DataSource]] = {
     "omni/providers/mlb_palette.py": frozenset({DataSource.TEAM_LOGOS}),  # each tile's background
     "omni/providers/mlb_statsapi.py": frozenset({DataSource.MLB_STATSAPI}),
     "omni/providers/mlb_teams.py": frozenset({DataSource.MLB_STATSAPI}),
+    "omni/providers/nba_team_pages.py": frozenset({DataSource.NBA_COM}),  # who shows each game
     "omni/providers/nba_palette.py": frozenset({DataSource.WIKIPEDIA_COLORS}),
     "omni/providers/nba_standings.py": frozenset(),  # counts the results a provider hands it
     "omni/providers/nba_teams.py": frozenset({DataSource.BALLDONTLIE}),  # names, conferences, divisions
