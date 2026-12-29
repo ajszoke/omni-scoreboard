@@ -25,8 +25,10 @@ so a trace can check it read the same refresh as the board's cue.
 
 **Its budget.** A step or an interruption can be given ``overdue``, asked before each of its own deadlines it catches up
 on: once that says time is up, it stops there (`ShadowOverran`), partway, so what it decides no longer compares with the
-board. Keeping a running shadow apart from the board (stepping it after the board's frame, stopping it when it fails or
-overruns) is the app loop's (`omni.app.loop`).
+board. Keeping a running shadow apart from the board (stepping it after the board's frame, on a worker thread of its
+own the frame never waits on, timing each whole step, stopping it when it fails or overruns) is the app loop's
+(`omni.app.loop`). A shadow keeps no lock: it's stepped from one thread at a time, in its paints' order, and reads only
+the board's published input, which nothing changes once it's published.
 """
 
 from __future__ import annotations
