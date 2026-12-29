@@ -247,6 +247,7 @@ class Run:
     cues: list[tuple[float, BoardCue]] = field(default_factory=list)
     events: dict[float, list[Callable[[], None]]] = field(default_factory=dict)
     fail: Callable[[float, BoardCue], bool] = lambda t, cue: False  # whether the display fails to draw this cue
+    read: Callable[[float], ClockReading] = at  # the host's clock at a second of its monotonic clock
     now: float = 0.0
 
     def __post_init__(self) -> None:
@@ -257,7 +258,7 @@ class Run:
     # --- arranging --------------------------------------------------------------------------------------------
 
     def stage(self, *cards: ScoreboardCard[Any], when: float | None = None) -> None:
-        self.queue.ingest_all(cards, at(self.now if when is None else when))
+        self.queue.ingest_all(cards, self.read(self.now if when is None else when))
 
     def describe(self, *described: GameFacts) -> None:
         for each in described:
@@ -285,7 +286,7 @@ class Run:
     def step(self, seconds: float) -> BoardCue:
         """Cue the board at ``seconds`` and commit what it cued at once (unless the display fails it)."""
         self.now = seconds
-        reading = at(seconds)
+        reading = self.read(seconds)
         cue = self.board.cue(reading)
         self.cues.append((seconds, cue))
         if self.fail(seconds, cue):
@@ -303,7 +304,7 @@ class Run:
                 self.now = t
                 event()
             self.step(t)
-            deadline = self.board.next_deadline(at(t))
+            deadline = self.board.next_deadline(self.read(t))
             upcoming = [instant for instant in self.events if instant > t]
             if deadline is not None:
                 upcoming.append(deadline.seconds)

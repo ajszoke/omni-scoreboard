@@ -12,8 +12,11 @@ A card's window runs on the monotonic clock. Its timing says, in UTC, when it ma
 expires; the queue pins both to the monotonic clock when it takes the card in (`CardWindow`), as that clock
 reading places them, and judges the window against the monotonic clock from then on. So a step of the wall
 clock neither takes a card off the board until the wall clock catches up nor cuts its window short. A card
-staged again with the same timing keeps its pins; new timing is pinned anew. The card keeps its UTC instants,
-for the trace and the display.
+staged again with the same timing keeps its pins; new timing is pinned anew. A card whose window is its
+schedule's, staged hours before the window opens (an NFL pregame's), is pinned anew at each pass instead
+(`repin`), as that pass's reading places it: over hours a host's monotonic clock can drift from its wall clock,
+which the time servers keep to the schedule, and a pin that old would close the window early or late by the
+drift. The card keeps its UTC instants, for the trace and the display.
 
 Selection filters first, then chooses:
 1. **Eligible:** available, not expired, and supported on the profile.
@@ -49,7 +52,7 @@ import threading
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from types import MappingProxyType
 from typing import Any, Iterable
@@ -71,6 +74,9 @@ _BAND_WEIGHT: dict[DisplayPriority, int] = {
     DisplayPriority.ALERT: 4,
     DisplayPriority.STICKY: 5,
 }
+
+# A pin this close to the one a new reading gives stands: the two clocks still agree, so nothing moves.
+_REPIN_OVER = timedelta(milliseconds=1)
 
 
 class SelectionReason(StrEnumMixin, str, Enum):
@@ -210,6 +216,23 @@ class InterleavedCardQueue:
     def ingest_all(self, cards: Iterable[ScoreboardCard[Any]], at: ClockReading) -> None:
         for card in cards:
             self.ingest(card, at)
+
+    def repin(self, dedupe_key: str, at: ClockReading) -> None:
+        """Pin a staged card's window anew as ``at`` places its timing, the card itself unchanged; with nothing
+        staged under ``dedupe_key``, there's nothing to pin.
+
+        For a card whose window is its schedule's, staged long before the window opens (an NFL pregame's, from when
+        the slate first lists its game): its stager pins it anew at each pass, so the window keeps to the wall clock
+        the schedule is read on, however far the monotonic clock has drifted from it since the card was first taken
+        in. A pin within a millisecond of the new one stands, so a host whose two clocks agree moves nothing.
+        """
+        with self._lock:
+            window = self._windows.get(dedupe_key)
+            if window is None:
+                return
+            fresh = CardWindow.pin(window.timing, at)
+            if abs(fresh.available.since(window.available)) > _REPIN_OVER:
+                self._windows[dedupe_key] = fresh
 
     def remove(self, dedupe_key: str) -> None:
         with self._lock:
