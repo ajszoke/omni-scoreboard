@@ -7,6 +7,7 @@ any market at all.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -36,7 +37,7 @@ _DONE = frozenset({GameStatus.FINAL, GameStatus.POSTPONED, GameStatus.CANCELED, 
 
 _LISTING_PAGE = 50
 _LISTING_SOURCE = SourceRef("polymarket_us", "https://gateway.polymarket.us")
-_SLUG_PARTS = 7  # aec-{league}-{away}-{home}-{yyyy}-{mm}-{dd}
+_SLUG_PARTS = 7  # aec-{league}-{away}-{home}-{yyyy}-{mm}-{dd}, and a relisted market's version after it (-v2)
 _NEUTRAL = RGBColor(0, 0, 0)
 
 # The day's games at a given moment.
@@ -115,6 +116,8 @@ def _listed_game(league: League, event: dict[str, Any], market: dict[str, Any]) 
     """A game from one listed market, if that market is a game's moneyline with a usable start time."""
     slug = market.get("slug")
     parts = slug.split("-") if isinstance(slug, str) else []
+    if len(parts) == _SLUG_PARTS + 1 and re.fullmatch(r"v[0-9]+", parts[-1]):
+        parts = parts[:-1]  # a relisting's version: the same game, so the same id
     if len(parts) != _SLUG_PARTS or parts[:2] != ["aec", league.value]:
         return None
     try:
@@ -127,7 +130,7 @@ def _listed_game(league: League, event: dict[str, Any], market: dict[str, Any]) 
     if status is GameStatus.UNKNOWN and event.get("live"):
         status = GameStatus.LIVE
     return TeamGame(
-        id=LeagueScopedId(league, _LISTING_SOURCE, str(slug).removeprefix("aec-")),
+        id=LeagueScopedId(league, _LISTING_SOURCE, "-".join(parts[1:])),
         league=league,
         status=status,
         scheduled_start=start,

@@ -5,15 +5,21 @@ clubs are. A traded price does, which is why this is the meter's first choice. T
 market data with no key; its public responses sit behind a 30-second cache, so asking more often than
 that only re-reads the same answer. With a key, a `QuoteStream` sharpens those readings to real time.
 
-Each game has one moneyline market, named for its matchup and its date. The market's price is for one
-side of it, so which club that is gets read from the market itself rather than assumed from the name;
-getting it backward would show every game's meter leaning the wrong way. A market's name and its sides
-name each club by a code: its abbreviation in lower case, but for the clubs a league's markets name their own way
-(`MarketCodes`: NBA's ``gs``, ``no``, ``ny``, ``pho`` and ``sa``). A game is joined to a market
-(a `MarketLink`) only when the market also starts when the game does, and each join is kept under the
-game's full identity, so neither another league's game with the same raw id nor the other game of a
-doubleheader can read a market that isn't its own. A doubleheader's own markets are named some other
-way, so those games simply find no market here and the caller falls back.
+Each game has one moneyline market. It's found in the exchange's listing of the league's events
+(``/v2/leagues/{league}/events``), as the moneyline still trading whose two sides are the game's two clubs and
+which starts when the game does, never by its name: the exchange renames markets. In December 2026 it relisted
+every NBA and NFL moneyline under a new name (``aec-nba-gs-pho-2026-12-28`` became ``...-v2``) and expired the old
+ones, which still answer to their names with no price. One read of a league's listing serves all its games for a
+refresh interval. A linked market that stops trading (expired, closed, suspended) is looked for again at the next
+refresh, so a relisting mid-game costs the meter one interval.
+
+The market's price is for one side of it, so which club that is gets read from the market itself; getting it
+backward would show every game's meter leaning the wrong way. A market's sides name each club by a code: its
+abbreviation in lower case, but for the clubs a league's markets name their own way (`MarketCodes`: NBA's ``gs``,
+``no``, ``ny``, ``pho`` and ``sa``). A game is joined to a market (a `MarketLink`) only when the market starts
+within two hours of the game, the nearest such market when the listing has two, and each join is kept under the
+game's full identity, so neither another league's game with the same raw id nor the other game of a doubleheader
+can read a market that isn't its own.
 """
 
 from __future__ import annotations
@@ -21,11 +27,10 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from types import MappingProxyType
 from typing import Any, Protocol
 from urllib.error import HTTPError
-from zoneinfo import ZoneInfo
 
 from omni.core.enum import League
 from omni.core.ids import LeagueScopedId
@@ -54,10 +59,8 @@ _OPEN = "MARKET_STATE_OPEN"
 _MAX_SPREAD = 0.10  # a wider market than this is too thin for its midpoint to mean much
 _MAX_START_SKEW = timedelta(hours=2)  # closer than a doubleheader's two games ever start
 _FORGET_AFTER = timedelta(hours=12)
-
-# A US game's market carries its local date, which Pacific time always agrees with: no game starts
-# early enough there to land on the day before, and a late one in Pacific time is still that date.
-_MARKET_DATE_ZONE = ZoneInfo("America/Los_Angeles")
+_MONEYLINE = "moneyline"  # the listed market type that says who wins the game
+_LISTING_LIMIT = 50  # events in one read of a league's listing: days of its slate, from the games on now
 
 # How the provider reads a path off the API: the parsed response, or None if there is no such thing.
 MarketFetcher = Callable[[str], Any]
@@ -134,6 +137,14 @@ class MarketLink:
     away_is_long: bool
 
 
+@dataclass(frozen=True, slots=True)
+class _Listing:
+    """A league's moneylines still trading, as one read of its listing gave them, and when it was read."""
+
+    read_at: datetime
+    markets: tuple[dict[str, Any], ...]
+
+
 @dataclass(slots=True)
 class _TrackedGame:
     """What is known of one game's market: its link once confirmed, and its latest quote while open."""
@@ -157,6 +168,7 @@ class PolymarketUsProvider:
         self._stream = stream
         self._refresh_every = refresh_every.as_timedelta()
         self._games: dict[LeagueScopedId, _TrackedGame] = {}
+        self._listings: dict[League, _Listing] = {}
 
     def win_probability(self, game: TeamGame, now: datetime) -> WinProbability | None:
         """The market's current read on ``game``, or None if it has no open, liquid market.
@@ -186,13 +198,15 @@ class PolymarketUsProvider:
         tracked.read_at, tracked.quote = now, None
         try:
             if tracked.link is None:
-                tracked.link = self._find_market(game)
+                tracked.link = self._find_market(game, now)
             if tracked.link is None:
                 return
             raw = self._fetch(f"/v1/markets/{tracked.link.slug}/bbo")
         except Exception as exc:
             raise ProviderError(f"Polymarket US fetch failed for {game.id}: {exc}") from exc
         tracked.quote = _open_quote(raw)
+        if tracked.quote is None:  # not trading: relisted, perhaps, so the next refresh looks again
+            tracked.link = None
 
     def _sampled(self, link: MarketLink, rest_quote: MarketQuote) -> MarketSample:
         """A sample of a market REST calls open, on the stream's newer price if it has a usable one."""
@@ -205,26 +219,26 @@ class PolymarketUsProvider:
         reading = _reading_from(rest_quote, away_is_long=link.away_is_long)
         return MarketSample(slug=link.slug, quote=rest_quote, probability=reading, streamed=False)
 
-    def _find_market(self, game: TeamGame) -> MarketLink | None:
-        """This game's market and which club its price is for, or None if the market can't confirm both."""
-        slug = _market_slug(game)
-        raw = self._fetch(f"/v1/market/slug/{slug}")
-        market = (raw or {}).get("market") if isinstance(raw, dict) else None
-        if not isinstance(market, dict) or not _starts_near(market, game):
-            return None
-        long_team = next(
-            (
-                (side.get("team") or {}).get("abbreviation")
-                for side in market.get("marketSides") or []
-                if side.get("long")
-            ),
-            None,
-        )
-        if long_team == market_code(game.away):
-            return MarketLink(contest=game.id, slug=slug, away_is_long=True)
-        if long_team == market_code(game.home):
-            return MarketLink(contest=game.id, slug=slug, away_is_long=False)
-        return None
+    def _find_market(self, game: TeamGame, now: datetime) -> MarketLink | None:
+        """This game's market and which club its price is for: the listed moneyline whose sides are the game's two
+        clubs and which starts nearest it, within `_MAX_START_SKEW`; None if the listing has none."""
+        away, home = market_code(game.away), market_code(game.home)
+        found: tuple[timedelta, MarketLink] | None = None
+        for market in self._listed(game.league, now):
+            sides, skew = _sides(market), _start_skew(market, game)
+            if sides not in ((away, home), (home, away)) or skew is None or (found is not None and found[0] <= skew):
+                continue
+            found = skew, MarketLink(contest=game.id, slug=market["slug"], away_is_long=sides[0] == away)
+        return found[1] if found is not None else None
+
+    def _listed(self, league: League, now: datetime) -> tuple[dict[str, Any], ...]:
+        """The league's moneylines still trading, its listing read at most once a refresh interval for all its
+        games."""
+        listing = self._listings.get(league)
+        if listing is None or now - listing.read_at >= self._refresh_every:
+            raw = self._fetch(f"/v2/leagues/{league.value}/events?limit={_LISTING_LIMIT}")
+            listing = self._listings[league] = _Listing(read_at=now, markets=_moneylines(raw))
+        return listing.markets
 
     def _forget_old_games(self, now: datetime) -> None:
         self._games = {
@@ -234,23 +248,48 @@ class PolymarketUsProvider:
         }
 
 
-def _market_date(game: TeamGame) -> date:
-    return game.scheduled_start.astimezone(_MARKET_DATE_ZONE).date()
+def _moneylines(raw: Any) -> tuple[dict[str, Any], ...]:
+    """The moneylines a listing names that are still trading, each with its slug, from every event's markets."""
+    events = raw.get("events") if isinstance(raw, dict) else None
+    found: list[dict[str, Any]] = []
+    for event in events if isinstance(events, list) else []:
+        markets = event.get("markets") if isinstance(event, dict) else None
+        for market in markets if isinstance(markets, list) else []:
+            if (
+                isinstance(market, dict)
+                and market.get("marketType") == _MONEYLINE
+                and not market.get("closed")
+                and isinstance(market.get("slug"), str)
+            ):
+                found.append(market)
+    return tuple(found)
 
 
-def _market_slug(game: TeamGame) -> str:
-    away, home = market_code(game.away), market_code(game.home)
-    return f"aec-{game.league.value}-{away}-{home}-{_market_date(game).isoformat()}"
+def _sides(market: dict[str, Any]) -> tuple[str, str] | None:
+    """A market's two clubs by their codes, the one its price is for first; None unless it names one of each."""
+    sides = market.get("marketSides")
+    codes: dict[bool, list[str]] = {True: [], False: []}
+    for side in sides if isinstance(sides, list) else []:
+        team = side.get("team") if isinstance(side, dict) else None
+        code = team.get("abbreviation") if isinstance(team, dict) else None
+        if isinstance(code, str):
+            codes[bool(side.get("long"))].append(code)
+    if len(codes[True]) != 1 or len(codes[False]) != 1:
+        return None
+    return codes[True][0], codes[False][0]
 
 
-def _starts_near(market: dict[str, Any], game: TeamGame) -> bool:
-    """Whether a market's first pitch is this game's, so one club's other game can't stand in for it."""
-    raw = market.get("gameStartTime")
+def _start_skew(market: dict[str, Any], game: TeamGame) -> timedelta | None:
+    """How far a market's start is from the game's, if within `_MAX_START_SKEW`; None if further, or if its start is
+    unreadable or has no zone, so one club's other game can't stand in for this one."""
     try:
-        start = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        start = datetime.fromisoformat(str(market.get("gameStartTime")).replace("Z", "+00:00"))
     except ValueError:
-        return False
-    return start.tzinfo is not None and abs(start - game.scheduled_start) <= _MAX_START_SKEW
+        return None
+    if start.tzinfo is None:
+        return None
+    skew = abs(start - game.scheduled_start)
+    return skew if skew <= _MAX_START_SKEW else None
 
 
 def _open_quote(raw: Any) -> MarketQuote | None:
