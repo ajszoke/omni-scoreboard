@@ -527,6 +527,8 @@ def test_once_nflmeta_free_is_spent_nfl_degrades_with_the_reason_and_mlb_keeps_i
         if spend is not None:
             board.nflmeta.requests_left = spend
         while board.clock.now() < stop:
+            for game_id in (101, 102):  # the feed observes each game as it's read, so an answer ages once reads stop
+                board.nflmeta.set(game_id, observed_at=board.clock.now().isoformat().replace("+00:00", "Z"))
             loop.refresh(board.clock.read())
             board.poller.run_due()
             refresh = loop.refresh(board.clock.read())

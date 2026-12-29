@@ -76,9 +76,14 @@ league's shares with the factor and without it, before and after the favorite fl
 
 A shadow never stops the board. A **shadow stopped** line says one was stopped for the rest of the run, why, and on
 which of the board's inputs (``shadow stopped 19:05:12 omni-board-policy/5 over omni-board-policy/4: its step failed
-(RuntimeError: ...) on input 412 | its comparison is unusable from here; the board carries on``); a **shadow
-untraced** line, that its lines couldn't be written, so none of its are from then on. Either way, nothing about the
-comparison counts from that instant.
+(RuntimeError: ...) on input 412 | its comparison is unusable from here; the board carries on``), an overrun in counts
+alone (``it ran past its time (its step ran 900 ms, past its 500 ms)``); a **shadow untraced** line, that its lines
+couldn't be written, so none of its are from then on. Either way, nothing about the comparison counts from that
+instant. A shadow on its worker reports its steps a paint or more after their own, each line at its own instant.
+
+A record of the panel never stops the board either. A **watcher stopped** line says a panel watcher raised and is told
+nothing more this run, by its class and the type of what it raised alone (``watcher stopped 19:05:12: NbaPanelRecorder
+raised OSError | it hears no more of the panel this run; the board carries on``).
 """
 
 from __future__ import annotations
@@ -213,6 +218,11 @@ class DecisionTracer:
             self._shadow(step, painted.at)
         for stopped in painted.stopped:
             self._log(self._stopped(stopped))
+        for unwatched in painted.watchers_stopped:
+            self._log(
+                f"watcher stopped {self._clock(painted.at)}: {unwatched.watcher} raised {unwatched.error} | it hears no"
+                " more of the panel this run; the board carries on"
+            )
         if painted.render_error is not None:
             if painted.render_error != self._paint_error:
                 self._paint_error = painted.render_error

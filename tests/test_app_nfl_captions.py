@@ -474,11 +474,12 @@ def test_an_older_play_released_after_a_newer_one_never_captions_the_card_must_s
     _read(board, 10, drive(down=1, to_go=70), older)  # undated: it waits the full delay from its receipt, to 55
     _read(board, 12, drive(down=2, to_go=66), newer)  # written at 8: it clears first, at 53
     headline = newer.summary.headline
-    assert board.at(53, GAME).skipped == () and board.caption(GAME) == headline
-    board.show(GAME)  # a frame carried the newer play's line
+    assert board.at(53, GAME).skipped == () and board.caption(GAME) is None  # its answer's field is still held
     out_of_order = board.at(55, GAME)
     assert out_of_order.skipped == (f"{GAME.id}: {label} unseen (a newer play cleared the delay first)",)
-    assert board.caption(GAME) == headline
+    assert board.caption(GAME) is None
+    assert board.at(57, GAME).skipped == () and board.caption(GAME) == headline  # its answer's field has cleared
+    board.show(GAME)  # a frame carried the newer play's line
     assert board.at(80, GAME).skipped == () and board.caption(GAME) == headline
 
 

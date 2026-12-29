@@ -469,15 +469,18 @@ class _Followed:
         return card.stale_since is not None
 
 
-def test_held_rows_never_keep_a_card_current_or_become_its_game_s_newest_answer() -> None:
+def test_held_rows_never_keep_a_card_current_longer_than_a_repeat_or_become_its_game_s_newest_answer() -> None:
     followed = _Followed()
     followed.board.nflmeta.set(101, away_team={"abbr": "CAR", "score": 7})
     followed.run(70)
     newest = followed.board.planned.latest(followed.game)
     assert newest is not None and not followed.stale() and followed.card().state.away_score == 7
-    # From now on the feed hands back a copy from before the newest: each is held, so the card dims on time.
+    # From now on the feed hands back a copy from before the newest: each is held, the newest answer again, and counts
+    # as a repeat of its time would. So one late copy dims nothing, and a feed stuck on them dims on a repeat's time.
     followed.board.nflmeta.set(101, observed_at=_iso(EARLY + 30 * S), away_team={"abbr": "CAR", "score": 0})
-    followed.run(100, observing=False)
+    followed.run(105, observing=False)
+    assert not followed.stale()
+    followed.run(110, observing=False)
     assert followed.stale() and followed.card().state.away_score == 7
     assert followed.board.planned.latest(followed.game) is newest
     assert sum("older answer" in warning for warning in followed.warnings) >= 3

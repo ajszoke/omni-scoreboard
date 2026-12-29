@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-__all__ = ["DurationSeconds", "local_date"]
+__all__ = ["DurationSeconds", "OffsetSeconds", "local_date"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +26,30 @@ class DurationSeconds:
 
     def as_timedelta(self) -> timedelta:
         return timedelta(seconds=self.value)
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class OffsetSeconds:
+    """A signed whole-second offset between two timelines: positive when one runs ahead of the other, negative when
+    it runs behind. Unlike `DurationSeconds`, it may be below zero; `clamped` is the duration it comes to once
+    nothing can run less than zero."""
+
+    value: int
+
+    def __add__(self, other: OffsetSeconds) -> OffsetSeconds:
+        return OffsetSeconds(self.value + other.value)
+
+    def as_timedelta(self) -> timedelta:
+        return timedelta(seconds=self.value)
+
+    def clamped(self) -> DurationSeconds:
+        """The offset as a duration, zero when it's negative."""
+        return DurationSeconds(max(self.value, 0))
+
+    @classmethod
+    def of(cls, duration: DurationSeconds) -> OffsetSeconds:
+        """A duration as an offset, to add to others."""
+        return cls(duration.value)
 
 
 def local_date(now: datetime, tz: ZoneInfo) -> date:

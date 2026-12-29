@@ -86,6 +86,7 @@ def test_every_account_is_declared_with_today_s_known_limits_and_nflmeta_s_plan_
     unlimited = (ProviderAccount.MLB_STATSAPI, ProviderAccount.BOVADA, ProviderAccount.MARKET_SERVICE)
     for account in (*unlimited, ProviderAccount.NFLVERSE):  # nflverse's release files publish no quota
         assert free[account] == UNLIMITED
+    assert free[ProviderAccount.NBA_COM] == UNLIMITED  # counted; its reads are bounded by the day's plan instead
     assert NflMetaPlan.FREE.limits == NFLMETA_FREE
     assert [account.label for account in ProviderAccount] == [
         "MLB StatsAPI",
@@ -95,6 +96,7 @@ def test_every_account_is_declared_with_today_s_known_limits_and_nflmeta_s_plan_
         "Bovada",
         "the market service",
         "nflverse",
+        "NBA.com",
     ]
 
 

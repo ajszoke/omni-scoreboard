@@ -355,13 +355,18 @@ with its own queue, ledger and simulated receipts (`omni/tower/shadow.py`), and 
 checked as the app starts. A model that fails its checks leaves it off, and the app starts without it and says why;
 so does policy 1, which it can't layer over. No setting chooses it to drive the board, and nothing it decides reaches
 the board, its credit or its requests.
-- **It can't stop the board:** each paint steps it once the board's frame is drawn and handed to the display, on the
-  very input the board's cue was decided from (`BoardCue.input`; the step and the paint carry that input's generation).
-  A shadow that raises, or whose catch-up on its own deadlines runs past its budget (500 ms of the frame thread), is
-  stopped for the rest of the run, and the board paints on. Its comparison is unusable from that instant: the trace
-  says so once (`shadow stopped`), as it does when the shadow's own lines can't be written (`shadow untraced`). It
-  isn't restarted: a fault that recurs on the same input would cost every frame, and a fresh shadow would have none of
-  the board's history to compare.
+- **It can't stop the board:** each paint hands it a step once the board's frame is drawn and handed to the display,
+  on the very input the board's cue was decided from (`BoardCue.input`; each step carries that input's generation). On
+  the running board it steps on a worker thread of its own that the paint never waits on: the step's inputs are
+  immutable (the published input whole, the paint's reading, the interruptions since), at most 5 steps wait, and what
+  it decided comes back a paint or more later, each line at its own instant. A shadow that raises, or that overruns (a
+  step, timed whole, past its budget of 500 ms, its catch-up stopping partway once it is; or 5 steps already waiting
+  when the next is handed over), is stopped for the rest of the run, and the board paints on; what a late step decided
+  is discarded. Its comparison is unusable from that step's instant: the trace says so once (`shadow stopped`, an
+  overrun in counts alone), as it does when the shadow's own lines can't be written (`shadow untraced`). It isn't
+  restarted, nor are steps skipped: a fault that recurs on the same input would cost every frame, and a fresh or
+  thinned shadow would have none or only part of the board's history to compare. A replay, which paints without a
+  clock, steps it on its own thread after each frame, untimed.
 - **A layer:** /5 is `/4` plus the red-zone factor: the factor over the board's own policy's weights
   (`DirectorPolicy.base`), primetime ranked exactly as `/4` ranks it (§3.2), the factor multiplying that weight.
 - **Its base is the board's policy:** with `--board-policy 4` the shadow is `/4` plus the factor; on a board rolled
