@@ -242,6 +242,16 @@ class FeedNoteKind(StrEnumMixin, str, Enum):
     UNTIMED_ANSWER = "untimed answer"  # no time to place it by, once one with a time was taken: the newest stands
     SUSPECT_CLOCK = "suspect clock"  # further behind than a late copy: held until the row after it bears it out
 
+    @property
+    def tells_the_game(self) -> bool:
+        """Whether a note of this kind tells something of the game itself, so it's no sooner news than its answer: a
+        late play's label weighs and kinds the play, and a final's gap says the game is over. The rest tell only of
+        the feed: a read, the place in it, a play it lacks, a row's time."""
+        return self in _OF_THE_GAME
+
+
+_OF_THE_GAME = frozenset({FeedNoteKind.LATE_PLAY, FeedNoteKind.FINAL_INCOMPLETE})
+
 
 @dataclass(frozen=True, slots=True)
 class FeedNote:

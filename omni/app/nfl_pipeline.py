@@ -87,8 +87,9 @@ the game for its phase:
   states already in the delay. A later final answer with a different result is a new observation, held through the
   delay from its own receipt, and then corrects the card in place, within the card's own window; a final whose
   window is over stays gone. While the schedule calls a game final and its feed doesn't yet, the live card carries
-  on, and goes stale `confirm_within` after the schedule first said so. A host's gap drops a final not yet shown,
-  which then reveals only from an answer after it (`interrupted`).
+  on, and goes stale `confirm_within` after the schedule first said so, though no sooner than that word clears the
+  delay (it says the game is over); the pass reports the game as unconfirmed from then too. A host's gap drops a
+  final not yet shown, which then reveals only from an answer after it (`interrupted`).
   - **The drain.** The feed is read for a while after the final, for late plays and fixes. A play it brings that
     decided the game (`InterruptClass.DECISIVE_LATE_WINNER`, read against the last live state) updates the revealed
     final once, as its caption and the play that decided it; one that can't (the final's window is over, or it
@@ -139,7 +140,13 @@ released state only (`omni.app.policy_facts`):
 how many, and which entry by our own label. The feed's own words go only to a log stamped to expire. An answer that
 changes what its game's live field rests on (`NflLiveSnapshot.basis`) is told too, by the live card and typed reasons
 alone, once per change (`PipelineResult.fields`), and so is each touchdown's try an answer settles, by the live card
-and our own classes alone (`NflLiveSnapshot.tries`, `PipelineResult.tries`).
+and our own classes alone (`NflLiveSnapshot.tries`, `PipelineResult.tries`). Nothing the pass reports is news before
+the broadcast is. A note that tells of the game itself (`FeedNoteKind.tells_the_game`: a late play by its label, a
+final's gap), the field an answer rests on and the tries it settles are held with the answer and told once it clears
+the delay as its state does, every answer's in order (against the field last told), however many clear in one pass;
+a note of the feed alone (a read, the place in it, a play it lacks, a row's time) is told at once. A game the schedule
+calls final while its feed doesn't is reported, and dims, no sooner than the schedule's word clears the delay; a
+play's caption reads nothing of its answer's field before that field clears.
 
 **Priority** is the scheduler's bands: a favorite's game (`Favorites`, for NFL's own clubs) is in the favorite band;
 the others are normal.
@@ -321,6 +328,17 @@ class _Field:
 
 
 @dataclass(frozen=True, slots=True)
+class _Told:
+    """What an answer tells the log of its game, held with it through the delay: its notes that tell of the game itself
+    (`FeedNoteKind.tells_the_game`), the touchdowns' tries it settled, and what its field rests on (None for one whose
+    field isn't told: a final's answer once the final shows)."""
+
+    notes: tuple[FeedNote, ...]
+    tries: tuple[SettledTry, ...]
+    basis: FieldBasis | None
+
+
+@dataclass(frozen=True, slots=True)
 class _Play:
     """A play held in the delay: its place in the feed, the answer that brought it, and the moment it is."""
 
@@ -383,6 +401,8 @@ class _Live:
     plays: DelayedEventStream[_Play]
     breaks: ReleasedBreaks  # its break and action evidence, held with the states
     meter: GameMeter  # the market's reading beside the field
+    told: DelayedEventStream[_Told]  # what each answer tells the log of the game, held with it
+    telling: int = 0  # answers held in ``told`` so far: each one's key
     primed: bool = False  # its first answer's plays were set aside as from before the board tuned in
     last: FootballGameState | None = None  # the newest live answer's state: the one before the next answer's plays
     last_arrived: ClockReading | None = None  # when that answer arrived
@@ -400,7 +420,7 @@ class _Live:
     ended: datetime | None = None  # when its final was first answered, for one a host's gap left unshown
     generation: int = 0  # its released states so far: a new one counts, a repeat of the newest doesn't
     counted: FootballGameState | None = None  # the newest released state counted
-    basis: FieldBasis | None = None  # what the newest answer's field rested on, as the pass last told it
+    basis: FieldBasis | None = None  # what the newest released field rested on, as the pass last told it
     strip: StripRotation = field(default_factory=StripRotation)  # its strip's panels while no caption is up
 
 
@@ -531,7 +551,7 @@ class LiveFootballPipeline:
             stale=tuple(sorted(self._stale, key=str)),
             releases=tuple(sorted(out.releases, key=lambda release: str(release[0]))),
             ends=tuple(out.ends),
-            unconfirmed=tuple(sorted(self._unconfirmed, key=str)),
+            unconfirmed=tuple(sorted(self._said_final(at), key=str)),
             corrections=tuple(out.corrections),
             fields=tuple(out.fields),
             tries=tuple(out.tries),
@@ -554,12 +574,13 @@ class LiveFootballPipeline:
 
     def next_deadline(self, at: ClockReading) -> MonotonicTime | None:
         """When the pipeline would next surface or drop something by itself, as of ``at``: a state, a play or a
-        result clearing the delay, a line's end or a must-show's giving way, a final's caption's latest start or hard
-        end, a strip panel's turn ending, a live card going stale, or a stale card coming down."""
+        result clearing the delay, or what an answer tells the log, a line's end or a must-show's giving way, a
+        final's caption's latest start or hard end, a strip panel's turn ending, a live card going stale, or a stale
+        card coming down."""
         instants: list[MonotonicTime | None] = []
         for live in self._live.values():
             instants += [live.states.next_eligible(at), live.plays.next_eligible(), *self._line_changes(live)]
-            instants.append(live.strip.next_change(at.monotonic))
+            instants += [live.strip.next_change(at.monotonic), live.told.next_eligible()]
         for final in self._finals.values():
             instants += [
                 final.answers.next_eligible(at),
@@ -567,15 +588,26 @@ class LiveFootballPipeline:
                 final.strip.next_change(at.monotonic),
             ]
             if final.live is not None:
-                instants.append(final.live.plays.next_eligible())
+                instants += [final.live.plays.next_eligible(), final.live.told.next_eligible()]
         instants += [since + self._policy.stale_for for since in self._stale.values()]
         instants += [until for game_id, until in self._current_until.items() if game_id not in self._stale]
+        lag = self._guard.policy.broadcast_lag.as_timedelta()
+        instants += [since + lag for since in self._unconfirmed.values()]
         instants += [
-            since + self._policy.confirm_within
-            for game_id, since in self._unconfirmed.items()
-            if game_id not in self._stale
+            self._unconfirmed_by(since) for game_id, since in self._unconfirmed.items() if game_id not in self._stale
         ]
         return min((instant for instant in instants if instant is not None and instant > at.monotonic), default=None)
+
+    def _said_final(self, at: ClockReading) -> list[LeagueScopedId]:
+        """The games the schedule calls final while their feed doesn't, each once the schedule's word has cleared the
+        delay: it says the game is over, which is no sooner news than the broadcast's own final."""
+        lag = self._guard.policy.broadcast_lag.as_timedelta()
+        return [game_id for game_id, since in self._unconfirmed.items() if since + lag <= at.monotonic]
+
+    def _unconfirmed_by(self, since: MonotonicTime) -> MonotonicTime:
+        """When a game the schedule has called final since ``since`` goes stale while its feed doesn't: `confirm_within`
+        later, and no sooner than the schedule's word clears the delay, since a dimmed card would tell it."""
+        return since + max(self._policy.confirm_within, self._guard.policy.broadcast_lag.as_timedelta())
 
     def _take_presented(self) -> None:
         """Note when a confirmed frame first carried each live card's line, start each final's staged caption a
@@ -655,12 +687,16 @@ class LiveFootballPipeline:
     # --- one game -----------------------------------------------------------------------------------------------
 
     def _card(self, game: TeamGame, readings: list[NflReading], at: ClockReading, out: _Pass) -> None:
-        """A live or final game: take its answers in, then card it for where it stands."""
-        out.tries += _settled_tries(game, readings)
+        """A live or final game: take its answers in, then card it for where it stands. What the answers tell the log
+        of the game goes once each has cleared the delay (`_hold_told`)."""
         final = self._finals.get(game.id)
         if final is not None and final.key is not None:
             out.over.add(game.id)
+            drained = final.live
+            assert drained is not None  # a revealed final keeps its game's plays
+            self._hold_told(game, drained, readings, at, out, fields=False)
             self._drain(game, final, readings, at, out)
+            self._tell(game, drained, at, out)
             return
         live = self._live.get(game.id)
         if live is None:
@@ -670,10 +706,12 @@ class LiveFootballPipeline:
                 DelayedEventStream(self._guard),
                 ReleasedBreaks(self._guard),
                 self._meter(),
+                DelayedEventStream(self._guard),
                 strip=StripRotation(self._policy.strip_turn),
             )
             self._live[game.id] = live
         live.game = game
+        self._hold_told(game, live, readings, at, out, fields=True)
         # Answers taken while its feed is out of date end an outage: what they bring is a catch-up.
         outage = game.id in self._stale and game.id not in self._answering
         origin = CandidateOrigin.CATCH_UP if outage else CandidateOrigin.LIVE
@@ -688,13 +726,48 @@ class LiveFootballPipeline:
             self._note_staleness(game, at, out)
         self._release_plays(game, live, at, out)
         self._settle_plays(game, live, at, out)
-        self._surface_live(game, live, at, out)
+        surfaced = self._surface_live(game, live, at, out)
         if final is None:
             self._enforce_staleness(game.id, live, at)
         else:
-            self._reveal_final(game, final, live, at, out)
+            self._reveal_final(game, final, live, at, out, surfaced=surfaced)
+        self._tell(game, live, at, out)
         if final is None or final.key is None:
             out.carding.add(game.id)
+
+    @staticmethod
+    def _hold_told(
+        game: TeamGame, live: _Live, readings: list[NflReading], at: ClockReading, out: _Pass, *, fields: bool
+    ) -> None:
+        """What each answer tells the log: of its feed (a read, the place in it, a play it lacks, a row's time), now;
+        of the game itself, held with the answer and told once it clears the delay as its state does (`_tell`), so no
+        line is news before the broadcast is: its notes that tell of the game (`FeedNoteKind.tells_the_game`: a late
+        play by its label, a final's gap), each try it settled, and, with ``fields``, what its field rests on. A held
+        row is the newest answer given again: its row's time is all it tells."""
+        for reading in readings:
+            snapshot = reading.snapshot
+            out.warnings.extend(_noted(game.id, (note for note in snapshot.notes if not note.kind.tells_the_game)))
+            notes = tuple(note for note in snapshot.notes if note.kind.tells_the_game)
+            told = _Told(notes, (), None)
+            if not snapshot.rejected:
+                told = _Told(notes, snapshot.tries, snapshot.basis if fields else None)
+            if told != _Told((), (), None):
+                live.telling += 1
+                live.told.push(told, Arrival(received=reading.arrived), at, key=str(live.telling))
+
+    @staticmethod
+    def _tell(game: TeamGame, live: _Live, at: ClockReading, out: _Pass) -> None:
+        """What each answer held in the delay tells of the game once it has cleared, named by the game's live card: its
+        notes, what its field rests on when that's changed since the last told, and each try it settled. Every
+        answer's are told, in order, however many clear in one pass."""
+        card = CardId(_live_key(game))
+        for held in live.told.release(at):
+            told = held.value
+            out.warnings.extend(_noted(game.id, told.notes))
+            if told.basis is not None and told.basis != live.basis:
+                live.basis = told.basis
+                out.fields.append((card, told.basis))
+            out.tries.extend((card, settled) for settled in told.tries)
 
     def _admit(
         self, game: TeamGame, live: _Live, reading: NflReading, at: ClockReading, out: _Pass, origin: CandidateOrigin
@@ -702,12 +775,8 @@ class LiveFootballPipeline:
         """One answer: its plays into the delay, and its state as the field or, once the game is over, the result. A
         live state's break and action evidence is held with it. ``origin`` is where the answer came from."""
         snapshot = reading.snapshot
-        out.warnings.extend(_noted(game.id, snapshot.notes))
         if snapshot.rejected:
             return  # a held row: the newest answer again, for its note alone
-        if snapshot.basis is not None and snapshot.basis != live.basis:
-            live.basis = snapshot.basis
-            out.fields.append((CardId(_live_key(game)), snapshot.basis))
         self._count(game.id, reading)
         arrival = Arrival(received=reading.arrived, as_of=snapshot.observed_at)
         state = snapshot.state
@@ -835,9 +904,9 @@ class LiveFootballPipeline:
                 live.cards[moment] = _PlayCard(key, play.ref, decisive)
             self._offers.add(offer)
 
-    def _surface_live(self, game: TeamGame, live: _Live, at: ClockReading, out: _Pass) -> None:
+    def _surface_live(self, game: TeamGame, live: _Live, at: ClockReading, out: _Pass) -> bool:
         """Card the newest state to have cleared the delay, with its caption; report the game held while a newer
-        one is still inside it."""
+        one is still inside it and none cleared this pass. Whether one did."""
         safe = live.states.latest_eligible(at)
         if safe is not None:
             live.shown = safe
@@ -850,10 +919,10 @@ class LiveFootballPipeline:
                 out.releases.append((game.id, release))
         shown = live.shown
         if shown is None:
-            return
+            return False
         since = self._recover(game.id, shown)
         if since is not None and at.monotonic.since(since) >= self._policy.stale_for:
-            return  # its card is down for staleness: nothing goes back up until a newer state clears the delay
+            return safe is not None  # its card is down for staleness: nothing goes up until a newer state clears
         stale = since is not None
         caption = self._caption(game, live, shown, at, out, stale=stale)
         as_of = self._lagged(shown.arrival.received)  # the market, lag before the shown answer
@@ -867,6 +936,7 @@ class LiveFootballPipeline:
             self._queue.ingest(card, at)
             out.ingested.append(card.id)
         live.card = card.dedupe_key.raw
+        return safe is not None
 
     def _recover(self, game_id: LeagueScopedId, shown: Held[_Field]) -> MonotonicTime | None:
         """When a game's live card went stale, or None once it's current: its feed answering again, and a state it
@@ -897,7 +967,9 @@ class LiveFootballPipeline:
         good at its hard end, or once a newer answer's field has moved on from its own answer's, unless it's a
         must-show holding its place. While the feed is quiet, in a break, or before the field that agrees with its
         score is released, the card shows the field alone; a line beside a newer answer's field is history, and its
-        score needn't agree. A line that goes before a confirmed frame carried it is said to have gone unseen.
+        score needn't agree. A play that clears the delay early, by a credible write time, captions nothing until its
+        own answer's field has cleared too (`PlayContext.settled`), since its score is that field's. A line that goes
+        before a confirmed frame carried it is said to have gone unseen.
         """
         now = at.monotonic
         lines = live.lines
@@ -911,6 +983,8 @@ class LiveFootballPipeline:
         if not lines:
             return None
         caption = lines[0]
+        if now < caption.play.context.settled:
+            return None  # its own answer's field is still in the delay: nothing may be read against it yet
         state = shown.value.state
         history = shown.arrival.received.monotonic > caption.play.answer  # beside a newer answer's field
         if stale or state.interval is not None or (not history and _score(state) != caption.play.score):
@@ -982,13 +1056,20 @@ class LiveFootballPipeline:
         self._answering.discard(game.id)
         self._current_until.pop(game.id, None)
 
-    def _reveal_final(self, game: TeamGame, final: _Final, live: _Live, at: ClockReading, out: _Pass) -> None:
-        """Reveal the final card once its result clears the delay, or hold it (reported) while it can't yet. It names
-        the play that decided it, when that play was offered: its own card airs first."""
+    def _reveal_final(
+        self, game: TeamGame, final: _Final, live: _Live, at: ClockReading, out: _Pass, *, surfaced: bool
+    ) -> None:
+        """Reveal the final card once its result clears the delay, or hold it while it can't yet. It names the play
+        that decided it, when that play was offered: its own card airs first.
+
+        A held final is reported as a live game's newer state is (`_surface_live`): only on a pass that cleared no
+        state of its game (``surfaced``), and by the earliest release in the delay, a live state's while one waits.
+        So the report reads the same whether what waits is the result or one more live state."""
         shown = final.answers.latest_eligible(at)
         if shown is None:
-            out.held.add(game.id)
-            out.releases.append((game.id, final.reveal))
+            if not surfaced and game.id not in out.held:
+                out.held.add(game.id)
+                out.releases.append((game.id, final.reveal))
             return
         decisive = [card for card in live.cards.values() if card.decisive]
         decided = decisive[-1] if decisive else None
@@ -1031,7 +1112,6 @@ class LiveFootballPipeline:
         assert live is not None  # a revealed final keeps its game's plays
         for reading in readings:
             snapshot = reading.snapshot
-            out.warnings.extend(_noted(game.id, snapshot.notes))
             state = snapshot.state
             if snapshot.rejected or snapshot.phase is not NflPhase.POST or state is None:
                 continue  # a held row, or a live answer after the final, changes nothing
@@ -1131,7 +1211,8 @@ class LiveFootballPipeline:
         """Whether a game's live card is current as of ``at``, and if not, since when.
 
         It stops being current when its answers stop being (`_count`), at once when it has no answer at all, or, for
-        a game the schedule calls final, `confirm_within` after the schedule first said so while its feed hasn't.
+        a game the schedule calls final, `confirm_within` after the schedule first said so while its feed hasn't, and
+        no sooner than that word clears the delay (`_unconfirmed_by`).
         A stale game whose answers are current again is answering: it's current once a state its feed observed since
         clears the delay (`_recover`).
         """
@@ -1146,8 +1227,8 @@ class LiveFootballPipeline:
             if until <= at.monotonic:
                 points.append((until, "its feed's newest answer is out of date"))
         unconfirmed = self._unconfirmed.get(game.id)
-        if unconfirmed is not None and unconfirmed + self._policy.confirm_within <= at.monotonic:
-            points.append((unconfirmed + self._policy.confirm_within, "the schedule says final, and its feed doesn't"))
+        if unconfirmed is not None and self._unconfirmed_by(unconfirmed) <= at.monotonic:
+            points.append((self._unconfirmed_by(unconfirmed), "the schedule says final, and its feed doesn't"))
         if not points:
             if game.id in self._stale:
                 self._answering.add(game.id)
@@ -1575,15 +1656,6 @@ def _field_of(state: FootballGameState) -> tuple[object, ...]:
 def _live_key(game: TeamGame) -> str:
     """A game's live card's id and dedupe key."""
     return f"{game.id}:live"
-
-
-def _settled_tries(game: TeamGame, readings: Iterable[NflReading]) -> list[tuple[CardId, SettledTry]]:
-    """The touchdowns' tries the answers settled, each named by the game's live card, live or draining alike. A held
-    row is the newest answer given again, so it tells none."""
-    card = CardId(_live_key(game))
-    return [
-        (card, settled) for reading in readings if not reading.snapshot.rejected for settled in reading.snapshot.tries
-    ]
 
 
 def _score(state: FootballGameState) -> tuple[int, int]:
