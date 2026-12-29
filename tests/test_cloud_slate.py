@@ -166,6 +166,12 @@ def test_a_listed_game_gets_its_teams_and_start_from_the_market() -> None:
     assert str(game.id) == "nba:polymarket_us:nba-pho-gs-2026-11-02"
 
 
+def test_a_relisted_market_is_the_same_game_under_the_same_id() -> None:
+    games = polymarket_slate(League.NBA, _listing(_event(_market(slug="aec-nba-pho-gs-2026-11-02-v2"), live=True)))(AT)
+    assert [str(game.id) for game in games] == ["nba:polymarket_us:nba-pho-gs-2026-11-02"]
+    assert (games[0].away.abbreviation, games[0].home.abbreviation) == ("PHO", "GS")
+
+
 @pytest.mark.parametrize(
     "flags, status",
     [
@@ -203,20 +209,23 @@ def test_a_listing_with_nothing_usable_is_an_empty_slate(raw: Any) -> None:
 def test_a_listed_game_finds_its_market_and_side_the_same_way_as_any_other() -> None:
     game = polymarket_slate(League.NBA, _listing(_event(_market(), live=True)))(AT)[0]
     market = {
-        "market": {
-            "gameStartTime": "2026-11-03T03:00:00Z",
-            "marketSides": [{"long": True, "team": {"abbreviation": "gs"}}],
-        }
+        "slug": "aec-nba-pho-gs-2026-11-02-v2",
+        "marketType": "moneyline",
+        "gameStartTime": "2026-11-03T03:00:00Z",
+        "marketSides": [
+            {"long": True, "team": {"abbreviation": "gs"}},
+            {"long": False, "team": {"abbreviation": "pho"}},
+        ],
     }
     quote = {"marketData": {"state": "MARKET_STATE_OPEN", "bestBid": {"value": "0.60"}, "bestAsk": {"value": "0.62"}}}
     asked: list[str] = []
 
     def fetch(path: str) -> Any:
         asked.append(path)
-        return market if "/slug/" in path else quote
+        return {"events": [{"markets": [market]}]} if path.startswith("/v2/leagues/") else quote
 
     reading = PolymarketUsProvider(fetch=fetch).win_probability(game, AT)
-    assert asked[0] == "/v1/market/slug/aec-nba-pho-gs-2026-11-02"
+    assert asked == ["/v2/leagues/nba/events?limit=50", "/v1/markets/aec-nba-pho-gs-2026-11-02-v2/bbo"]
     assert reading is not None and reading.home == pytest.approx(61.0)  # the price is for the home side here
 
 

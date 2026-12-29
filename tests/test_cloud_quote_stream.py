@@ -378,11 +378,22 @@ GAME = TeamGame(
     away=REG.resolve(115),
     home=REG.resolve(119),
 )
-MARKET = {
-    "market": {
-        "gameStartTime": "2026-09-17T01:40:00Z",
-        "marketSides": [{"long": True, "team": {"abbreviation": "col"}}],
-    }
+MARKET = {  # the league's listing, with the game's moneyline
+    "events": [
+        {
+            "markets": [
+                {
+                    "slug": SLUG,
+                    "marketType": "moneyline",
+                    "gameStartTime": "2026-09-17T01:40:00Z",
+                    "marketSides": [
+                        {"long": True, "team": {"abbreviation": "col"}},
+                        {"long": False, "team": {"abbreviation": "lad"}},
+                    ],
+                }
+            ]
+        }
+    ]
 }
 
 
@@ -404,7 +415,7 @@ class _FakeStream:
 
 def _provider(stream: _FakeStream, *, rest: dict[str, Any] | None = None, market: Any = MARKET) -> PolymarketUsProvider:
     quote = rest if rest is not None else _rest_quote()
-    return PolymarketUsProvider(fetch=lambda path: market if "/slug/" in path else quote, stream=stream)
+    return PolymarketUsProvider(fetch=lambda path: market if path.startswith("/v2/leagues/") else quote, stream=stream)
 
 
 def test_the_streams_price_beats_the_rest_quote() -> None:
