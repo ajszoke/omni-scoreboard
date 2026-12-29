@@ -26,6 +26,7 @@ from omni.cards.factory import CardFactory
 from omni.core.clock import ClockReading, FakeClock, MonotonicTime
 from omni.core.enum import DisplayPriority, League, PanelProfile, SeasonStage, UpdateUrgency
 from omni.core.ids import LeagueScopedId
+from omni.core.log_line import log_time
 from omni.core.time import DurationSeconds
 from omni.domain.baseball import BaseballBaseState, BaseballCount, BaseballGameState, BaseballScoringImpact, InningPhase
 from omni.domain.contest import TeamGame
@@ -358,7 +359,7 @@ def test_the_trace_writes_what_the_shadow_would_have_put_up_and_taken_down() -> 
 
 
 def _clock(reading: ClockReading) -> str:
-    return f"{reading.utc.astimezone(None):%H:%M:%S}"
+    return log_time(reading.utc)
 
 
 def test_a_shadow_runs_beside_the_board_policy_s_own_settings() -> None:

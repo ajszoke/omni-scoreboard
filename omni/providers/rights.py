@@ -24,9 +24,12 @@ their stamps, reading nothing but the stamps.
 
 The data expires on its own: `sweep_expired` deletes each stamped folder past its delete-by, after offering
 it to its source's `Miner`, which may keep our own counts from it first. A miner's failure never keeps an
-overdue folder: the terms bind, and mining is only our benefit. The sweep never deletes an unstamped folder
-(that's the user's step, by the source's rule), never one whose source's terms allow keeping it, and never
-anything a link under its root points to.
+overdue folder: the terms bind, and mining is only our benefit. A stamp is written whole or not at all, and a
+folder with no stamp it can read (none, one cut short, one renamed) isn't kept for good either: it's taken to hold
+the source where it lies says (a root of one source's folders, or the folder it's under, ``nflmeta/``), made at the
+instant its name gives (`name_instant`), and due at once when its name gives none. The sweep never deletes one whose
+source's terms allow keeping it, one whose source it can't tell or whose terms allow no recording (nothing of ours
+made it: that's the user's step, by the source's rule), and never anything a link under its root points to.
 
 Beside each source's terms stands the project's own use of its data (`ProjectUse`), and the user's ruling
 on that use (`RULINGS`). The one use so far is `ProjectUse.FAMILY_BOARD_DISPLAY`: showing a source's data on
@@ -40,10 +43,13 @@ terms stay as written; the ruling never turns a refusal in them into a permissio
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
+import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from enum import Enum
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
@@ -75,8 +81,10 @@ __all__ = [
     "SweepReport",
     "SweptRecording",
     "Telemetry",
+    "name_instant",
     "read_stamp",
     "recordings_due",
+    "remove_recording",
     "retention_stamp",
     "stamp_recording",
     "sweep_expired",
@@ -525,7 +533,7 @@ class DueStatus(StrEnumMixin, str, Enum):
     CURRENT = "current"
     KEPT = "kept"  # its source allows keeping it
     UNSTAMPED = "unstamped"
-    UNREADABLE = "unreadable"  # a stamp that can't be read
+    UNREADABLE = "unreadable"  # a stamp, or a folder, that can't be read
     LINKED = "linked"  # a link, which nothing here follows
 
 
@@ -592,16 +600,34 @@ def stamp_recording(folder: Path, source: DataSource, now: datetime) -> Retentio
         return existing
     stamp = retention_stamp(source, now)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / RETENTION_FILE).write_text(json.dumps(stamp.record(), indent=2) + "\n", encoding="utf-8")
+    _write_whole(folder / RETENTION_FILE, json.dumps(stamp.record(), indent=2) + "\n")
     return stamp
 
 
-def read_stamp(folder: Path) -> RetentionStamp | None:
-    """A folder's stamp, or None if it has none; `ValueError` for one that can't be read."""
-    path = folder / RETENTION_FILE
-    if not path.is_file():
-        return None
+def _write_whole(path: Path, text: str) -> None:
+    """Write ``path`` whole or not at all: the text goes to a file of its own beside it, synced, which then takes
+    ``path``'s name in one step, so a crash or a full disk leaves no file cut short."""
+    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    written = Path(name)
     try:
+        with open(descriptor, "w", encoding="utf-8") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        written.chmod(0o644)
+        os.replace(written, path)
+    except BaseException:
+        written.unlink(missing_ok=True)
+        raise
+
+
+def read_stamp(folder: Path) -> RetentionStamp | None:
+    """A folder's stamp, or None if it has none; `ValueError` for one that can't be read, for what it says or for
+    the file itself."""
+    path = folder / RETENTION_FILE
+    try:
+        if not path.is_file():
+            return None
         record = json.loads(path.read_text(encoding="utf-8"))
         delete_by = record["delete_by"]
         return RetentionStamp(
@@ -611,17 +637,58 @@ def read_stamp(folder: Path) -> RetentionStamp | None:
             delete_by=_instant(delete_by) if delete_by is not None else None,
             terms_read=date.fromisoformat(record["terms_read"]),
         )
-    except (ValueError, KeyError, TypeError) as exc:
+    except (ValueError, KeyError, TypeError, OSError) as exc:
         raise ValueError(f"{path}: {type(exc).__name__}: {exc}") from None
+
+
+# A recording's name begins with when it was made: the UTC instant (``2026-12-13T200005Z``, the shared app's log
+# folders) or the date (``2026-11-15-PIT-CIN``, the NFL runner's and the recorders').
+_NAMED = re.compile(r"(?P<day>\d{4}-\d{2}-\d{2})(?:T(?P<hour>\d{2})(?P<minute>\d{2})(?P<second>\d{2})Z)?")
+_FIRST_ZONE = timezone(timedelta(hours=14))  # where a date begins first
+
+
+def name_instant(name: str) -> datetime | None:
+    """When a recording's name says it was made: the UTC instant it begins with, or, for a date written in some
+    zone, that date's first instant anywhere (midnight at UTC+14), so a recording dated by its name never outlives
+    its due. None when its name begins with neither."""
+    named = _NAMED.match(name)
+    if named is None:
+        return None
+    try:
+        day = date.fromisoformat(named["day"])
+        if named["hour"] is None:
+            return datetime.combine(day, time(), _FIRST_ZONE)
+        at = time(int(named["hour"]), int(named["minute"]), int(named["second"]))
+    except ValueError:
+        return None
+    return datetime.combine(day, at, timezone.utc)
+
+
+def _unread_words(status: DueStatus) -> str:
+    return "unreadable" if status is DueStatus.UNREADABLE else "unstamped"
 
 
 @dataclass(frozen=True, slots=True)
 class DueRecording:
-    """One recording under the recordings folder, with its stamp and where it stands."""
+    """One recording under the recordings folder, with its stamp and where it stands.
+
+    A recording with no stamp to read (``unread``: unstamped, or one that can't be read) stands under the stamp
+    `recordings_due` gives it by where it lies and its name, when they tell its source; one with no ``stamp`` at
+    all is left to the source's rule by hand.
+    """
 
     path: PurePosixPath  # from the recordings folder
     status: DueStatus
     stamp: RetentionStamp | None = None
+    unread: DueStatus | None = None  # why ``stamp`` was given it rather than read: unstamped or unreadable
+
+    @property
+    def given(self) -> str:
+        """How a stamp given it reads before what it says (``unstamped, dated by its name; ``); empty for one read."""
+        if self.unread is None:
+            return ""
+        dated = "dated by its name" if name_instant(self.path.name) is not None else "undated"
+        return f"{_unread_words(self.unread)}, {dated}; "
 
     def line(self) -> str:
         """The recording as the due-list prints it: its name and its stamp, never its content."""
@@ -629,51 +696,118 @@ class DueRecording:
         if self.status is DueStatus.LINKED:
             return f"{self.path}  a link: not followed"
         if stamp is None:
-            why = "stamp unreadable" if self.status is DueStatus.UNREADABLE else "unstamped"
-            return f"{self.path}  {why}: follow the source's rule by hand"
+            return f"{self.path}  {_unread_words(self.status)}: follow the source's rule by hand"
         if stamp.delete_by is None or self.status is DueStatus.KEPT:
-            return f"{self.path}  {stamp.source}  kept: its terms allow keeping"
-        return f"{self.path}  {stamp.source}  delete by {_due(stamp.delete_by)}" + (
+            return f"{self.path}  {stamp.source}  {self.given}kept: its terms allow keeping"
+        return f"{self.path}  {stamp.source}  {self.given}delete by {_due(stamp.delete_by)}" + (
             "  OVERDUE" if self.status is DueStatus.OVERDUE else ""
         )
 
 
-def recordings_due(root: Path, now: datetime) -> tuple[DueRecording, ...]:
+def recordings_due(root: Path, now: datetime, *, holds: DataSource | None = None) -> tuple[DueRecording, ...]:
     """Every recording under ``root``, by its path, with where it stands at ``now``. Deletes nothing.
 
     A folder with a stamp is a recording, and nothing under it is looked at. A folder with no stamp and no
     folders in it is an unstamped recording, and so is a file lying beside folders; an empty folder is
-    nothing. A link to a folder under ``root`` is listed and never followed. Only stamps are read.
+    nothing. A link to a folder under ``root`` is listed and never followed. A folder under ``root`` that can't
+    be read is listed as unreadable, and the rest are listed all the same; ``root`` itself raises. Only stamps are
+    read.
+
+    A recording with no stamp to read is taken to hold ``holds``, for a root of one source's folders (the logs'), or
+    else the source its top folder is named for (``nflmeta/...``), and stands under the stamp for one made at the
+    instant its name gives (`name_instant`), or due at ``now`` when its name gives none. When neither tells its
+    source, or its source's terms allow no recording at all, it's left to the source's rule by hand.
     """
     if not root.is_dir():
         return ()
-    return tuple(sorted(_walk(root, root, now), key=lambda due: due.path))
+    return tuple(sorted(_walk(root, root, now, holds), key=lambda due: due.path))
 
 
-def _walk(folder: Path, root: Path, now: datetime) -> Iterator[DueRecording]:
+def _walk(folder: Path, root: Path, now: datetime, holds: DataSource | None) -> Iterator[DueRecording]:
     name = PurePosixPath(folder.relative_to(root).as_posix())
     try:
         stamp = read_stamp(folder)
     except ValueError:
-        yield DueRecording(name, DueStatus.UNREADABLE)
+        if folder == root:
+            raise
+        yield _unread(name, DueStatus.UNREADABLE, now, holds)
         return
     if stamp is not None:
         yield DueRecording(name, stamp.status(now), stamp)
         return
-    children = sorted(folder.iterdir())
+    try:
+        children = sorted(folder.iterdir())
+    except FileNotFoundError:
+        return  # gone since its folder was listed: another sweep took it
+    except OSError:
+        if folder == root:
+            raise
+        yield _unread(name, DueStatus.UNREADABLE, now, holds)
+        return
     if not children:
         return  # an empty folder holds nothing: one the sweep emptied, say
-    if folder != root and not any(child.is_dir() for child in children):
-        yield DueRecording(name, DueStatus.UNSTAMPED)
+    if folder != root and not any(_is_folder(child) for child in children):
+        yield _unread(name, DueStatus.UNSTAMPED, now, holds)
         return
     for child in children:
         path = PurePosixPath(child.relative_to(root).as_posix())
-        if child.is_symlink():
+        try:
+            linked, nested = child.is_symlink(), child.is_dir()
+        except OSError:
+            yield _unread(path, DueStatus.UNREADABLE, now, holds)
+            continue
+        if linked:
             yield DueRecording(path, DueStatus.LINKED)
-        elif child.is_dir():
-            yield from _walk(child, root, now)
+        elif nested:
+            yield from _walk(child, root, now, holds)
         else:
-            yield DueRecording(path, DueStatus.UNSTAMPED)
+            yield _unread(path, DueStatus.UNSTAMPED, now, holds)
+
+
+def _is_folder(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:  # one that can't be looked at is listed on its own
+        return False
+
+
+def _unread(path: PurePosixPath, status: DueStatus, now: datetime, holds: DataSource | None) -> DueRecording:
+    """A recording with no stamp to read (``status``), under the stamp its place and its name give it, when they
+    tell its source; else with none, left by hand."""
+    source = holds if holds is not None else _named_source(path)
+    stamp = _given_stamp(source, name_instant(path.name), now) if source is not None else None
+    if stamp is None:
+        return DueRecording(path, status)
+    return DueRecording(path, stamp.status(now), stamp, unread=status)
+
+
+def _named_source(path: PurePosixPath) -> DataSource | None:
+    """The source a recording's top folder is named for, under a root of many sources; None for one at the top."""
+    if len(path.parts) < 2:
+        return None
+    try:
+        return DataSource(path.parts[0])
+    except ValueError:
+        return None
+
+
+def _given_stamp(source: DataSource, made: datetime | None, now: datetime) -> RetentionStamp | None:
+    """The stamp for a recording of ``source`` with none to read: made at ``made`` (its name's instant, and never
+    after ``now``), so due its source's retention later, or due at ``now`` when its name gives no instant. One its
+    source's terms allow keeping is kept. None for a source whose terms allow no recording: nothing of ours made it,
+    and it has no retention to date it by, so it's left by hand."""
+    rights = MANIFEST[source]
+    if rights.archive is Archive.NONE:
+        return None
+    if made is not None:
+        return retention_stamp(source, min(made, now))
+    return RetentionStamp(
+        source=source,
+        created=now,
+        archive=rights.archive,
+        delete_by=None if rights.archive is Archive.KEEP else now,
+        terms_read=rights.terms_read,
+    )
 
 
 # --- the expiry sweep -------------------------------------------------------------------------------------
@@ -706,7 +840,7 @@ class SweepAction(StrEnumMixin, str, Enum):
     """What the sweep did with a recording."""
 
     DELETED = "deleted"
-    KEPT = "kept"  # not due, kept by its terms, or not the sweep's to judge (unstamped, unreadable, a link)
+    KEPT = "kept"  # not due, kept by its terms, or not the sweep's to judge (a link, or no source it can tell)
     DELETE_FAILED = "delete failed"
 
 
@@ -733,21 +867,27 @@ class SweptRecording:
             mined += f" to {self.digest}"
         elif self.mining_failed is not None:
             mined += f" ({self.mining_failed})"
-        return f"{self.due.path}  {stamp.source}  {done}: due {_due(stamp.delete_by)}; {mined}"
+        return f"{self.due.path}  {stamp.source}  {self.due.given}{done}: due {_due(stamp.delete_by)}; {mined}"
+
+
+_UNREAD_KINDS = (DueStatus.UNSTAMPED, DueStatus.UNREADABLE, DueStatus.LINKED)
 
 
 @dataclass(frozen=True, slots=True)
 class SweepReport:
-    """What one sweep of a root did, recording by recording."""
+    """What one sweep of a root did, recording by recording; or, with ``failed``, that it couldn't sweep the root."""
 
     root: Path
     recordings: tuple[SweptRecording, ...]
+    failed: str | None = None  # what stopped the root's sweep, by its type, never its message
 
     def count(self, action: SweepAction) -> int:
         return sum(1 for swept in self.recordings if swept.action is action)
 
     def summary(self) -> str:
         """A line of counts for the root: what was deleted, kept, left to the user, and what failed."""
+        if self.failed is not None:
+            return f"swept {self.root}: couldn't sweep it ({self.failed})"
         by_hand = sum(1 for swept in self.recordings if swept.due.stamp is None)
         failed = self.count(SweepAction.DELETE_FAILED)
         mining = sum(1 for swept in self.recordings if swept.mining is Mining.FAILED)
@@ -758,8 +898,33 @@ class SweepReport:
             + (f", {mining} failed to mine" if mining else "")
         )
 
+    def unread(self) -> str | None:
+        """A line of counts for what the sweep found with no stamp to read, by kind (unstamped, unreadable, a link),
+        and how each went: dated by its name, undated (so due at once, or kept by its terms) or left by hand; None
+        when it found none. It names nothing."""
+        found = [swept.due for swept in self.recordings if swept.due.unread is not None or swept.due.stamp is None]
+        if not found:
+            return None
+        kinds = [due.unread if due.unread is not None else due.status for due in found]
+        given = [due for due in found if due.unread is not None]
+        named = sum(1 for due in given if name_instant(due.path.name) is not None)
+        listed = ", ".join(f"{kinds.count(kind)} {kind.value}" for kind in _UNREAD_KINDS if kind in kinds)
+        return (
+            f"found {listed} with no stamp to read: {named} dated by name, {len(given) - named} undated,"
+            f" {len(found) - len(given)} left by hand"
+        )
+
 
 _NO_MINERS: Mapping[DataSource, Miner] = MappingProxyType({})
+
+
+def remove_recording(path: Path) -> None:
+    """Delete a recording: a folder with all it holds, or a file lying beside folders. A link is only unlinked,
+    though the sweep never offers one."""
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
 
 
 def sweep_expired(
@@ -767,18 +932,20 @@ def sweep_expired(
     now: datetime,
     *,
     miners: Mapping[DataSource, Miner] = _NO_MINERS,
-    remove: Callable[[Path], None] = shutil.rmtree,
+    remove: Callable[[Path], None] = remove_recording,
+    holds: DataSource | None = None,
 ) -> SweepReport:
     """Delete each stamped recording under ``root`` past its delete-by at ``now``, offering it first to its
     source's miner in ``miners``; what was done with each recording.
 
     A miner's failure is reported and the recording deleted anyway, and one whose digest already exists isn't
-    mined again. A recording the sweep can't delete is reported and kept. Only stamps are read (a miner reads
-    what it mines), and only what ``remove`` is given is deleted: overdue stamped folders under ``root``, and
-    never a link or what it points to.
+    mined again. A recording the sweep can't delete is reported and kept. A recording with no stamp to read goes by
+    the stamp `recordings_due` gives it (``holds`` is the source of a root of one source's folders). Only stamps are
+    read (a miner reads what it mines), and only what ``remove`` is given is deleted: overdue recordings under
+    ``root``, and never a link or what it points to.
     """
     swept: list[SweptRecording] = []
-    for due in recordings_due(root, now):
+    for due in recordings_due(root, now, holds=holds):
         stamp = due.stamp
         if due.status is not DueStatus.OVERDUE or stamp is None:
             swept.append(SweptRecording(due, SweepAction.KEPT))

@@ -23,6 +23,7 @@ from omni.app.trace import DecisionTracer
 from omni.cards.factory import CardFactory
 from omni.core.clock import ClockReading, FakeClock, MonotonicTime
 from omni.core.enum import PanelProfile
+from omni.core.log_line import log_time
 from omni.core.time import DurationSeconds
 from omni.domain.contest import TeamGame
 from omni.events.baseball import LiveBaseballFeed
@@ -142,7 +143,7 @@ def test_a_shadow_whose_step_fails_is_stopped_once_and_the_board_paints_on() -> 
     assert sink.committed == 30 and all(painted.shown == first.shown for painted in later)  # three seconds on
     assert shadow.steps == [1] and all(not painted.stopped and not painted.shadows for painted in later)
     lines = _trace(first, *later)
-    clock = f"{_at(0).utc.astimezone(None):%H:%M:%S}"
+    clock = log_time(_at(0).utc)
     assert [line for line in lines if line.startswith("shadow")] == [
         f"shadow stopped {clock} omni-board-policy/5 over omni-board-policy/4: its step failed (RuntimeError: the"
         f" director's books don't balance) on input {first.generation} | its comparison is unusable from here; the"
@@ -244,7 +245,7 @@ def test_a_refresh_landing_between_the_cue_and_the_shadows_leaves_both_on_the_cu
 
 def test_a_shadow_whose_lines_can_t_be_written_is_written_no_more_and_the_trace_says_so_once() -> None:
     at = _at(5)
-    clock = f"{at.utc.astimezone(None):%H:%M:%S}"
+    clock = log_time(at.utc)
     broken = ShadowStep(PolicyName.BOARD_V5, PolicyName.BOARD_V4, decisions=(cast(Any, object()),))
     idle = LaneChange(ChangeKind.UP, _frame_segment(BoardFrame(FrameKind.IDLE, "nothing eligible"), at, revision=0), at)
     control = ShadowStep(PolicyName.BOARD_V4, changes=(idle,))  # another beside it, a replay's control

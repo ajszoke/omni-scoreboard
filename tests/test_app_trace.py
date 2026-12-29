@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import errno
 from datetime import datetime, timedelta, timezone
 
 from omni.app.loop import Painted, Presentation, Refresh
@@ -62,10 +63,13 @@ def test_a_refresh_is_written_when_the_source_changes_and_names_the_next_one() -
     refresh = _refresh()
     tracer.refreshed(refresh, took=timedelta(milliseconds=420), next_at=LATER)
     tracer.refreshed(dataclasses.replace(refresh, at=LATER), took=timedelta(0), next_at=LATER)  # no change
-    assert lines == ["refresh 23:00:00 in 0.4s: source fresh | next 23:00:12"]
+    assert lines == ["refresh 2026-06-17 23:00:00+00:00 in 0.4s: source fresh | next 2026-06-17 23:00:12+00:00"]
     stale = BoardHealth(source=SourceHealth.STALE, reason="no schedule for over 2m: down", held=2)
     tracer.refreshed(dataclasses.replace(refresh, health=stale), took=timedelta(0), next_at=None)
-    assert lines[-1] == "refresh 23:00:00 in 0.0s: source stale (no schedule for over 2m: down) | held 2 | next -"
+    assert (
+        lines[-1]
+        == "refresh 2026-06-17 23:00:00+00:00 in 0.0s: source stale (no schedule for over 2m: down) | held 2 | next -"
+    )
 
 
 def test_a_refresh_that_drops_a_game_or_a_play_is_always_written() -> None:
@@ -109,8 +113,8 @@ def test_a_final_revealed_is_written_with_when_its_game_ended_and_on_what_basis(
     tracer.refreshed(dataclasses.replace(refresh, pipeline=pipeline), took=timedelta(0), next_at=LATER)
     assert lines[1:] == [
         lines[0],
-        "  final: mlb:mlb_statsapi:g1:final ended 22:59:20 (its decisive play)",
-        "  final: mlb:mlb_statsapi:g2:final ended 23:00:00 (first seen final)",
+        "  final: mlb:mlb_statsapi:g1:final ended 2026-06-17 22:59:20+00:00 (its decisive play)",
+        "  final: mlb:mlb_statsapi:g2:final ended 2026-06-17 23:00:00+00:00 (first seen final)",
     ]
 
 
@@ -190,7 +194,7 @@ def test_a_board_note_is_written_when_the_paint_made_it() -> None:
     DecisionTracer(lines.append, timezone=timezone.utc).painted(
         Painted(at=LATER, shown=CardId("mlb:mlb_statsapi:g1:bigplay:g1:ab:3"), notes=(BoardNote.NO_BASE_CARD,))
     )
-    assert lines == ["note 23:00:12: no base card for the recovery turn"]
+    assert lines == ["note 2026-06-17 23:00:12+00:00: no base card for the recovery turn"]
 
 
 def test_a_card_going_up_names_why_and_how_its_teams_were_drawn() -> None:
@@ -200,7 +204,7 @@ def test_a_card_going_up_names_why_and_how_its_teams_were_drawn() -> None:
     tracer.painted(painted)
     assert painted.presented is not None and len(lines) == 1
     up = lines[0]
-    assert up.startswith(f"up 23:00:00: {painted.presented.card.raw} (rotation) | away base bar #")
+    assert up.startswith(f"up 2026-06-17 23:00:00+00:00: {painted.presented.card.raw} (rotation) | away base bar #")
     assert " meter #" in up and up.endswith("| contrast 4.5/25|20")
 
 
@@ -210,7 +214,7 @@ def test_a_card_without_two_team_rows_goes_up_without_a_treatment() -> None:
     assert painted.presented is not None
     presented = dataclasses.replace(painted.presented, card=CardId("golf:live"), treatment=None)
     DecisionTracer(lines.append, timezone=timezone.utc).painted(dataclasses.replace(painted, presented=presented))
-    assert lines[-1] == "up 23:00:00: golf:live (rotation)"
+    assert lines[-1] == "up 2026-06-17 23:00:00+00:00: golf:live (rotation)"
 
 
 def test_frames_downs_and_drops_are_written_with_their_reasons() -> None:
@@ -227,10 +231,10 @@ def test_frames_downs_and_drops_are_written_with_their_reasons() -> None:
     tracer.painted(Painted(at=T, shown=None, frame=FrameKind.HELD, changes=changes))
     card = painted.shown.raw if painted.shown is not None else "-"
     assert lines == [
-        "frame 23:00:00: held (2 games in the TV delay)",
-        f"down 23:00:00: {card} (ran its time, 12.0s)",
-        f"drop 23:00:00: {card} (no longer current)",
-        "drop 23:00:00: held (-)",
+        "frame 2026-06-17 23:00:00+00:00: held (2 games in the TV delay)",
+        f"down 2026-06-17 23:00:00+00:00: {card} (ran its time, 12.0s)",
+        f"drop 2026-06-17 23:00:00+00:00: {card} (no longer current)",
+        "drop 2026-06-17 23:00:00+00:00: held (-)",
     ]
 
 
@@ -242,7 +246,7 @@ def test_a_card_turning_stale_is_written_once() -> None:
     tracer.painted(stale)
     tracer.painted(dataclasses.replace(stale, stale=False))
     tracer.painted(stale)
-    assert lines == ["stale 23:00:12: mlb:live", "stale 23:00:12: mlb:live"]
+    assert lines == ["stale 2026-06-17 23:00:12+00:00: mlb:live", "stale 2026-06-17 23:00:12+00:00: mlb:live"]
 
 
 def test_a_paint_failure_is_written_when_it_starts_and_when_frames_commit_again() -> None:
@@ -262,6 +266,28 @@ def test_a_refresh_that_breaks_is_written() -> None:
     assert lines == ["refresh failed: RuntimeError: boom"]
 
 
+def test_a_line_the_disk_can_t_take_is_counted_and_dropped_and_the_next_written_says_how_many() -> None:
+    lines: list[str] = []
+    refusing = {"lines": True, "count": False}
+
+    def write(line: str) -> None:
+        if refusing["lines"] or (refusing["count"] and line.startswith("trace: ")):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        lines.append(line)
+
+    tracer = DecisionTracer(write, timezone=timezone.utc)
+    tracer.failed(RuntimeError("boom"))  # never raised: the thread tracing carries on
+    tracer.painted(Painted(at=T, shown=None, render_error="RenderDispatchError: no renderer"))  # the frame loop's
+    assert (tracer.unwritten, lines) == (2, [])
+    refusing.update(lines=False, count=True)
+    tracer.failed(RuntimeError("again"))  # written, though the count before it isn't
+    assert (tracer.unwritten, lines) == (2, ["refresh failed: RuntimeError: again"])
+    refusing["count"] = False
+    tracer.failed(RuntimeError("later"))
+    assert tracer.unwritten == 0
+    assert lines[1:] == ["trace: 2 lines couldn't be written", "refresh failed: RuntimeError: later"]
+
+
 def test_times_read_in_the_board_zone() -> None:
     from zoneinfo import ZoneInfo
 
@@ -269,7 +295,9 @@ def test_times_read_in_the_board_zone() -> None:
     DecisionTracer(lines.append, timezone=ZoneInfo("America/Denver")).refreshed(
         _refresh(), took=timedelta(0), next_at=datetime(2026, 6, 17, 23, 0, 12, tzinfo=timezone.utc)
     )
-    assert lines[0].startswith("refresh 17:00:00") and lines[0].endswith("next 17:00:12")
+    assert lines[0].startswith("refresh 2026-06-17 17:00:00-06:00") and lines[0].endswith(
+        "next 2026-06-17 17:00:12-06:00"
+    )
 
 
 def test_presentations_carry_the_queue_s_reason() -> None:
@@ -281,7 +309,7 @@ def test_games_with_no_feed_are_counted_and_a_card_up_without_its_presentation_s
     lines: list[str] = []
     tracer = DecisionTracer(lines.append, timezone=timezone.utc)
     tracer.refreshed(dataclasses.replace(_refresh(), health=BoardHealth(unfed=1)), took=timedelta(0), next_at=None)
-    assert lines == ["refresh 23:00:00 in 0.0s: source fresh | unfed 1 | next -"]
+    assert lines == ["refresh 2026-06-17 23:00:00+00:00 in 0.0s: source fresh | unfed 1 | next -"]
     painted = _first_paint()
     tracer.painted(dataclasses.replace(painted, presented=None))
-    assert lines[-1] == f"up 23:00:00: {painted.shown.raw if painted.shown is not None else '-'}"
+    assert lines[-1] == f"up 2026-06-17 23:00:00+00:00: {painted.shown.raw if painted.shown is not None else '-'}"

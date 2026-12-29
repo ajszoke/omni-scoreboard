@@ -31,6 +31,8 @@ counted, never kept.
   full log is <path>, deleted by <date>``, unstamped), what the run decides with (``versions: ...`` and ``config
   <digest>: ...``), a jump of the wall clock (``clock: the wall clock jumped ...``) and the wake after a sleep
   (``woke: ...``).
+- **2026-12-29** (`run_log.py` with `omni.core.log_line.log_time`): the 2026-11-19 lines, each stamp with its date
+  and its offset from UTC around the time of day (``2026-12-29 20:15:00-07:00``).
 
 **Reading a line.** `read_line` places a line by its shape, and keeps beside what the digest counts the same line
 in our own words (`RunnerLine.ours`): the shape's fixed words, our kinds, the clubs, the score, the period and the
@@ -40,8 +42,9 @@ kept]``. A line in our own words reads the same when read again, so `omni.teleme
 log of our own from it, and checks one.
 
 **Runs and nights.** Each run starts with the runner's own line (``omni.app.football: PIT @ CIN (game 1),
-quad_128x64, delay 0s``); the month's usage line just before it is that run's. Stamps carry no date: within a run, a
-stamp more than 12 hours behind the one before it crossed midnight, and a smaller step back is a wall-clock jump. A
+quad_128x64, delay 0s``); the month's usage line just before it is that run's. Only a stamp's time of day is read,
+dated or not: within a run, a stamp more than 12 hours behind the one before it crossed midnight, and a smaller step
+back is a wall-clock jump. A
 run starts a new night when its game differs from the run before, or its first stamp is earlier in the day than
 where the run before ended; nights are dated one day apart from ``first_date`` (`read_nights`).
 
@@ -226,7 +229,8 @@ _NIGHT_TWO = frozenset(
 _NIGHT_THREE = frozenset(
     {LineKind.QUOTA, LineKind.FULL_LOG, LineKind.VERSIONS, LineKind.CONFIG, LineKind.CLOCK_JUMP, LineKind.WOKE}
 )
-_STAMP = re.compile(r"(?P<h>\d{2}):(?P<m>\d{2}):(?P<s>\d{2})  (?P<body>.*)")
+# A line's stamp: its time of day, between its date and its offset from UTC in a line written since 2026-12-29.
+_STAMP = re.compile(r"(?:\d{4}-\d{2}-\d{2} )?(?P<h>\d{2}):(?P<m>\d{2}):(?P<s>\d{2})(?:[+-]\d{2}:\d{2})?  (?P<body>.*)")
 _CLUB = r"[A-Z]{2,3}|\[team\]"
 _GAME_ID = r"\d+|G\d+"  # NFLMeta's id for a game, or the ordinal a redacted log names it by
 _PLAY_ID = r"\d+|P\d+"  # and for a play-by-play row

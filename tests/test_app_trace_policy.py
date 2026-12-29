@@ -39,20 +39,25 @@ def test_a_promotion_in_a_mound_visit_is_written_with_its_value_bar_hold_cooldow
     run.on(18, visit)
     run.run(0, 31)
     assert _lines(run.notes) == [
-        "wait 23:00:00: mlb:mlb_statsapi:g01 play 9 r0 (holding) | bar 1.10 action",
-        "base 23:00:00 omni-board-policy/3: mlb:mlb_statsapi:g00:live (weighted) | G 0.400 proxy F 4.00 T 1.000"
+        "wait 2026-09-20 23:00:00+00:00: mlb:mlb_statsapi:g01 play 9 r0 (holding) | bar 1.10 action",
+        "base 2026-09-20 23:00:00+00:00 omni-board-policy/3: mlb:mlb_statsapi:g00:live (weighted) | G 0.400 proxy F"
+        " 4.00 T 1.000"
         " Q 0.500 | target 80.00% (league 100.00%, 80.00% within) | actual - | debt +0.00s (league +0.00s)"
         " | why: Braves: favorite",
-        "base 23:00:12 omni-board-policy/3: mlb:mlb_statsapi:g00:live (weighted, again) | G 0.400 proxy F 4.00"
+        "base 2026-09-20 23:00:12+00:00 omni-board-policy/3: mlb:mlb_statsapi:g00:live (weighted, again) | G 0.400"
+        " proxy F 4.00"
         " T 1.000 Q 0.500 | target 80.00% (league 100.00%, 80.00% within) | actual 100.00% | debt -2.40s"
         " (league +0.00s) | why: Braves: favorite",
-        "lease 23:00:18: opened mlb:mlb_statsapi:g00 mlb mound visit @ b1 | 36.0s left | 1 guest",
-        "promotion 23:00:18 omni-board-policy/3: mlb:mlb_statsapi:g01:bigplay:p1 (major) | I 1.200 late winner on"
-        " model | bar 0.85 micro_break | hold until 23:00:24 | cooldown until 23:01:18"
+        "lease 2026-09-20 23:00:18+00:00: opened mlb:mlb_statsapi:g00 mlb mound visit @ b1 | 36.0s left | 1 guest",
+        "promotion 2026-09-20 23:00:18+00:00 omni-board-policy/3: mlb:mlb_statsapi:g01:bigplay:p1 (major) | I 1.200"
+        " late winner on"
+        " model | bar 0.85 micro_break | hold until 2026-09-20 23:00:24+00:00 | cooldown until 2026-09-20"
+        " 23:01:18+00:00"
         " | guest of mlb:mlb_statsapi:g00 | why: Angels at D-backs: late winner; Braves in mound visit",
-        "guest 23:00:18: admitted mlb:mlb_statsapi:g01:bigplay:p1 in mlb:mlb_statsapi:g00",
-        "guest 23:00:30: refused mlb:mlb_statsapi:g01:live in mlb:mlb_statsapi:g00 (turns_spent)",
-        "base 23:00:30 omni-board-policy/3: mlb:mlb_statsapi:g00:live (return) | G 0.400 proxy F 4.00 T 1.000"
+        "guest 2026-09-20 23:00:18+00:00: admitted mlb:mlb_statsapi:g01:bigplay:p1 in mlb:mlb_statsapi:g00",
+        "guest 2026-09-20 23:00:30+00:00: refused mlb:mlb_statsapi:g01:live in mlb:mlb_statsapi:g00 (turns_spent)",
+        "base 2026-09-20 23:00:30+00:00 omni-board-policy/3: mlb:mlb_statsapi:g00:live (return) | G 0.400 proxy F 4.00"
+        " T 1.000"
         " Q 0.500 | target 80.00% (league 100.00%, 80.00% within) | actual 100.00% | debt -3.60s (league +0.00s)"
         " | why: Braves: favorite, back before its break ends",
     ]
@@ -70,17 +75,22 @@ def test_the_cap_and_a_result_in_a_favorite_s_break_are_written() -> None:
     run.run(68, 100)
     lines = _lines(run.notes)
     assert lines[2] == (
-        "card 23:01:08 omni-board-policy/3: mlb:mlb_statsapi:g02:final (result) | guest of mlb:mlb_statsapi:g00"
+        "card 2026-09-20 23:01:08+00:00 omni-board-policy/3: mlb:mlb_statsapi:g02:final (result) | guest of"
+        " mlb:mlb_statsapi:g00"
         " | why: Orioles at Red Sox: final; Braves in inning break"
     )
-    assert "cap 23:01:40: the non-base cap is reached; refused initial_result" not in lines  # four finals only
-    assert lines[-1].startswith("base 23:01:40 omni-board-policy/3: mlb:mlb_statsapi:g01:live (recovery)")
+    assert (
+        "cap 2026-09-20 23:01:40+00:00: the non-base cap is reached; refused initial_result" not in lines
+    )  # four finals only
+    assert lines[-1].startswith(
+        "base 2026-09-20 23:01:40+00:00 omni-board-policy/3: mlb:mlb_statsapi:g01:live (recovery)"
+    )
     capped = Run(favorites=Favorites())
     capped.stage(live(other), *(final(each, ended=-50 + 10 * index) for index, each in enumerate(slate[2:7])))
     capped.describe(facts(other, 0.4))
     capped.publish()
     capped.run(0, 32)
-    assert "cap 23:00:32: the non-base cap is reached; refused initial_result" in _lines(capped.notes)
+    assert "cap 2026-09-20 23:00:32+00:00: the non-base cap is reached; refused initial_result" in _lines(capped.notes)
 
 
 def test_an_unspent_cue_a_yield_and_lease_changes_are_written() -> None:
@@ -100,9 +110,9 @@ def test_an_unspent_cue_a_yield_and_lease_changes_are_written() -> None:
     run.publish()
     run.board.committed(cue, at(0.1))
     assert _lines(run.board.decisions()) == [
-        "lease 23:00:00: opened mlb:mlb_statsapi:g00 mlb mound visit @ b1 | 36.0s left | 1 guest",
-        "lease 23:00:00: revoked mlb:mlb_statsapi:g00 mlb mound visit @ b1",
-        "unspent 23:00:00: mlb:mlb_statsapi:g01:bigplay:p1 (break_over)",
+        "lease 2026-09-20 23:00:00+00:00: opened mlb:mlb_statsapi:g00 mlb mound visit @ b1 | 36.0s left | 1 guest",
+        "lease 2026-09-20 23:00:00+00:00: revoked mlb:mlb_statsapi:g00 mlb mound visit @ b1",
+        "unspent 2026-09-20 23:00:00+00:00: mlb:mlb_statsapi:g01:bigplay:p1 (break_over)",
     ]
 
     closing = Run()
@@ -127,8 +137,9 @@ def test_an_unspent_cue_a_yield_and_lease_changes_are_written() -> None:
     closing.on(90, inning_break)
     closing.on(104, resumed)
     closing.run(52, 108)
-    assert "yield 23:01:48: mlb:mlb_statsapi:g01:live (its host's break closed 23:01:44; aired 8.0s)" in _lines(
-        closing.notes
+    assert (
+        "yield 2026-09-20 23:01:48+00:00: mlb:mlb_statsapi:g01:live (its host's break closed 2026-09-20"
+        " 23:01:44+00:00; aired 8.0s)" in _lines(closing.notes)
     )
 
 
@@ -150,12 +161,14 @@ def test_leases_refused_ended_open_ended_and_provisional_are_written_with_their_
     run.publish()
     run.step(2)
     assert _lines([note for note in run.notes if isinstance(note, LeaseNote)]) == [
-        "lease 23:00:00: opened mlb:mlb_statsapi:g00 mlb inning break @ b1 | 115.0s left | any guests that fit"
+        "lease 2026-09-20 23:00:00+00:00: opened mlb:mlb_statsapi:g00 mlb inning break @ b1 | 115.0s left | any guests"
+        " that fit"
         " | provisional",
-        "lease 23:00:00: opened mlb:mlb_statsapi:g01 mlb review @ r | 48.0s left | 2 guests",
-        "lease 23:00:01: ended mlb:mlb_statsapi:g00 mlb inning break @ b1",
-        "lease 23:00:02: opened mlb:mlb_statsapi:g00 mlb weather @ w | open-ended | any guests that fit",
-        "lease 23:00:02: refused mlb:mlb_statsapi:g01 mlb mound visit @ v (inside_open_break)",
+        "lease 2026-09-20 23:00:00+00:00: opened mlb:mlb_statsapi:g01 mlb review @ r | 48.0s left | 2 guests",
+        "lease 2026-09-20 23:00:01+00:00: ended mlb:mlb_statsapi:g00 mlb inning break @ b1",
+        "lease 2026-09-20 23:00:02+00:00: opened mlb:mlb_statsapi:g00 mlb weather @ w | open-ended | any guests that"
+        " fit",
+        "lease 2026-09-20 23:00:02+00:00: refused mlb:mlb_statsapi:g01 mlb mound visit @ v (inside_open_break)",
     ]
 
 
@@ -169,16 +182,17 @@ def test_a_rescue_a_clamp_a_reminder_and_an_offer_kept_back_are_written() -> Non
     run.run(0, 48)
     lines = _lines(run.notes)
     assert lines[1] == (
-        "clamp 23:00:12: mlb:mlb_statsapi:g00 debt -1.09s held at -1.00s;"
+        "clamp 2026-09-20 23:00:12+00:00: mlb:mlb_statsapi:g00 debt -1.09s held at -1.00s;"
         " mlb:mlb_statsapi:g01 debt +1.09s held at +1.00s"
     )
     assert lines[-1] == (
-        "base 23:00:48 omni-board-policy/3: mlb:mlb_statsapi:g01:live (rescue) | G 0.000 proxy F 1.00 T 1.000"
+        "base 2026-09-20 23:00:48+00:00 omni-board-policy/3: mlb:mlb_statsapi:g01:live (rescue) | G 0.000 proxy F 1.00"
+        " T 1.000"
         " Q 0.500 | target 9.09% (league 100.00%, 9.09% within) | actual 0.00% | debt +1.00s (league +0.00s)"
         " | rescue 4/4 misses | why: Angels at D-backs: lopsided game, overdue for a turn"
     )
     league = ClampNote(at=at(60), clamps=(DebtClamp(League.NFL, None, 25.5, 24.0),))
-    assert _lines([league]) == ["clamp 23:01:00: nfl league debt +25.50s held at +24.00s"]
+    assert _lines([league]) == ["clamp 2026-09-20 23:01:00+00:00: nfl league debt +25.50s held at +24.00s"]
 
     slate = games(3)[1:]
     bid = big_play(slate[0], "bid")
@@ -189,7 +203,8 @@ def test_a_rescue_a_clamp_a_reminder_and_an_offer_kept_back_are_written() -> Non
     quiet.publish()
     quiet.step(0)
     assert _lines(quiet.notes) == [
-        "wait 23:00:00: mlb:mlb_statsapi:g02 play 3 r0 (not_in_view)",
-        "promotion 23:00:00 omni-board-policy/3: mlb:mlb_statsapi:g01:bigplay:bid (reminder) | I - | bar 0.35 open"
-        " | cooldown until 23:01:00 | why: Angels at D-backs: reminder; no favorite in action",
+        "wait 2026-09-20 23:00:00+00:00: mlb:mlb_statsapi:g02 play 3 r0 (not_in_view)",
+        "promotion 2026-09-20 23:00:00+00:00 omni-board-policy/3: mlb:mlb_statsapi:g01:bigplay:bid (reminder) | I - |"
+        " bar 0.35 open"
+        " | cooldown until 2026-09-20 23:01:00+00:00 | why: Angels at D-backs: reminder; no favorite in action",
     ]

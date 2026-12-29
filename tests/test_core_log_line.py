@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import errno
 import sys
 import threading
 import time
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from omni.core.log_line import log_line
+from omni.core.log_line import log_line, log_time, try_log
 
 
 class _Stream:
@@ -119,3 +122,26 @@ def test_lines_from_many_threads_at_once_never_run_together(monkeypatch: pytest.
     for t in range(threads):  # and each thread's lines in the order it wrote them
         mine = [line for line in lines if line.startswith(f"thread-{t}: ")]
         assert mine == [f"thread-{t}: line {n} of the trace" for n in range(each)]
+
+
+def test_a_time_is_named_with_its_date_and_offset_in_the_zone_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    at = datetime(2026, 12, 29, 3, 23, 45, 999_999, tzinfo=timezone.utc)
+    assert log_time(at, ZoneInfo("America/Denver")) == "2026-12-28 20:23:45-07:00"  # the zone's own date
+    assert log_time(at, timezone.utc) == "2026-12-29 03:23:45+00:00"
+    monkeypatch.setenv("TZ", "Asia/Kolkata")
+    time.tzset()
+    try:
+        assert log_time(at) == "2026-12-29 08:53:45+05:30"  # the host's zone when none is asked
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_a_line_that_can_t_be_written_is_dropped_and_the_caller_told() -> None:
+    lines: list[str] = []
+    assert try_log(lines.append, "written") and lines == ["written"]
+
+    def full(line: str) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    assert try_log(full, "lost") is False

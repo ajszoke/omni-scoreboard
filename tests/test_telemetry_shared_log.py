@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -169,6 +170,12 @@ def test_cards_decisions_refreshes_and_feed_notes_are_counted_in_our_own_words()
     written = json.dumps(counts)
     for named in (PHRASE, "40217", "20:0", "CAR", "C4CED4", "abc123", "pity"):
         assert named not in written
+
+
+def test_a_time_with_its_date_and_offset_reads_as_the_time_alone() -> None:
+    dated = [re.sub(r"^([a-z]+) (\d{2}:\d{2}:\d{2})([: ])", r"\1 2026-12-13 \2-07:00\3", line) for line in LOG]
+    assert sum(new != old for new, old in zip(dated, LOG)) > 10
+    assert mine_lines(dated) == mine_lines(LOG)
 
 
 def test_the_tracer_s_own_lines_are_all_known(tmp_path: Path) -> None:

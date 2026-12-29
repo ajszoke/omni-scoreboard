@@ -6,6 +6,7 @@ import builtins
 import importlib
 import io
 import json
+import os
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -36,8 +37,10 @@ from omni.providers.rights import (
     RetentionStamp,
     SourceRights,
     SweepAction,
+    name_instant,
     read_stamp,
     recordings_due,
+    remove_recording,
     retention_stamp,
     stamp_recording,
     sweep_expired,
@@ -48,6 +51,7 @@ from tools import recordings_due as due_tool
 
 REPO = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 11, 17, 21, 0, tzinfo=timezone.utc)
+_ROOTED = os.geteuid() == 0  # the superuser reads any folder, so one it can't read can't be made
 PROVIDER_PACKAGES = ("omni/providers", "cloud/market_service")
 
 
@@ -323,23 +327,171 @@ def _recordings(root: Path) -> None:
 def test_the_due_list_names_each_recording_with_its_source_and_delete_by_marking_the_overdue(tmp_path: Path) -> None:
     _recordings(tmp_path)
     due = recordings_due(tmp_path, NOW)
-    assert [(str(entry.path), entry.status) for entry in due] == [
-        ("balldontlie/nba/2026-11-16", DueStatus.KEPT),
-        ("balldontlie/nba/probe-20261116T200000Z.jsonl", DueStatus.UNSTAMPED),
-        ("nflmeta/2026-11-08-LAC-BAL", DueStatus.OVERDUE),  # what's under a stamped folder is its own
-        ("nflmeta/2026-11-15-PIT-CIN", DueStatus.UNSTAMPED),
-        ("nflmeta/2026-11-16-PIT-CIN", DueStatus.CURRENT),
-        ("nflmeta/broken", DueStatus.UNREADABLE),
+    assert [(str(entry.path), entry.status, entry.unread) for entry in due] == [
+        ("balldontlie/nba/2026-11-16", DueStatus.KEPT, None),
+        ("balldontlie/nba/probe-20261116T200000Z.jsonl", DueStatus.KEPT, DueStatus.UNSTAMPED),  # its terms: keep
+        ("nflmeta/2026-11-08-LAC-BAL", DueStatus.OVERDUE, None),  # what's under a stamped folder is its own
+        ("nflmeta/2026-11-15-PIT-CIN", DueStatus.CURRENT, DueStatus.UNSTAMPED),  # a week from its name's date
+        ("nflmeta/2026-11-16-PIT-CIN", DueStatus.CURRENT, None),
+        ("nflmeta/broken", DueStatus.OVERDUE, DueStatus.UNREADABLE),  # no date in its name: due at once
     ]
     assert [entry.line() for entry in due] == [
         "balldontlie/nba/2026-11-16  balldontlie  kept: its terms allow keeping",
-        "balldontlie/nba/probe-20261116T200000Z.jsonl  unstamped: follow the source's rule by hand",
+        "balldontlie/nba/probe-20261116T200000Z.jsonl  balldontlie  unstamped, undated; kept: its terms allow keeping",
         "nflmeta/2026-11-08-LAC-BAL  nflmeta  delete by 2026-11-15 21:00 UTC  OVERDUE",
-        "nflmeta/2026-11-15-PIT-CIN  unstamped: follow the source's rule by hand",
+        "nflmeta/2026-11-15-PIT-CIN  nflmeta  unstamped, dated by its name; delete by 2026-11-21 10:00 UTC",
         "nflmeta/2026-11-16-PIT-CIN  nflmeta  delete by 2026-11-23 21:00 UTC",
-        "nflmeta/broken  stamp unreadable: follow the source's rule by hand",
+        "nflmeta/broken  nflmeta  unreadable, undated; delete by 2026-11-17 21:00 UTC  OVERDUE",
     ]
     assert all((tmp_path / str(entry.path)).exists() for entry in due)  # nothing deleted
+
+
+@pytest.mark.parametrize(
+    ("name", "instant"),
+    [
+        ("2026-12-13T200005Z", datetime(2026, 12, 13, 20, 0, 5, tzinfo=timezone.utc)),  # the shared app's
+        (
+            "2026-11-15-AAA-BBB",
+            datetime(2026, 11, 14, 10, 0, tzinfo=timezone.utc),
+        ),  # a date: its first instant anywhere
+        ("2026-11-15", datetime(2026, 11, 14, 10, 0, tzinfo=timezone.utc)),
+        ("broken", None),
+        ("x2026-11-15", None),
+        ("2026-13-45-AAA-BBB", None),
+        ("2026-11-15T256000Z", None),
+    ],
+)
+def test_a_recording_s_name_says_when_it_was_made_never_later_than_it_was(name: str, instant: datetime | None) -> None:
+    assert name_instant(name) == instant
+
+
+@pytest.mark.skipif(_ROOTED, reason="the superuser reads any folder")
+def test_a_folder_that_can_t_be_read_is_listed_as_unreadable_and_the_rest_all_the_same(tmp_path: Path) -> None:
+    _recordings(tmp_path)
+    listless = tmp_path / "nflmeta" / "2026-11-10-AAA-BBB"  # its names can't be listed
+    (listless / "inner").mkdir(parents=True)
+    sealed = tmp_path / "nflmeta" / "2026-11-12-AAA-BBB"  # nor its stamp looked for
+    stamp_recording(sealed, DataSource.NFLMETA, NOW - timedelta(days=5))
+    (tmp_path / "nflmeta" / "2026-11-16-PIT-CIN" / RETENTION_FILE).chmod(0o000)  # a stamp that can't be opened
+    listless.chmod(0o300)
+    sealed.chmod(0o000)
+    try:
+        due = {str(entry.path): entry for entry in recordings_due(tmp_path, NOW)}
+    finally:
+        listless.chmod(0o700)
+        sealed.chmod(0o700)
+        (tmp_path / "nflmeta" / "2026-11-16-PIT-CIN" / RETENTION_FILE).chmod(0o644)
+    assert len(due) == 8
+    assert (due["nflmeta/2026-11-10-AAA-BBB"].status, due["nflmeta/2026-11-10-AAA-BBB"].unread) == (
+        DueStatus.OVERDUE,
+        DueStatus.UNREADABLE,
+    )
+    assert due["nflmeta/2026-11-12-AAA-BBB"].line() == (
+        "nflmeta/2026-11-12-AAA-BBB  nflmeta  unreadable, dated by its name; delete by 2026-11-18 10:00 UTC"
+    )
+    assert due["nflmeta/2026-11-16-PIT-CIN"].unread is DueStatus.UNREADABLE  # dated by its name instead
+    assert due["nflmeta/2026-11-08-LAC-BAL"].status is DueStatus.OVERDUE
+
+
+def test_a_folder_gone_while_it_s_listed_is_skipped_and_one_that_can_t_be_looked_at_is_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone = tmp_path / "nflmeta" / "2026-11-10-AAA-BBB"
+    (gone / "inner").mkdir(parents=True)
+    odd = tmp_path / "nflmeta" / "2026-11-11-AAA-BBB"
+    odd.mkdir()
+    (odd / "rows.jsonl").write_text("{}\n")
+    (odd / "odd").write_text("")
+    (tmp_path / "strange").write_text("")
+    real_iterdir, real_is_dir, real_is_symlink = Path.iterdir, Path.is_dir, Path.is_symlink
+
+    def iterdir(path: Path) -> object:
+        if path == gone:
+            raise FileNotFoundError(path)  # another sweep took it
+        return real_iterdir(path)
+
+    def is_dir(path: Path) -> bool:
+        if path.name == "odd":
+            raise PermissionError(path)
+        return real_is_dir(path)
+
+    def is_symlink(path: Path) -> bool:
+        if path.name == "strange":
+            raise PermissionError(path)
+        return real_is_symlink(path)
+
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+    monkeypatch.setattr(Path, "is_dir", is_dir)
+    monkeypatch.setattr(Path, "is_symlink", is_symlink)
+    due = recordings_due(tmp_path, NOW)
+    monkeypatch.undo()
+    assert [(str(entry.path), entry.status, entry.unread) for entry in due] == [
+        ("nflmeta/2026-11-11-AAA-BBB", DueStatus.OVERDUE, DueStatus.UNSTAMPED),  # what can't be looked at: no folder
+        ("strange", DueStatus.UNREADABLE, None),  # at the top, no source to tell: by hand
+    ]
+    assert due[1].line() == "strange  unreadable: follow the source's rule by hand"
+
+
+def test_a_recording_with_no_stamp_whose_source_can_t_be_told_or_allows_none_is_left_by_hand(tmp_path: Path) -> None:
+    for folder in ("loose", "misc/2026-11-01-AAA-BBB", "polymarket_us/2026-11-01-probe"):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / "rows.jsonl").write_text("{}\n")
+    report = sweep_expired(tmp_path, NOW)
+    assert [(str(swept.due.path), swept.due.status, swept.action) for swept in report.recordings] == [
+        ("loose", DueStatus.UNSTAMPED, SweepAction.KEPT),  # at the top: no source to tell
+        ("misc/2026-11-01-AAA-BBB", DueStatus.UNSTAMPED, SweepAction.KEPT),  # under no source's name
+        ("polymarket_us/2026-11-01-probe", DueStatus.UNSTAMPED, SweepAction.KEPT),  # its terms allow none: not ours
+    ]
+    assert report.summary() == (
+        f"swept {tmp_path}: 0 deleted, 3 kept (3 without a readable stamp, left to the source's rule by hand)"
+    )
+    assert report.unread() == "found 3 unstamped with no stamp to read: 0 dated by name, 0 undated, 3 left by hand"
+    assert all((tmp_path / folder).is_dir() for folder in ("loose", "misc", "polymarket_us"))
+
+
+def test_a_root_of_one_source_s_folders_dates_each_one_with_no_stamp_to_read_by_its_name(tmp_path: Path) -> None:
+    (tmp_path / "2026-11-01T120000Z").mkdir()
+    (tmp_path / "2026-11-01T120000Z" / "app.log").write_text("x\n")
+    (tmp_path / "stray.log").write_text("x\n")  # a file in the root: undated, due at once
+    report = sweep_expired(tmp_path, NOW, holds=DataSource.NFLMETA)
+    assert [(str(swept.due.path), swept.action) for swept in report.recordings] == [
+        ("2026-11-01T120000Z", SweepAction.DELETED),
+        ("stray.log", SweepAction.DELETED),
+    ]
+    assert list(tmp_path.iterdir()) == []
+    assert report.unread() == "found 2 unstamped with no stamp to read: 1 dated by name, 1 undated, 0 left by hand"
+    future = tmp_path / "2026-12-01T120000Z"  # named for a time ahead of the clock: made no later than now
+    future.mkdir()
+    (future / "app.log").write_text("x\n")
+    (due,) = recordings_due(tmp_path, NOW, holds=DataSource.NFLMETA)
+    assert due.stamp is not None and due.stamp.created == NOW and due.status is DueStatus.CURRENT
+
+
+def test_removing_a_recording_takes_a_folder_whole_a_file_and_only_a_link_itself(tmp_path: Path) -> None:
+    folder, file, target = tmp_path / "folder", tmp_path / "file", tmp_path / "target"
+    (folder / "inner").mkdir(parents=True)
+    file.write_text("x")
+    target.mkdir()
+    (tmp_path / "link").symlink_to(target, target_is_directory=True)
+    for path in (folder, file, tmp_path / "link"):
+        remove_recording(path)
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["target"]
+
+
+def test_a_stamp_is_written_whole_or_not_at_all(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "nflmeta" / "2026-11-15-AAA-BBB"
+
+    def fails(*args: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", fails)
+    with pytest.raises(OSError, match="No space"):
+        stamp_recording(folder, DataSource.NFLMETA, NOW)
+    monkeypatch.undo()
+    assert list(folder.iterdir()) == []  # neither a stamp cut short nor its draft
+    stamp = stamp_recording(folder, DataSource.NFLMETA, NOW)
+    assert read_stamp(folder) == stamp and [path.name for path in folder.iterdir()] == [RETENTION_FILE]
+    assert (folder / RETENTION_FILE).stat().st_mode & 0o777 == 0o644
 
 
 def test_a_missing_or_empty_recordings_folder_has_nothing_due(tmp_path: Path) -> None:
@@ -374,7 +526,7 @@ def test_the_due_tool_prints_names_and_stamps_and_never_reads_a_recording(
     monkeypatch.undo()
     out = capsys.readouterr().out
     assert "PROVIDER PLAY TEXT" not in out and "raw rows" not in out
-    assert out.splitlines()[-1] == f"6 recordings under {tmp_path}: 1 overdue, 3 without a readable stamp"
+    assert out.splitlines()[-1] == f"6 recordings under {tmp_path}: 2 overdue, 3 without a readable stamp"
     assert "nflmeta/2026-11-08-LAC-BAL  nflmeta  delete by 2026-11-15 21:00 UTC  OVERDUE" in out
     assert opened and all(Path(path).name == RETENTION_FILE for path in opened)
 
@@ -429,25 +581,34 @@ def test_the_sweep_mines_each_overdue_stamped_recording_then_deletes_it_and_keep
     report = sweep_expired(root, NOW, miners={DataSource.NFLMETA: miner})
     monkeypatch.undo()
     assert opened and all(Path(path).name == RETENTION_FILE for path in opened)  # only stamps were read
-    assert miner.mined == [("2026-11-08-LAC-BAL", DataSource.NFLMETA)]
+    assert miner.mined == [("2026-11-08-LAC-BAL", DataSource.NFLMETA), ("broken", DataSource.NFLMETA)]
     assert [(str(swept.due.path), swept.action, swept.mining) for swept in report.recordings] == [
         ("balldontlie/nba/2026-11-16", SweepAction.KEPT, None),  # its terms allow keeping
-        ("balldontlie/nba/probe-20261116T200000Z.jsonl", SweepAction.KEPT, None),  # unstamped: by hand
+        ("balldontlie/nba/probe-20261116T200000Z.jsonl", SweepAction.KEPT, None),  # unstamped, but its terms: keep
         ("nflmeta/2026-11-08-LAC-BAL", SweepAction.DELETED, Mining.MINED),
-        ("nflmeta/2026-11-15-PIT-CIN", SweepAction.KEPT, None),  # unstamped: by hand
+        ("nflmeta/2026-11-15-PIT-CIN", SweepAction.KEPT, None),  # unstamped: due a week from its name's date
         ("nflmeta/2026-11-16-PIT-CIN", SweepAction.KEPT, None),  # not due yet
-        ("nflmeta/broken", SweepAction.KEPT, None),  # a stamp that can't be read: by hand
+        ("nflmeta/broken", SweepAction.DELETED, Mining.MINED),  # a stamp that can't be read, and no date: due
     ]
-    assert not (root / "nflmeta" / "2026-11-08-LAC-BAL").exists()
+    assert not (root / "nflmeta" / "2026-11-08-LAC-BAL").exists() and not (root / "nflmeta" / "broken").exists()
     assert all((root / path).exists() for path in ("balldontlie/nba/2026-11-16", "nflmeta/2026-11-15-PIT-CIN"))
-    assert (root / "nflmeta" / "2026-11-16-PIT-CIN").is_dir() and (root / "nflmeta" / "broken").is_dir()
+    assert (root / "nflmeta" / "2026-11-16-PIT-CIN").is_dir()
     digest = tmp_path / "digests" / "2026-11-08-LAC-BAL.digest"
     assert report.recordings[2].line() == (
         f"nflmeta/2026-11-08-LAC-BAL  nflmeta  deleted: due 2026-11-15 21:00 UTC; mined to {digest}"
     )
-    assert report.recordings[3].line() == "nflmeta/2026-11-15-PIT-CIN  unstamped: follow the source's rule by hand"
+    assert report.recordings[3].line() == (
+        "nflmeta/2026-11-15-PIT-CIN  nflmeta  unstamped, dated by its name; delete by 2026-11-21 10:00 UTC"
+    )
+    assert report.recordings[5].line() == (
+        "nflmeta/broken  nflmeta  unreadable, undated; deleted: due 2026-11-17 21:00 UTC;"
+        f" mined to {tmp_path / 'digests' / 'broken.digest'}"
+    )
     assert report.summary() == (
-        f"swept {root}: 1 deleted, 5 kept (3 without a readable stamp, left to the source's rule by hand)"
+        f"swept {root}: 2 deleted, 4 kept (0 without a readable stamp, left to the source's rule by hand)"
+    )
+    assert report.unread() == (
+        "found 2 unstamped, 1 unreadable with no stamp to read: 1 dated by name, 2 undated, 0 left by hand"
     )
 
 
@@ -548,11 +709,17 @@ def test_the_due_tool_expires_each_root_it_s_given_printing_names_and_counts_onl
         out.splitlines()[-1]
         == f"swept {logs}: 1 deleted, 0 kept (0 without a readable stamp, left to the source's rule by hand)"
     )
-    assert f"swept {recordings}: 1 deleted, 5 kept" in out
-    assert miner.mined == [("2026-11-08-LAC-BAL", DataSource.NFLMETA), ("2026-11-09-PIT-CIN", DataSource.NFLMETA)]
+    assert f"swept {recordings}: 2 deleted, 4 kept" in out
+    assert f"expiry under {recordings}: found 2 unstamped, 1 unreadable with no stamp to read" in out
+    assert "nflmeta/2026-11-15-PIT-CIN" not in out  # what's kept is counted, not named
+    assert miner.mined == [
+        ("2026-11-08-LAC-BAL", DataSource.NFLMETA),
+        ("broken", DataSource.NFLMETA),
+        ("2026-11-09-PIT-CIN", DataSource.NFLMETA),
+    ]
     assert due_tool.main(["--root", str(recordings)], now=NOW) == 0  # the default still only lists
     assert capsys.readouterr().out.splitlines()[-1] == (
-        f"5 recordings under {recordings}: 0 overdue, 3 without a readable stamp"
+        f"4 recordings under {recordings}: 0 overdue, 2 without a readable stamp"
     )
     assert EXPIRY_ROOTS == (RECORDINGS, NFLMETA_RUN_LOGS, SHARED_LOGS) and set(MINERS) == {DataSource.NFLMETA}
     assert RECORDINGS == REPO / "build" / "recordings" and NFLMETA_RUN_LOGS == REPO / "build" / "logs" / "nflmeta"
@@ -571,7 +738,56 @@ def test_the_runner_s_expiry_logs_a_line_for_each_recording_deleted_under_both_i
     assert lines == [
         f"expiry under {recordings}: nflmeta/2026-11-08-LAC-BAL  nflmeta  deleted: due 2026-11-15 21:00 UTC;"
         f" mined to {tmp_path / 'd' / '2026-11-08-LAC-BAL.digest'}",
+        f"expiry under {recordings}: nflmeta/broken  nflmeta  unreadable, undated; deleted: due 2026-11-17 21:00 UTC;"
+        f" mined to {tmp_path / 'd' / 'broken.digest'}",
+        f"expiry under {recordings}: found 2 unstamped, 1 unreadable with no stamp to read: 1 dated by name,"
+        " 2 undated, 0 left by hand",
         f"expiry under {logs}: nflmeta/2026-11-09-PIT-CIN  nflmeta  deleted: due 2026-11-16 21:00 UTC;"
         f" mined to {tmp_path / 'd' / '2026-11-09-PIT-CIN.digest'}",
     ]
-    assert expire((recordings, logs), NOW, lines.append) and len(lines) == 2  # nothing more is due: no line
+    assert expire((recordings, logs), NOW, lines.append)  # nothing more is due: only the counts
+    assert lines[4:] == [
+        f"expiry under {recordings}: found 2 unstamped with no stamp to read: 1 dated by name, 1 undated,"
+        " 0 left by hand"
+    ]
+
+
+def test_the_due_tool_names_a_root_it_can_t_sweep_or_list_sweeps_the_rest_and_exits_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    looped, logs = tmp_path / "looped", tmp_path / "logs"
+    looped.symlink_to(looped)
+    folder = _overdue(logs, "2026-11-09-AAA-BBB")
+    assert due_tool.main(["--root", str(looped), "--root", str(logs), "--expire"], now=NOW, miners={}) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out == [
+        f"expiry under {looped}: couldn't sweep it (RuntimeError); the next sweep tries again",
+        f"expiry under {logs}: nflmeta/2026-11-09-AAA-BBB  nflmeta  deleted: due 2026-11-16 21:00 UTC; no miner",
+        f"swept {looped}: couldn't sweep it (RuntimeError)",
+        f"swept {logs}: 1 deleted, 0 kept (0 without a readable stamp, left to the source's rule by hand)",
+    ]
+    assert not folder.exists()
+    _overdue(logs, "2026-11-10-AAA-BBB")
+    assert due_tool.main(["--root", str(looped), "--root", str(logs)], now=NOW) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"{looped}: couldn't list it (RuntimeError)",
+        "nflmeta/2026-11-10-AAA-BBB  nflmeta  delete by 2026-11-16 21:00 UTC  OVERDUE",
+        f"1 recordings under {logs}: 1 overdue, 0 without a readable stamp",
+    ]
+
+
+@pytest.mark.skipif(_ROOTED, reason="the superuser deletes any folder")
+def test_the_due_tool_exits_1_when_a_recording_couldn_t_be_deleted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = _overdue(tmp_path, "2026-11-09-AAA-BBB")
+    folder.chmod(0o300)  # its names can't be listed, so it can't be emptied
+    try:
+        assert due_tool.main(["--root", str(tmp_path), "--expire"], now=NOW, miners={}) == 1
+    finally:
+        folder.chmod(0o700)
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"swept {tmp_path}: 0 deleted, 0 kept (0 without a readable stamp, left to the source's rule by hand),"
+        " 1 failed to delete"
+    )
+    assert folder.is_dir()

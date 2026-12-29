@@ -15,6 +15,7 @@ from omni.app.football_feed import GameFeed
 from omni.app.run_log import RUN_LOG_FILE, LogLine, RunLog, print_telemetry
 from omni.core.clock import FakeClock
 from omni.core.enum import PanelProfile
+from omni.core.log_line import log_time
 from omni.providers.nfl_teams import NflTeamRegistry
 from omni.providers.nflmeta import NFLMETA_SOURCE, NflMetaLiveProvider
 from omni.providers.rights import RETENTION_FILE, DataSource, read_stamp
@@ -33,7 +34,7 @@ def test_a_line_s_telemetry_is_printed_and_the_whole_line_kept_in_the_stamped_ru
     log(LogLine("  = routine play #7", f"  = RUSH +4 | J.Doe {PHRASE}"))
     log("feed answering again", at=T0)
     log.close()
-    stamp = f"{T0.astimezone():%H:%M:%S}  "
+    stamp = f"{log_time(T0)}  "
     assert printed == ["  = routine play #7", f"{stamp}feed answering again"]
     assert (folder / RUN_LOG_FILE).read_text().splitlines() == [
         f"  = RUSH +4 | J.Doe {PHRASE}",
