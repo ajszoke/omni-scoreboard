@@ -415,7 +415,7 @@ q'_g      = the favorite floor's projection (§3.4)
   bump moves share within the floor instead.
 - **No promotion, reminder or interrupt** reads the factor.
 
-**Traces.** The versions line ends `| shadow omni-board-policy/5 over omni-board-policy/4`, and each shadow line is
+**Traces.** The versions line carries `| shadow omni-board-policy/5 over omni-board-policy/4`, and each shadow line is
 marked `shadow`, once named with its base; a `shadow stopped` or `shadow untraced` line ends its comparison. A /5 base
 line adds its game's `RZ`, `b0`, `b_turn` and `b_mass`, and its league's target with every factor at 1. An `rz` line
 writes each change in a game's factor: why it's 1 if it is, `W_now`, `W_reference`, the signed and clamped points, the
@@ -654,27 +654,41 @@ is the versioned policy.
 - **The safe boundary:** on the decision thread, after one refresh returns and before the next starts.
   Never during a paint.
 - **One swap:** the new config is built and validated whole, then replaces the old as one value. A config
-  that fails validation leaves the old one in force, and the trace says why.
+  that fails validation leaves the old one in force.
 - **Carried over:** cooldowns, debt, the takeover total, break and halftime holds, on-air minimums, the
   poll plan's due times and the quota ledger. None restarts at the reload. A shorter delay never releases
   held state early: what's held keeps its release instant.
 - **At once:** a mute or blank. The muted contest's cards leave at the next paint, and a blank shows at once.
-- **The trace:** each run opens with a `versions` line (policy, config schema and digest, rules,
-  models, the code's commit) and a `config` line that renders the digested settings (`omni/app/versions.py`).
-  A reload will write both again, marked `reload <old digest>-><new digest>`.
+- **The trace:** each run's trace opens with a `versions` line (policy, config schema and digest, rules,
+  models, the shadow and its base when one runs, the code's commit, and any older setting read as today's) and a
+  `config` line that renders the digested settings (`omni/app/versions.py`). Each is written once a run: nothing
+  reloads config yet. An `ended` line closes the trace as the run ends (`omni/app/trace.py`): stopped or failed,
+  then counts alone, the frames drawn and confirmed and the cards put up. A trace without one was cut off (a kill,
+  a hard crash or a pulled plug), so what came after its last line is unknown.
 
-**The trace logs:**
-- the policy, config and model versions;
-- the source revision and confidence;
-- `G`, `F` and `T`;
-- the target and actual shares;
-- debt and rescue;
-- the event's score and bar;
-- the lease, hold and cooldown;
-- every refusal's reason.
+**The trace writes** (`omni/app/trace.py`; the decision lines only under /3 and /4, and under /5 in shadow, none
+under /1):
+- the policy, config and model versions, once a run;
+- the source's health (fresh, stale or offline, and why) on a refresh line, when it changes;
+- `G` (with what it rests on), `F` (marked primetime or preseason when that set it), `T` and `Q`, on each base line;
+- the target share, the league's and the share within it, and the actual share so far;
+- debt and the league's, any rescue, and each debt clamped at its limit;
+- a promoted card's `I` (its event and what that rests on) and its bar, with the bar's context;
+- each lease opened, revoked, ended, lapsed or superseded; a promotion's hold and cooldown;
+- refusals when they change, not each time they're weighed: a wait line when a candidate's reason or revision
+  changes; a guest refused when its reason changes; a cap line as the non-base cap starts binding, and again after
+  a base turn; and a lease refused, with its reason, the break's age and how that's known, and how much of its
+  ceiling had gone. A duplicate's refusal isn't written.
 
-**The "why this card" sentence:** one line, such as "Rockies: second favorite, close late game; Braves in
-inning break". It never reveals an embargoed candidate.
+**Not yet emitted**, and not promised:
+- a reload marker, or why a new config failed validation: there's no reload;
+- the source answer's revision, or the break evidence's confidence (explicit or inferred). A wait line names its
+  candidate's revision, and the versions line the code's commit, not the source's;
+- every option weighed: an option not chosen, a repeated wait or guest refusal, and a ladder refusal other than the
+  cap leave no line.
+
+**The "why this card" sentence:** the last field of each base, card and promotion line (`why: ...`), such as
+"Rockies: second favorite, close late game; Braves in inning break". It never reveals an embargoed candidate.
 
 ## 9. Reference numbers for acceptance
 

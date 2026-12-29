@@ -88,6 +88,7 @@ class AppLineKind(StrEnumMixin, str, Enum):
     STALE = "stale"
     INTERRUPTED = "interrupted"
     RESUMED = "resumed"
+    ENDED = "ended"
     FRAME = "frame"
     UP = "up"
     DOWN = "down"
@@ -125,6 +126,7 @@ _WORDS = {
         AppLineKind.STALE,
         AppLineKind.INTERRUPTED,
         AppLineKind.RESUMED,
+        AppLineKind.ENDED,
         AppLineKind.FRAME,
         AppLineKind.UP,
         AppLineKind.DOWN,

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from omni.app.app_log import APP_LOG_FILE
 from omni.app.loop import Painted, Refresh
-from omni.app.trace import DecisionTracer
+from omni.app.trace import DecisionTracer, RunEnd
 from omni.core.enum import PanelProfile
 from omni.providers.rights import DataSource, stamp_recording
 from omni.replay.harness import _drive, replay_versions
@@ -182,8 +182,10 @@ def test_the_tracer_s_own_lines_are_all_known(tmp_path: Path) -> None:
         tracer.painted(painted)
 
     _drive(slate(), quad, END, LAG, FAVORITES, BoardPolicy(), observe, every=None, draw=True)
+    tracer.ended(RunEnd.STOPPED, END)
     counts = mine_lines(lines)
     assert "other" not in counts["lines"] and counts["lines"]["up"] > 0 and counts["lines"]["refresh"] > 0
+    assert counts["lines"]["ended"] == 1
     assert sum(counts["cards"]["up_by_league"].values()) == counts["lines"]["up"]
     assert set(counts["cards"]["up_by_league"]) == {"mlb"}
 
