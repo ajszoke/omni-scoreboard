@@ -260,16 +260,18 @@ _ENTRIES = (
     SourceRights(
         source=DataSource.NFLMETA,
         terms_url="https://nflmeta.org/terms",
-        terms_read=date(2026, 11, 17),  # read 2026-11-17 (last updated 2026-09-19); SOURCES.md read 2026-11-15
-        display=Permission.ALLOWED,  # SOURCES.md: Free is personal, non-commercial; paid plans may display scores
-        cache=Permission.ALLOWED,  # SOURCES.md: "normal application caching", never a standing copy
-        archive=Archive.DIAGNOSIS,  # SOURCES.md: no standing copy, no systematic accumulation
+        terms_read=date(2026, 12, 28),  # read 2026-12-28 (last updated 2026-12-22); before, 2026-11-17 (09-19)
+        # read 2026-12-28: Free is "personal, non-commercial"; paid plans allow "displaying individual scores and
+        # statistics in your own application", and Builder is enough for commercial use
+        display=Permission.ALLOWED,
+        cache=Permission.ALLOWED,  # read 2026-12-28: "Normal application caching is permitted", no standing copy
+        archive=Archive.DIAGNOSIS,  # read 2026-12-28: no standing copy, no accumulating "the data systematically"
         retention=_NFLMETA_RETENTION,
-        train=Permission.DENIED,  # read 2026-11-17: "does not include model training or fine-tuning"
-        redistribute=Permission.DENIED,  # read 2026-11-17: no redistributing, republishing or reselling
-        attribution=None,  # read 2026-11-17: none of its own; material from nflverse carries nflverse's
-        on_termination=OnTermination.DELETE,  # SOURCES.md: termination doesn't entitle keeping; a breach deletes
-        key_shared=Permission.UNSTATED,  # read 2026-11-17: keys stay server-side and the holder answers for them
+        train=Permission.DENIED,  # read 2026-12-28: "does not include model training or fine-tuning"
+        redistribute=Permission.DENIED,  # read 2026-12-28: beyond "ordinary application displays", no redistributing
+        attribution=None,  # read 2026-12-28: none of its own; republished nflverse material follows nflverse's
+        on_termination=OnTermination.DELETE,  # read 2026-12-28: nothing kept after termination; delete any copy
+        key_shared=Permission.UNSTATED,  # read 2026-12-28: keys stay server-side; the holder answers for their use
         notes="No standing copy and no training; a recording is for a diagnosis, deleted within 7 days.",
         family_display=FamilyDisplay(
             allowed=True,
