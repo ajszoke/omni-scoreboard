@@ -30,6 +30,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
+from types import TracebackType
 
 from omni.app.background import Waking
 from omni.app.contest_store import ContestStore
@@ -73,7 +74,7 @@ from omni.app.quota import (
     nflmeta_billed,
 )
 from omni.app.supervisor import BackoffPolicy, ProviderSupervisor
-from omni.app.trace import DecisionTracer
+from omni.app.trace import DecisionTracer, RunEnd
 from omni.app.versions import Versions
 from omni.cards.factory import CardFactory
 from omni.core.clock import Clock, MonotonicTime, Pacer
@@ -116,6 +117,7 @@ __all__ = [
 
 _WARM_UP_PASSES = 3  # the slate, then its games' feeds, then a pass that can show them
 _REFRESH_AT_LEAST_EVERY = timedelta(seconds=5)  # for what changes with nothing to wake it (an answer expiring)
+_END_WAIT = 5.0  # seconds a refresh under way may take to finish as the run ends, so its lines come before the end's
 
 
 @dataclass(frozen=True, slots=True)
@@ -467,6 +469,25 @@ def paint_frame(loop: AppLoop, clock: Clock) -> Painted:
     return loop.paint(clock.read(), clock=clock)
 
 
+class _RunEnding:
+    """Ends the run's trace however the run ends: stops the refresher, giving one under way a few seconds to finish so
+    its lines come first, then writes the ended line, with how. What ended the run goes on up to the caller."""
+
+    def __init__(self, tracer: DecisionTracer, clock: Clock, refresher: Waking) -> None:
+        self._tracer = tracer
+        self._clock = clock
+        self._refresher = refresher
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(
+        self, kind: type[BaseException] | None, error: BaseException | None, traceback: TracebackType | None
+    ) -> None:
+        self._refresher.stop(_END_WAIT)
+        self._tracer.ended(RunEnd.of(error), self._clock.read().utc)
+
+
 def run_forever(
     loop: AppLoop,
     clock: Clock,
@@ -479,7 +500,8 @@ def run_forever(
 ) -> None:  # pragma: no cover - real-time loop
     """Refresh on a worker thread whenever there's reason to, and paint `fps` times a second here.
 
-    ``versions``, when given, opens the trace: what the run decides with."""
+    ``versions``, when given, opens the trace: what the run decides with. An ended line closes it, however the run
+    ends, short of the process being killed."""
     tracer = DecisionTracer(log, timezone=timezone)
     if versions is not None:
         tracer.versions(versions)
@@ -493,12 +515,13 @@ def run_forever(
         return deadline
 
     refresher = Waking("refresh", clock, refresh, at_least_every=_REFRESH_AT_LEAST_EVERY, on_error=tracer.failed)
-    if poller is not None:
-        warm_up(loop, poller, clock)
-        poller.listen(refresher.wake)
-        poller.start()
-    refresher.start()
-    frames = Pacer(clock, timedelta(seconds=1.0 / fps))
-    while True:
-        tracer.painted(paint_frame(loop, clock))
-        frames.wait()
+    with _RunEnding(tracer, clock, refresher):
+        if poller is not None:
+            warm_up(loop, poller, clock)
+            poller.listen(refresher.wake)
+            poller.start()
+        refresher.start()
+        frames = Pacer(clock, timedelta(seconds=1.0 / fps))
+        while True:
+            tracer.painted(paint_frame(loop, clock))
+            frames.wait()
