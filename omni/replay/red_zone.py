@@ -28,8 +28,19 @@ them is the factor. Each run names its base (`PacketRun.base`): `/4` unless it s
   factor and what held the rest at 1.
 
 **The guard** (`GUARD`, `BOARD_POLICY.md` §3.6): with a factor above 1 in the pool, the p95 of the per-league target
-change after the floor is at most 2 pp and its max at most 4 pp; and no game's longest wait under `/5` is more than one
-turn longer than under its base (no starvation regression in confirmed turns).
+change after the floor is at most 2 pp and its max at most 4 pp; and no game's longest wait under `/5` is more than
+12 s longer than under its base (`WAIT_ALLOWANCE`, pinned in seconds: no starvation regression in confirmed turns).
+
+**The verdict** (`judge`, `judge_packet`) is one of `GuardOutcome`'s, base by base. Before anything is compared, each
+material slate (`MATERIAL`: the pathologies that exercise the bump, each over the base it's judged on) must be in the
+packet over its base, with support (at least `MIN_SUPPORT` qualified red-zone moments) and a bump (a base decision
+with a factor above 1 in its pool); one that isn't makes the verdict INSUFFICIENT, so an empty or partial packet never
+reads as holding. Then the guard holds or fails over every run on that base. `/4`, the candidate's base, decides the
+packet; `/3` is judged beside it as a comparison and gates nothing, unless its own evidence falls short.
+
+What the packet can't certify: its synthetic games carry the season stage and the timeouts their scripts set, so a
+moment qualifies there on inputs the packet gives; and the mixed days' games, through the production spine, have no
+verified stage, so none of theirs qualify. The report says so whatever the verdict.
 
 `packet_report` writes it all as markdown, deterministically. NFLMeta's data is never read here: the mixed days and the
 pathologies are synthetic, and the model is the pinned nflfastR one.
@@ -42,6 +53,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from enum import Enum
 from types import MappingProxyType
 from typing import Any, Mapping
 
@@ -50,7 +62,7 @@ from omni.cards.base import CardId, CardKind, CardPriority, DedupeKey, DisplayTi
 from omni.cards.basketball import BasketballGameCardPayload
 from omni.cards.football import LiveFootballCardPayload
 from omni.core.clock import ClockReading, MonotonicTime
-from omni.core.enum import DisplayPriority, GameStatus, HomeAway, League, PanelProfile, SeasonStage
+from omni.core.enum import DisplayPriority, GameStatus, HomeAway, League, PanelProfile, SeasonStage, StrEnumMixin
 from omni.core.ids import LeagueScopedId, SourceRef
 from omni.core.time import DurationSeconds
 from omni.domain.basketball import BasketballGameState, BasketballPhase, BasketballSide, GameClock
@@ -82,19 +94,28 @@ from omni.tower.shadow import ShadowLane, ShadowStep
 __all__ = [
     "CANDIDATE",
     "GUARD",
+    "MATERIAL",
+    "MIN_SUPPORT",
     "SCENARIOS",
+    "WAIT_ALLOWANCE",
     "Guard",
+    "GuardOutcome",
+    "GuardVerdict",
     "MatchedRun",
+    "Material",
     "PacketKeeper",
     "PacketRun",
+    "PacketVerdict",
     "Scenario",
+    "Shortfall",
     "TargetChange",
+    "judge",
+    "judge_packet",
     "packet_report",
     "run_day",
     "run_scenario",
 ]
 
-_SLOT = 12.0  # seconds: a base turn
 _NOT_RED_ZONE = frozenset(
     {
         RedZoneMask.INTERVAL,
@@ -109,17 +130,53 @@ _NOT_RED_ZONE = frozenset(
 """What says a measured state isn't a red-zone snap at all: the rest are red-zone moments, qualified or not."""
 
 
+WAIT_ALLOWANCE = DurationSeconds(12)
+"""How much longer a game's longest wait under `/5` may run than under its base: a comparison tolerance frozen in
+seconds, never counted in turns, so a longer turn can't widen it."""
+
+MIN_SUPPORT = 1
+"""The fewest qualified red-zone moments a material slate needs: with none, no factor there could rise above 1."""
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Guard:
-    """The guard on the bump's league effect and on starvation, before /5 may reach a board."""
+    """The guard on the bump's league effect and on starvation, before /5 may reach a board, and the support each
+    material slate needs before it's judged at all."""
 
     p95: float = 0.02  # the 95th percentile of the per-league target change after the floor, with a bump in the pool
     max: float = 0.04
-    wait_slack: float = _SLOT  # seconds a game's longest wait under /5 may run past its base's
+    wait_allowance: DurationSeconds = WAIT_ALLOWANCE
+    support: int = MIN_SUPPORT
 
 
 GUARD = Guard()
 CANDIDATE = PolicyName.BOARD_V4  # the base `/5` is judged over: the owner's board's policy; another is a comparison
+
+
+class GuardOutcome(StrEnumMixin, str, Enum):
+    """What the guard says over one base's runs, or over the packet."""
+
+    HOLDS = "holds"
+    FAILS = "fails"
+    INSUFFICIENT = "insufficient"  # a material slate is missing, or lacks support or a bump: nothing was compared
+
+
+class Shortfall(StrEnumMixin, str, Enum):
+    """Why a material slate can't be judged."""
+
+    MISSING = "missing"  # no run of it in the packet
+    OTHER_BASE = "not over its base"  # run, but over another base than the one it's judged on
+    SUPPORT = "support below the minimum"  # fewer qualified red-zone moments than the guard needs
+    NO_BUMP = "no bump"  # no base decision with a factor above 1 in its pool
+
+
+@dataclass(frozen=True, slots=True)
+class Material:
+    """A slate the guard's verdict over ``base`` rests on: its run must be in the packet, over that base, with support
+    and a bump."""
+
+    name: str
+    base: PolicyName
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -333,9 +390,13 @@ class PacketRun:
         for game in self.candidate.games:
             before = self.control.game(game.contest)
             wait = before.longest_wait if before is not None else 0.0
-            if game.longest_wait > wait + guard.wait_slack:
+            if game.longest_wait > wait + guard.wait_allowance.value:
                 found.append((game.contest, wait, game.longest_wait))
         return tuple(found)
+
+    def support(self) -> int:
+        """How many of its red-zone moments qualified: what a bump here could rest on."""
+        return sum(1 for each in self.red_zone() if each.qualifies)
 
 
 # --- the committed mixed days -------------------------------------------------------------------------------------
@@ -700,7 +761,8 @@ def _drive(run: MatchedRun, game: TeamGame, at: float, snaps: Sequence[FootballG
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Scenario:
     """A synthetic pathology: its name, what it exercises, the favorites, its length and its script; the board's
-    policy, which `/5` layers over, and when its clock starts."""
+    policy, which `/5` layers over, and when its clock starts. A material one exercises the bump, so the guard's
+    verdict over its policy needs it (`MATERIAL`); one that isn't shows the factor held at 1."""
 
     name: str
     description: str
@@ -709,6 +771,7 @@ class Scenario:
     script: Callable[[MatchedRun], None]
     policy: PolicyName = PolicyName.BOARD_V4
     origin: datetime = _T0
+    material: bool = True
 
 
 def run_scenario(scenario: Scenario) -> PacketRun:
@@ -1005,6 +1068,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         favorites=_NO_FAVORITES,
         length=600.0,
         script=_kept_out,
+        material=False,  # every one of its snaps is kept at 1: no bump to judge
     ),
     Scenario(
         name="a late correction",
@@ -1032,16 +1096,158 @@ SCENARIOS: tuple[Scenario, ...] = (
     ),
 )
 
+MATERIAL: tuple[Material, ...] = tuple(
+    Material(scenario.name, scenario.policy) for scenario in SCENARIOS if scenario.material
+)
+"""The slates the guard's verdict rests on, each over the base it's judged on: the pathologies that exercise the bump.
+The mixed days aren't among them: their games have no verified stage, so nothing there qualifies."""
+
+
+# --- the verdict ----------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GuardVerdict:
+    """The guard over one base: insufficient, with nothing compared, unless every material slate over it is in the
+    packet with support and a bump; then it holds or fails over every run on that base, material or not.
+
+    Compared, it keeps the absolute league changes with a bump in the pool, after the floor (``bumped``) and before it
+    (``before``), and at every `/5` base decision (``every``); and each game that waited longer under `/5` than the
+    guard allows (``starved``)."""
+
+    base: PolicyName
+    outcome: GuardOutcome
+    runs: tuple[PacketRun, ...]  # every run over the base
+    material: tuple[str, ...]  # the slates over it the verdict rests on
+    guard: Guard = GUARD
+    shortfalls: tuple[tuple[str, Shortfall], ...] = ()  # what each material slate lacks, when one lacks anything
+    bumped: tuple[float, ...] = ()
+    before: tuple[float, ...] = ()
+    every: tuple[float, ...] = ()
+    starved: tuple[tuple[str, LeagueScopedId, float, float], ...] = ()
+
+    @property
+    def compared(self) -> bool:
+        """Whether its evidence sufficed, so the guard was compared at all."""
+        return self.outcome is not GuardOutcome.INSUFFICIENT
+
+    def words(self) -> str:
+        """The outcome in bold, and what fell short when nothing was compared."""
+        said = f"**{self.outcome}**"
+        return said if self.compared else f"{said}, nothing compared: {self.lacking()}"
+
+    def lacking(self) -> str:
+        """What kept the guard from being compared, slate by slate."""
+        if not self.material:
+            return "no material slate is judged over it"
+        return "; ".join(f"{name}: {shortfall}" for name, shortfall in self.shortfalls)
+
+    def changes(self) -> str:
+        """The league changes in words, once compared."""
+        return (
+            f"p95 {_pp(_p95(self.bumped))}, max {_pp(max(self.bumped))} over {len(self.bumped)} league-decisions;"
+            f" before the floor, max {_pp(max(self.before))}"
+        )
+
+    def waits(self) -> str:
+        """The games that waited longer, in words."""
+        allowance = self.guard.wait_allowance.value
+        return f"{len(self.starved)} game(s) waited longer under `/5` by more than {allowance} s" + "".join(
+            f"; {name}: {contest} {old:.1f} s -> {new:.1f} s" for name, contest, old, new in self.starved
+        )
+
+
+def judge(
+    runs: Sequence[PacketRun], base: PolicyName, *, material: Sequence[Material] = MATERIAL, guard: Guard = GUARD
+) -> GuardVerdict:
+    """The guard over ``base`` from ``runs``: first each material slate judged on it, and only when every one is there
+    over it with support and a bump, the comparison, over every run on it."""
+    over = tuple(run for run in runs if run.base is base)
+    needed = tuple(slate.name for slate in material if slate.base is base)
+    shortfalls = tuple((name, short) for name in needed for short in _shortfalls(runs, name, base, guard))
+    if shortfalls or not needed:
+        return GuardVerdict(
+            base=base,
+            outcome=GuardOutcome.INSUFFICIENT,
+            runs=over,
+            material=needed,
+            guard=guard,
+            shortfalls=shortfalls,
+        )
+    bumped = tuple(abs(change.after) for run in over for change in run.bumped())
+    starved = tuple((run.name, *found) for run in over for found in run.starved(guard))
+    within = _p95(bumped) <= guard.p95 and max(bumped) <= guard.max  # every material slate has a bump: never empty
+    return GuardVerdict(
+        base=base,
+        outcome=GuardOutcome.HOLDS if within and not starved else GuardOutcome.FAILS,
+        runs=over,
+        material=needed,
+        guard=guard,
+        bumped=bumped,
+        before=tuple(abs(change.before) for run in over for change in run.bumped()),
+        every=tuple(abs(change.after) for run in over for change in run.changes),
+        starved=starved,
+    )
+
+
+def _shortfalls(runs: Sequence[PacketRun], name: str, base: PolicyName, guard: Guard) -> tuple[Shortfall, ...]:
+    """What keeps the material slate ``name`` from being judged over ``base``: nothing, when it can be."""
+    run = next((each for each in runs if each.name == name and each.base is base), None)
+    if run is None:
+        return (Shortfall.OTHER_BASE if any(each.name == name for each in runs) else Shortfall.MISSING,)
+    short = (Shortfall.SUPPORT,) if run.support() < guard.support else ()
+    return short + (() if run.bumped() else (Shortfall.NO_BUMP,))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PacketVerdict:
+    """The packet's verdicts: over the candidate's base; over each other base a material slate is judged on, as a
+    comparison; and the bases runs are over that none is, which aren't judged."""
+
+    candidate: GuardVerdict
+    comparisons: tuple[GuardVerdict, ...] = ()
+    unjudged: tuple[PolicyName, ...] = ()
+
+    @property
+    def outcome(self) -> GuardOutcome:
+        """Insufficient when any judged base's evidence falls short; else the candidate's. A comparison's own result
+        gates nothing: `/5` over another base never drives a board."""
+        if any(not each.compared for each in (self.candidate, *self.comparisons)):
+            return GuardOutcome.INSUFFICIENT
+        return self.candidate.outcome
+
+    def summary(self) -> str:
+        """The verdict in plain words, after "the packet": which way it went and over which base, or what fell
+        short."""
+        if self.outcome is not GuardOutcome.INSUFFICIENT:
+            return f"{self.outcome}: the guard {self.outcome} over {_short(self.candidate.base)}, the candidate's base"
+        short = [each for each in (self.candidate, *self.comparisons) if not each.compared]
+        return f"is {self.outcome}: nothing compared over " + "; nor over ".join(
+            f"{_short(each.base)} ({each.lacking()})" for each in short
+        )
+
+
+def judge_packet(
+    runs: Sequence[PacketRun], *, material: Sequence[Material] = MATERIAL, guard: Guard = GUARD
+) -> PacketVerdict:
+    """Every base the packet claims, judged: the candidate's (`CANDIDATE`) whatever the runs, and each other base a
+    material slate is judged on; any other base runs are over isn't judged."""
+    others = sorted({slate.base for slate in material} - {CANDIDATE}, key=lambda policy: policy.value)
+    judged = {CANDIDATE, *others}
+    return PacketVerdict(
+        candidate=judge(runs, CANDIDATE, material=material, guard=guard),
+        comparisons=tuple(judge(runs, base, material=material, guard=guard) for base in others),
+        unjudged=tuple(sorted({run.base for run in runs} - judged, key=lambda policy: policy.value)),
+    )
+
 
 # --- the report -----------------------------------------------------------------------------------------------------
 
 
 def _p95(values: Sequence[float]) -> float:
-    """The 95th percentile by nearest rank; 0 for none."""
-    if not values:
-        return 0.0
+    """The 95th percentile of one value or more, by nearest rank."""
     ordered = sorted(values)
-    return ordered[max(math.ceil(0.95 * len(ordered)) - 1, 0)]
+    return ordered[math.ceil(0.95 * len(ordered)) - 1]
 
 
 def _pp(value: float) -> str:
@@ -1057,60 +1263,23 @@ def _short(policy: PolicyName) -> str:
     return "/" + str(policy).rsplit("/", 1)[1]
 
 
-@dataclass(frozen=True, slots=True)
-class _Verdict:
-    """The guard over a group of runs: the league changes with a bump in the pool, after the floor and before it, every
-    `/5` base decision's, and each game that waited longer under `/5` by more than the guard allows."""
-
-    bumped: tuple[float, ...]
-    before: tuple[float, ...]
-    every: tuple[float, ...]
-    starved: tuple[tuple[str, LeagueScopedId, float, float], ...]
-    guard: Guard
-
-    @classmethod
-    def of(cls, runs: Sequence[PacketRun], guard: Guard) -> _Verdict:
-        return cls(
-            bumped=tuple(abs(change.after) for run in runs for change in run.bumped()),
-            before=tuple(abs(change.before) for run in runs for change in run.bumped()),
-            every=tuple(abs(change.after) for run in runs for change in run.changes),
-            starved=tuple((run.name, *found) for run in runs for found in run.starved(guard)),
-            guard=guard,
-        )
-
-    @property
-    def holds(self) -> bool:
-        guard = self.guard
-        within = _p95(self.bumped) <= guard.p95 and max(self.bumped, default=0.0) <= guard.max
-        return within and not self.starved
-
-    def words(self) -> str:
-        """``holds`` or ``fails``, in bold."""
-        return f"**{'holds' if self.holds else 'fails'}**"
-
-    def changes(self) -> str:
-        """The league changes in words."""
-        return (
-            f"p95 {_pp(_p95(self.bumped))}, max {_pp(max(self.bumped, default=0.0))} over {len(self.bumped)}"
-            f" league-decisions; before the floor, max {_pp(max(self.before, default=0.0))}"
-        )
-
-    def waits(self) -> str:
-        """The games that waited longer, in words."""
-        return f"{len(self.starved)} game(s) waited longer under `/5` by more than a turn" + "".join(
-            f"; {name}: {contest} {old:.1f} s -> {new:.1f} s" for name, contest, old, new in self.starved
-        )
+def _names(runs: Iterable[PacketRun]) -> str:
+    return ", ".join(run.name for run in runs) or "no run"
 
 
-def packet_report(days: Sequence[PacketRun], scenarios: Sequence[PacketRun], *, guard: Guard = GUARD) -> str:
-    """The packet as a markdown page, deterministically. The headline judges the runs over `CANDIDATE`, `/5` as it
-    would run on the owner's board; the runs over any other base are a comparison, each base judged on its own."""
+def packet_report(
+    days: Sequence[PacketRun],
+    scenarios: Sequence[PacketRun],
+    *,
+    guard: Guard = GUARD,
+    material: Sequence[Material] = MATERIAL,
+) -> str:
+    """The packet as a markdown page, deterministically: its verdict (`judge_packet`), then each run. The headline
+    judges the runs over `CANDIDATE`, `/5` as it would run on the owner's board; each other base a material slate is
+    judged on is a comparison, judged on its own; and a base runs are over that none is, the page says, isn't
+    judged."""
     runs = (*days, *scenarios)
-    judged = [run for run in runs if run.base is CANDIDATE]
-    verdict = _Verdict.of(judged, guard)
-    moments = [each for run in judged for each in run.red_zone()]
-    qualified = sum(1 for each in moments if each.qualifies)
-    others = sorted({run.base for run in runs} - {CANDIDATE}, key=lambda policy: policy.value)
+    verdict = judge_packet(runs, material=material, guard=guard)
     lines = [
         "# The red-zone shadow packet: omni-board-policy/5 against the board's own policy",
         "",
@@ -1136,41 +1305,19 @@ def packet_report(days: Sequence[PacketRun], scenarios: Sequence[PacketRun], *, 
         "",
         "## Headline",
         "",
-        f"- **The guard** (p95 ≤ {_pp(guard.p95)}, max ≤ {_pp(guard.max)} per-league target change after the floor"
-        f" with a bump in the pool; no game's longest wait more than {guard.wait_slack:.0f} s longer under `/5` than"
-        f" under its base), over the {len(judged)} runs on `{_short(CANDIDATE)}`: {verdict.words()}.",
-        f"- **Per-league target change after the floor**, with a factor above 1 in the pool: {verdict.changes()}."
-        f" Over every `/5` base decision: p95 {_pp(_p95(verdict.every))} over {len(verdict.every)}.",
-        (
-            f"- **Red-zone moments** (a released scrimmage down 1 to 20 yards from the goal): {len(moments)}"
-            f" released, {qualified} qualified ({qualified / len(moments):.0%})."
-            if moments
-            else "- **Red-zone moments:** none."
-        ),
-        f"- **Starvation:** {verdict.waits()}.",
-    ]
-    for base in others:
-        compared = [run for run in runs if run.base is base]
-        other = _Verdict.of(compared, guard)
-        lines.append(
-            f"- **Over `{_short(base)}`, for comparison** ({', '.join(run.name for run in compared)}): the guard"
-            f" {other.words()}. Target change after the floor: {other.changes()}. Starvation: {other.waits()}."
-        )
-    lines += [
+        *_headline(verdict, days, runs, material),
         "",
         "| Run | Base | Seconds | Red-zone moments | Qualified | Bumped decisions | p95 after floor |"
         " Max after floor | Max before floor | Longest wait, base | Longest wait /5 |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for run in runs:
-        changes = [abs(change.after) for change in run.bumped()]
-        red = run.red_zone()
+        bumped = run.bumped()
+        after, before = [abs(change.after) for change in bumped], [abs(change.before) for change in bumped]
         lines.append(
-            f"| {run.name} | `{_short(run.base)}` | {run.seconds:.0f} | {len(red)}"
-            f" | {sum(1 for each in red if each.qualifies)}"
-            f" | {len({change.at for change in run.bumped()})} | {_pp(_p95(changes))}"
-            f" | {_pp(max(changes, default=0.0))}"
-            f" | {_pp(max((abs(change.before) for change in run.bumped()), default=0.0))}"
+            f"| {run.name} | `{_short(run.base)}` | {run.seconds:.0f} | {len(run.red_zone())} | {run.support()}"
+            f" | {len({change.at for change in bumped})} | {_pp(_p95(after)) if after else '-'}"
+            f" | {_pp(max(after)) if after else '-'} | {_pp(max(before)) if before else '-'}"
             f" | {max((game.longest_wait for game in run.control.games), default=0.0):.1f} s"
             f" | {max((game.longest_wait for game in run.candidate.games), default=0.0):.1f} s |"
         )
@@ -1182,12 +1329,90 @@ def packet_report(days: Sequence[PacketRun], scenarios: Sequence[PacketRun], *, 
     return "\n".join(lines)
 
 
-def _run_section(run: PacketRun) -> list[str]:
-    masks = Counter(
-        each.mask.value + (f": {each.detail.value}" if each.detail is not None else "")
-        for each in run.red_zone()
-        if each.mask is not None
+def _headline(
+    verdict: PacketVerdict, days: Sequence[PacketRun], runs: Sequence[PacketRun], material: Sequence[Material]
+) -> list[str]:
+    """The verdict, base by base, what isn't material or judged, and what the packet can't certify."""
+    candidate, guard = verdict.candidate, verdict.candidate.guard
+    moments = [each for run in candidate.runs for each in run.red_zone()]
+    qualified = sum(1 for each in moments if each.qualifies)
+    if verdict.outcome is GuardOutcome.INSUFFICIENT:
+        packet = f"**{verdict.outcome}**: over a judged base whose evidence falls short, nothing is compared."
+    else:
+        packet = (
+            f"**{verdict.outcome}**, as the guard over `{_short(candidate.base)}`, the candidate's base, does; a"
+            " comparison gates nothing, since `/5` over another base never drives a board."
+        )
+    lines = [
+        f"- **The packet:** {packet}",
+        f"- **The guard** (p95 ≤ {_pp(guard.p95)}, max ≤ {_pp(guard.max)} per-league target change after the floor"
+        f" with a bump in the pool; no game's longest wait more than {guard.wait_allowance.value} s longer under `/5`"
+        f" than under its base; compared only once each material slate is there over its base with at least"
+        f" {guard.support} qualified red-zone moment and a bump), over the {len(candidate.runs)} runs on"
+        f" `{_short(candidate.base)}` and its {len(candidate.material)} material slates: {candidate.words()}.",
+    ]
+    if candidate.compared:
+        lines.append(
+            f"- **Per-league target change after the floor**, with a factor above 1 in the pool: {candidate.changes()}."
+            f" Over every `/5` base decision: p95 {_pp(_p95(candidate.every))} over {len(candidate.every)}."
+        )
+    lines.append(
+        f"- **Red-zone moments** (a released scrimmage down 1 to 20 yards from the goal): {len(moments)}"
+        f" released, {qualified} qualified ({qualified / len(moments):.0%})."
+        if moments
+        else "- **Red-zone moments:** none."
     )
+    if candidate.compared:
+        lines.append(f"- **Starvation:** {candidate.waits()}.")
+    for other in verdict.comparisons:
+        said = (
+            f"- **Over `{_short(other.base)}`, for comparison** ({_names(other.runs)}; {len(other.material)}"
+            f" material): the guard {'' if other.compared else 'is '}{other.words()}."
+        )
+        lines.append(
+            said + f" Target change after the floor: {other.changes()}. Starvation: {other.waits()}."
+            if other.compared
+            else said
+        )
+    for base in verdict.unjudged:
+        lines.append(
+            f"- **Over `{_short(base)}`: not judged**, as no material slate is judged on it"
+            f" ({_names(run for run in runs if run.base is base)})."
+        )
+    aside = [run for run in runs if run.base not in verdict.unjudged and Material(run.name, run.base) not in material]
+    if aside:
+        lines.append(
+            "- **Not material**, though their turns count over their base: "
+            + ", ".join(
+                f"{run.name} ({run.support()} of {len(run.red_zone())} red-zone moments qualified)" for run in aside
+            )
+            + "."
+        )
+    spine = [each for run in days for each in run.red_zone()]
+    masks = Counter(_masked(each) for each in spine if each.mask is not None)
+    shown = (
+        f"{len(spine)}, {sum(1 for each in spine if each.qualifies)} qualified"
+        + (f" ({_counts(masks)})" if masks else "")
+        if spine
+        else "none"
+    )
+    lines.append(
+        "- **Not certified: season stage and timeouts.** A synthetic slate's games carry the season stage and the"
+        " timeouts its script sets, so a moment qualifies there on inputs the packet gives, not on evidence it shows."
+        f" Through the production spine, the committed days' red-zone moments: {shown}. A verified stage and current"
+        " timeout counts stay a gate before `/5` may drive a board."
+    )
+    return lines
+
+
+def _masked(moment: RedZoneOpportunity) -> str:
+    """Why a red-zone moment didn't qualify: its mask, and the model's own reason when it gave one."""
+    assert moment.mask is not None  # a moment that didn't qualify says why
+    return f"{moment.mask.value}" + (f": {moment.detail.value}" if moment.detail is not None else "")
+
+
+def _run_section(run: PacketRun) -> list[str]:
+    masks = Counter(_masked(each) for each in run.red_zone() if each.mask is not None)
     leagues = sorted(set(run.control.leagues) | set(run.candidate.leagues), key=lambda league: league.value)
     base = f"`{_short(run.base)}`"
     lines = [

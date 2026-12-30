@@ -126,6 +126,19 @@ def test_attributions_are_carried_as_required() -> None:
     assert fastrmodels.redistribute.granted and "MIT" in fastrmodels.family_display.why
 
 
+def test_nba_com_s_team_pages_are_read_for_the_owner_s_board_alone_and_never_kept_past_the_day() -> None:
+    nba_com = MANIFEST[DataSource.NBA_COM]
+    assert (nba_com.terms_url, nba_com.terms_read) == ("https://www.nba.com/termsofuse", date(2026, 12, 28))
+    assert nba_com.display.granted and nba_com.archive is Archive.NONE and nba_com.key_shared is None
+    assert not nba_com.redistribute.granted and not nba_com.train.granted
+    assert (
+        "you may download material displayed on the Services to any single computer only for your personal,"
+        " noncommercial use, provided you also maintain all intellectual property, including copyright and other"
+        " proprietary notices contained on or associated with the materials."
+    ) in nba_com.notes
+    assert "owner's ruling" in nba_com.notes and "written permission" in nba_com.family_display.why
+
+
 def test_a_retention_goes_with_a_diagnosis_archive_and_only_with_one() -> None:
     entry = MANIFEST[DataSource.BALLDONTLIE]
     fields: dict[str, Any] = {name: getattr(entry, name) for name in SourceRights.__dataclass_fields__}
@@ -161,6 +174,7 @@ def test_each_source_answers_for_the_family_s_boards_and_says_where_the_answer_c
         DataSource.RETROSHEET: (True, Basis.TERMS),
         DataSource.WIKIPEDIA_COLORS: (True, Basis.TERMS),
         DataSource.TEAM_LOGOS: (True, Basis.TERMS),
+        DataSource.NBA_COM: (False, Basis.TERMS),  # relaying its listings needs NBA's written permission
     }
     assert all(entry.family_display.why for entry in MANIFEST.values())
 
@@ -241,7 +255,7 @@ def test_the_market_service_s_copies_expire_within_what_its_entry_records() -> N
 def test_an_nflmeta_recording_is_due_seven_days_after_it_was_made() -> None:
     stamp = retention_stamp(DataSource.NFLMETA, NOW)
     assert stamp.delete_by == NOW + timedelta(days=7) and stamp.archive is Archive.DIAGNOSIS
-    assert stamp.terms_read == date(2026, 11, 17) and stamp.manifest == "omni/providers/rights.py#nflmeta"
+    assert stamp.terms_read == date(2026, 12, 28) and stamp.manifest == "omni/providers/rights.py#nflmeta"
     assert stamp.status(NOW + timedelta(days=7) - timedelta(seconds=1)) is DueStatus.CURRENT
     assert stamp.status(NOW + timedelta(days=7)) is DueStatus.OVERDUE
 
@@ -267,7 +281,7 @@ def test_a_recording_folder_is_made_with_its_stamp_which_says_its_source_dates_a
         "created": "2026-11-17T21:00:00+00:00",
         "archive": "diagnosis",
         "delete_by": "2026-11-24T21:00:00+00:00",
-        "terms_read": "2026-11-17",
+        "terms_read": "2026-12-28",
         "terms_url": "https://nflmeta.org/terms",
         "manifest": "omni/providers/rights.py#nflmeta",
     }

@@ -46,6 +46,10 @@ couldn't be written``).
   whether its clock is trusted), a process stall or an output loss, how long the gap ran, the display's sessions
   either side, its last confirmed frame and the frames in flight. A **resumed** line names the first frame up after
   it (the up or frame line before it names what), and the display time unknown after output losses so far.
+- An **ended** line closes the trace, once, as the run ends (`RunEnd`): stopped, or failed when an error ended it;
+  then counts alone: the frames drawn and handed over, those the display confirmed, and the cards put up
+  (``ended 23:10:05: stopped | frames drawn 41230, confirmed 41228 | cards up 312``). A trace with no ended line
+  was cut off: a kill, a hard crash or a pulled plug, so what came after its last line is unknown.
 
 Under `omni-board-policy/3` the board's decisions (`omni.tower.decisions`) are written too, one line each, with
 the policy's factors as fields and the "why this card" sentence last:
@@ -77,21 +81,27 @@ league's shares with the factor and without it, before and after the favorite fl
 
 A shadow never stops the board. A **shadow stopped** line says one was stopped for the rest of the run, why, and on
 which of the board's inputs (``shadow stopped 19:05:12 omni-board-policy/5 over omni-board-policy/4: its step failed
-(RuntimeError: ...) on input 412 | its comparison is unusable from here; the board carries on``); a **shadow
-untraced** line, that its lines couldn't be written, so none of its are from then on. Either way, nothing about the
-comparison counts from that instant.
+(RuntimeError: ...) on input 412 | its comparison is unusable from here; the board carries on``), an overrun in counts
+alone (``it ran past its time (its step ran 900 ms, past its 500 ms)``); a **shadow untraced** line, that its lines
+couldn't be written, so none of its are from then on. Either way, nothing about the comparison counts from that
+instant. A shadow on its worker reports its steps a paint or more after their own, each line at its own instant.
+
+A record of the panel never stops the board either. A **watcher stopped** line says a panel watcher raised and is told
+nothing more this run, by its class and the type of what it raised alone (``watcher stopped 19:05:12: NbaPanelRecorder
+raised OSError | it hears no more of the panel this run; the board carries on``).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta, tzinfo
+from enum import Enum
 
 from omni.app.loop import Painted, Presentation, Refresh, ShadowStopped
 from omni.app.versions import ShadowVersion, Versions
 from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.colors import RGBColor
-from omni.core.enum import League
+from omni.core.enum import League, StrEnumMixin
 from omni.core.log_line import log_time, try_log
 from omni.policy.ledger import DebtClamp
 from omni.renderers.visual_treatment import MarkTreatment
@@ -122,7 +132,19 @@ from omni.tower.decisions import (
 from omni.tower.lane import ChangeKind, LaneChange
 from omni.tower.shadow import ShadowStep
 
-__all__ = ["DecisionTracer"]
+__all__ = ["DecisionTracer", "RunEnd"]
+
+
+class RunEnd(StrEnumMixin, str, Enum):
+    """How a run's trace ended, on its ended line."""
+
+    STOPPED = "stopped"  # asked to stop: an interrupt, as the owner's stop sends, or an exit
+    FAILED = "failed"  # an error ended the run
+
+    @classmethod
+    def of(cls, error: BaseException | None) -> RunEnd:
+        """How a run that ended with ``error`` ended (None: it returned)."""
+        return cls.FAILED if isinstance(error, Exception) else cls.STOPPED
 
 
 class DecisionTracer:
@@ -139,6 +161,9 @@ class DecisionTracer:
         self._versions: Versions | None = None
         self._shadows: set[ShadowVersion] = set()  # each shadow policy whose name is written
         self._untraced: set[ShadowVersion] = set()  # each shadow policy whose lines couldn't be written
+        self._drawn = 0  # for the ended line: frames drawn and handed over, those the display confirmed, cards put up
+        self._confirmed = 0
+        self._cards = 0
 
     @property
     def unwritten(self) -> int:
@@ -199,6 +224,9 @@ class DecisionTracer:
             self._log(f"  unconfirmed: {game} (final on the schedule; its feed hasn't said so)")
 
     def painted(self, painted: Painted) -> None:
+        if painted.render_error is None:
+            self._drawn += 1
+        self._confirmed += len(painted.confirmed)
         for interruption in painted.interrupted:
             self._log(self._interruption(interruption))
         for change in painted.changes:
@@ -210,6 +238,11 @@ class DecisionTracer:
             self._shadow(step, painted.at)
         for stopped in painted.stopped:
             self._log(self._stopped(stopped))
+        for unwatched in painted.watchers_stopped:
+            self._log(
+                f"watcher stopped {self._clock(painted.at)}: {unwatched.watcher} raised {unwatched.error} | it hears no"
+                " more of the panel this run; the board carries on"
+            )
         if painted.render_error is not None:
             if painted.render_error != self._paint_error:
                 self._paint_error = painted.render_error
@@ -290,6 +323,13 @@ class DecisionTracer:
 
     def failed(self, exc: Exception) -> None:
         self._log(f"refresh failed: {type(exc).__name__}: {exc}")
+
+    def ended(self, how: RunEnd, at: datetime) -> None:
+        """Close the trace: how the run ended, then counts alone. A trace with this line wasn't cut off."""
+        self._log(
+            f"ended {self._clock(at)}: {how.value} | frames drawn {self._drawn}, confirmed {self._confirmed}"
+            f" | cards up {self._cards}"
+        )
 
     def decided(self, decisions: Iterable[PolicyDecision]) -> None:
         """Write what the board's policy decided, one line each."""
@@ -378,10 +418,9 @@ class DecisionTracer:
         if change.kind is ChangeKind.UP:
             if isinstance(payload, BoardFrame):
                 self._log(f"frame {at}: {payload.kind.value} ({payload.reason})")
-            elif painted.presented is not None:
-                self._log(self._presented(painted.presented))
-            else:
-                self._log(f"up {at}: {name}")
+                return
+            self._cards += 1
+            self._log(self._presented(painted.presented) if painted.presented is not None else f"up {at}: {name}")
             return
         reason = change.reason.value if change.reason is not None else "-"
         if change.kind is ChangeKind.DOWN:

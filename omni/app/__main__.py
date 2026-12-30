@@ -234,8 +234,9 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--nba-delay",
         type=int,
-        default=0,
-        help="TV broadcast delay for NBA games in seconds (default 0, as NFL's)",
+        default=2,
+        help="TV broadcast delay for NBA games in seconds (default 2: BALLDONTLIE's score can beat an antenna by about"
+        " that much)",
     )
     parser.add_argument(
         "--slot",

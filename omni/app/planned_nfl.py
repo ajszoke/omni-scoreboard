@@ -68,7 +68,10 @@ reads. A row the game's feed clock can't place at or after the newest kept for i
 (its own, the others', a final's, the day's list), is held: a copy from before it, a row with no time, or one so far
 behind it's a suspected step back of the feed's clock until the row after it bears that out. It's handed over as the
 newest again, with no events and a note saying why (`NflLiveSnapshot.rejected`), for its note alone: it never moves
-the game's field, never becomes its newest, and never ends a final's read again.
+the game's field, never becomes its newest, and never ends a final's read again. A followed game's own read comes
+placed by the provider's clock, the one that read its plays (`ClockVerdict`): the plan takes that verdict, epoch and
+all, rather than placing the row again, so the two clocks never split and no play the provider took is lost here.
+Every answer handed over carries its verdict.
 
 **The meter**, when the board has a market, is read as the pipeline asks for it, on the exchange's own account: a
 game's win probability from its public quotes (`PollSource.PLAY_MARKET`, every 5 s while the game is wanted), read
@@ -106,6 +109,7 @@ from omni.providers.nflmeta import (
     DEFAULT_POLL,
     NFLMETA_SOURCE,
     FeedClock,
+    GameMark,
     NflLiveSnapshot,
     NflMetaLiveProvider,
     NflPhase,
@@ -608,39 +612,58 @@ class PlannedNfl:
                 filed = snapshot
                 if known is not None and not known.read_alone:
                     filed = dataclasses.replace(snapshot, events=())  # its plays so far: from before the board read it
-                followed = self._update(filed, arrived, current_for)
+                followed = self._update(filed, arrived, current_for, placed=True)
                 if followed is not None:
                     followed.hold_ends, followed.read_alone = hold_ends, True
             return snapshot
 
         return fetch
 
-    def _update(self, snapshot: NflLiveSnapshot, arrived: ClockReading, current_for: timedelta) -> _Game | None:
+    def _update(
+        self, snapshot: NflLiveSnapshot, arrived: ClockReading, current_for: timedelta, *, placed: bool = False
+    ) -> _Game | None:
         """Keep a game's own read, while the game is still the plan's: one that has left its date since (or rolled
         off) isn't brought back by a late answer."""
         game = self._games.get(snapshot.game.id)
-        return self._file(snapshot, game.day, arrived, current_for) if game is not None else None
+        return self._file(snapshot, game.day, arrived, current_for, placed=placed) if game is not None else None
 
-    def _file(self, snapshot: NflLiveSnapshot, day: date, arrived: ClockReading, current_for: timedelta) -> _Game:
+    def _file(
+        self,
+        snapshot: NflLiveSnapshot,
+        day: date,
+        arrived: ClockReading,
+        current_for: timedelta,
+        *,
+        placed: bool = False,
+    ) -> _Game:
         """Keep an answer about a game, current for ``current_for``: one more to take, and, unless its row was held,
         its newest and where the game stands. A row the game's feed clock holds (`FeedClock`), or one the provider
-        held already, is handed over as the newest again, for its note alone (`NflLiveSnapshot.rejected`)."""
+        held already, is handed over as the newest again, for its note alone (`NflLiveSnapshot.rejected`).
+
+        A followed game's own read comes ``placed`` by the provider's clock, which read its plays: that verdict stands
+        and the plan's clock takes it, epoch and all, so the two never split, and a row the provider took never loses
+        its plays here."""
         game = self._games.get(snapshot.game.id)
-        if game is not None:
-            held = None if snapshot.rejected else game.clock.check(snapshot.observed_at)
-            if held is not None:
-                snapshot = dataclasses.replace(game.latest.snapshot, events=(), notes=(held,))
+        mark = GameMark.of(snapshot.state)
+        clock = game.clock if game is not None else FeedClock()
+        if not placed and not snapshot.rejected:
+            verdict, held = clock.place(snapshot.observed_at, mark)
+            if held is None:
+                snapshot = dataclasses.replace(snapshot, clock=verdict)
+            else:
+                assert game is not None  # a clock holds a row only against one it took
+                snapshot = dataclasses.replace(game.latest.snapshot, events=(), notes=(held,), tries=(), clock=verdict)
         reading = NflReading(snapshot, arrived, current_for)
         if game is None:
             favorite = self._favorites.of(snapshot.game) is not None
             game = self._games[snapshot.game.id] = _Game(
-                day=day, contest=snapshot.game, favorite=favorite, latest=reading, heard=arrived
+                day=day, contest=snapshot.game, favorite=favorite, latest=reading, heard=arrived, clock=clock
             )
         game.heard = arrived
         game.untaken.append(reading)
         if snapshot.rejected:
             return game  # it says nothing new of the game: a final read again still waits for an answer that does
-        game.clock.take(snapshot.observed_at)
+        game.clock.take(snapshot.clock, snapshot.observed_at, mark)
         game.contest, game.latest, game.wanted_again = snapshot.game, reading, False
         game.ended = game.ended and snapshot.phase is NflPhase.POST  # an answer that has it still on calls it back
         game.seen_in = game.seen_in or snapshot.phase is NflPhase.IN

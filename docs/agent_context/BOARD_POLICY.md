@@ -355,13 +355,18 @@ with its own queue, ledger and simulated receipts (`omni/tower/shadow.py`), and 
 checked as the app starts. A model that fails its checks leaves it off, and the app starts without it and says why;
 so does policy 1, which it can't layer over. No setting chooses it to drive the board, and nothing it decides reaches
 the board, its credit or its requests.
-- **It can't stop the board:** each paint steps it once the board's frame is drawn and handed to the display, on the
-  very input the board's cue was decided from (`BoardCue.input`; the step and the paint carry that input's generation).
-  A shadow that raises, or whose catch-up on its own deadlines runs past its budget (500 ms of the frame thread), is
-  stopped for the rest of the run, and the board paints on. Its comparison is unusable from that instant: the trace
-  says so once (`shadow stopped`), as it does when the shadow's own lines can't be written (`shadow untraced`). It
-  isn't restarted: a fault that recurs on the same input would cost every frame, and a fresh shadow would have none of
-  the board's history to compare.
+- **It can't stop the board:** each paint hands it a step once the board's frame is drawn and handed to the display,
+  on the very input the board's cue was decided from (`BoardCue.input`; each step carries that input's generation). On
+  the running board it steps on a worker thread of its own that the paint never waits on: the step's inputs are
+  immutable (the published input whole, the paint's reading, the interruptions since), at most 5 steps wait, and what
+  it decided comes back a paint or more later, each line at its own instant. A shadow that raises, or that overruns (a
+  step, timed whole, past its budget of 500 ms, its catch-up stopping partway once it is; or 5 steps already waiting
+  when the next is handed over), is stopped for the rest of the run, and the board paints on; what a late step decided
+  is discarded. Its comparison is unusable from that step's instant: the trace says so once (`shadow stopped`, an
+  overrun in counts alone), as it does when the shadow's own lines can't be written (`shadow untraced`). It isn't
+  restarted, nor are steps skipped: a fault that recurs on the same input would cost every frame, and a fresh or
+  thinned shadow would have none or only part of the board's history to compare. A replay, which paints without a
+  clock, steps it on its own thread after each frame, untimed.
 - **A layer:** /5 is `/4` plus the red-zone factor: the factor over the board's own policy's weights
   (`DirectorPolicy.base`), primetime ranked exactly as `/4` ranks it (§3.2), the factor multiplying that weight.
 - **Its base is the board's policy:** with `--board-policy 4` the shadow is `/4` plus the factor; on a board rolled
@@ -415,7 +420,7 @@ q'_g      = the favorite floor's projection (§3.4)
   bump moves share within the floor instead.
 - **No promotion, reminder or interrupt** reads the factor.
 
-**Traces.** The versions line ends `| shadow omni-board-policy/5 over omni-board-policy/4`, and each shadow line is
+**Traces.** The versions line carries `| shadow omni-board-policy/5 over omni-board-policy/4`, and each shadow line is
 marked `shadow`, once named with its base; a `shadow stopped` or `shadow untraced` line ends its comparison. A /5 base
 line adds its game's `RZ`, `b0`, `b_turn` and `b_mass`, and its league's target with every factor at 1. An `rz` line
 writes each change in a game's factor: why it's 1 if it is, `W_now`, `W_reference`, the signed and clamped points, the
@@ -426,9 +431,18 @@ the factor, before and after the floor.
 - **The shadow packet** (`tools/red_zone_packet.py`; `tests/fixtures/replay/red-zone-packet.md`): /4 and /5 over
   it as shadows of one board, on the committed mixed days and eleven synthetic pathologies. Over /4 the guard holds:
   with a factor above 1 in the pool, the per-league target change after the floor is p95 1.72 points and at most
-  1.75, and no game waits longer by more than a turn. 66 of 73 released red-zone moments qualify; the mixed days' NFL
-  games have no season stage, so none of theirs do, and there the two policies turn alike to the second. Their Sunday
-  afternoon games aren't primetime, so those runs are the same over /3.
+  1.75, and no game's longest wait grows by more than 12 s, an allowance pinned in seconds. 66 of 73 released
+  red-zone moments qualify; the mixed days' NFL games have no season stage, so none of theirs do, and there the two
+  policies turn alike to the second. Their Sunday afternoon games aren't primetime, so those runs are the same over
+  /3.
+- **What the verdict rests on:** the pathologies that exercise the bump are material, each over the base it's judged
+  on: ten over /4, and the primetime night over /3 as well. The one whose snaps are all kept at 1 isn't, nor are the
+  mixed days. Before anything is compared, each material slate must be in the packet over its base, with at least
+  one qualified red-zone moment and a bump; one that isn't makes the verdict insufficient, so an empty or partial
+  packet never reads as holding. The tool exits 0 when the packet holds, 1 when the guard fails over /4 and 2 when
+  the evidence is insufficient, and says which. The packet can't certify the season stage or timeouts: its synthetic
+  games carry what their scripts set, and the mixed days have no verified stage. A verified stage and current timeout
+  counts stay a gate before /5 may drive a board.
 - **A primetime night** (the owner's Monday, Thursday and Sunday nights): a primetime game, tied late with a
   red-zone drive each way, while CHA plays. Under /4 the two share the floor, so the bump moves 0.67 to 1.13 points
   of target from CHA to the primetime game, and the rest of the slate keeps its share; in confirmed turns the game
@@ -645,27 +659,41 @@ is the versioned policy.
 - **The safe boundary:** on the decision thread, after one refresh returns and before the next starts.
   Never during a paint.
 - **One swap:** the new config is built and validated whole, then replaces the old as one value. A config
-  that fails validation leaves the old one in force, and the trace says why.
+  that fails validation leaves the old one in force.
 - **Carried over:** cooldowns, debt, the takeover total, break and halftime holds, on-air minimums, the
   poll plan's due times and the quota ledger. None restarts at the reload. A shorter delay never releases
   held state early: what's held keeps its release instant.
 - **At once:** a mute or blank. The muted contest's cards leave at the next paint, and a blank shows at once.
-- **The trace:** each run opens with a `versions` line (policy, config schema and digest, rules,
-  models, the code's commit) and a `config` line that renders the digested settings (`omni/app/versions.py`).
-  A reload will write both again, marked `reload <old digest>-><new digest>`.
+- **The trace:** each run's trace opens with a `versions` line (policy, config schema and digest, rules,
+  models, the shadow and its base when one runs, the code's commit, and any older setting read as today's) and a
+  `config` line that renders the digested settings (`omni/app/versions.py`). Each is written once a run: nothing
+  reloads config yet. An `ended` line closes the trace as the run ends (`omni/app/trace.py`): stopped or failed,
+  then counts alone, the frames drawn and confirmed and the cards put up. A trace without one was cut off (a kill,
+  a hard crash or a pulled plug), so what came after its last line is unknown.
 
-**The trace logs:**
-- the policy, config and model versions;
-- the source revision and confidence;
-- `G`, `F` and `T`;
-- the target and actual shares;
-- debt and rescue;
-- the event's score and bar;
-- the lease, hold and cooldown;
-- every refusal's reason.
+**The trace writes** (`omni/app/trace.py`; the decision lines only under /3 and /4, and under /5 in shadow, none
+under /1):
+- the policy, config and model versions, once a run;
+- the source's health (fresh, stale or offline, and why) on a refresh line, when it changes;
+- `G` (with what it rests on), `F` (marked primetime or preseason when that set it), `T` and `Q`, on each base line;
+- the target share, the league's and the share within it, and the actual share so far;
+- debt and the league's, any rescue, and each debt clamped at its limit;
+- a promoted card's `I` (its event and what that rests on) and its bar, with the bar's context;
+- each lease opened, revoked, ended, lapsed or superseded; a promotion's hold and cooldown;
+- refusals when they change, not each time they're weighed: a wait line when a candidate's reason or revision
+  changes; a guest refused when its reason changes; a cap line as the non-base cap starts binding, and again after
+  a base turn; and a lease refused, with its reason, the break's age and how that's known, and how much of its
+  ceiling had gone. A duplicate's refusal isn't written.
 
-**The "why this card" sentence:** one line, such as "Rockies: second favorite, close late game; Braves in
-inning break". It never reveals an embargoed candidate.
+**Not yet emitted**, and not promised:
+- a reload marker, or why a new config failed validation: there's no reload;
+- the source answer's revision, or the break evidence's confidence (explicit or inferred). A wait line names its
+  candidate's revision, and the versions line the code's commit, not the source's;
+- every option weighed: an option not chosen, a repeated wait or guest refusal, and a ladder refusal other than the
+  cap leave no line.
+
+**The "why this card" sentence:** the last field of each base, card and promotion line (`why: ...`), such as
+"Rockies: second favorite, close late game; Braves in inning break". It never reveals an embargoed candidate.
 
 ## 9. Reference numbers for acceptance
 

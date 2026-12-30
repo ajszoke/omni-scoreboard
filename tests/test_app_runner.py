@@ -253,7 +253,8 @@ def test_parse_args_defaults() -> None:
     assert ns.profile == "quad_128x64"
     assert ns.emulated is True
     assert ns.favorite == [] and ns.favorites == Favorites() and ns.delay == 45 and ns.slot == 12
-    assert ns.nfl_delay == 0 and ns.nba_delay == 0  # as the NFL runner's --delay
+    assert ns.nfl_delay == 0  # as the NFL runner's --delay
+    assert ns.nba_delay == 2  # BALLDONTLIE's score can lead an antenna by about that much
     assert ns.balldontlie_plan == "free"  # the board never assumes a paid tier
     assert ns.timezone == "America/New_York"
     assert ns.meter is True and ns.no_odds is False  # the live meter and the pregame odds are on

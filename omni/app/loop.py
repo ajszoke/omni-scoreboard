@@ -76,20 +76,31 @@ Each card that reaches the panel is traced at its first committed frame, with ho
 counts from (confirmed or on the display's say-so, whatever the board made of it), and of every interruption the
 board takes in, for a record of what was on the panel (`omni.app.nba_recording`). They hear of the frames the lines'
 clock counts as taken, and only those: a frame replaced before its word, lost in flight or never handed over tells
-them nothing. They decide nothing, and never raise: the board paints on regardless.
+them nothing. They decide nothing. One that raises, its own failure's handling included, is stopped for the rest of
+the run and the board paints on without it: the paint says so once (`Painted.watchers_stopped`), by the watcher's class
+and the type of what it raised alone, so nothing of the panel or of the failure's words reaches the trace.
 
 **Shadows** (`omni.tower.shadow.ShadowLane`), when given, decide beside the board from the very input the board just
 cued from (`BoardCue.input`, whatever a refresh has published since), at each paint, each with its own queue and
 simulated receipts; the interruptions the board takes in reach them first, as they reach the board. What each decided
-comes back on the paint (`Painted.shadows`), stamped with that input's generation as the paint is
-(`Painted.generation`), for the trace. A shadow reads nothing the board doesn't already hold and tells nothing back: no
-source, pipeline, queue booking or frame changes because of it. Nor can it hold up or stop the board's frame:
-- shadows step only once the frame is drawn and handed to the display, each on its own;
-- one that raises, taking in an interruption or stepping, is stopped for the rest of the run, and so is one whose
-  catch-up on its own deadlines runs past its budget (`SHADOW_BUDGET`, timed on the clock a paint is given). The paint
-  says so once (`Painted.stopped`): its comparison with the board is unusable from that instant. Stopping, rather than
-  starting it afresh, keeps a fault that would recur on the same input from costing every frame, and a fresh shadow
-  would decide from none of the board's history, so its comparison would be no more usable.
+comes back on a paint (`Painted.shadows`), each step stamped with the generation of the input it decided from, as the
+paint is with its cue's (`Painted.generation`), for the trace. A shadow reads nothing the board doesn't already hold and
+tells nothing back: no source, pipeline, queue booking or frame changes because of it. Nor can it hold up or stop the
+board's frame:
+- a paint hands a shadow its step only once the frame is drawn and handed to the display;
+- given a clock (the running board's every paint is), each shadow steps on a worker of its own, a daemon thread the
+  paint never waits on: the paint hands over the step's inputs, all immutable (the board's input whole, its reading,
+  the interruptions since), at most `SHADOW_BACKLOG` waiting, and takes what the worker decided since, without waiting
+  for either. So its steps come back a paint or more after their own, stamped with their own instants. Without a clock
+  (a replay, a test), each steps on the frame thread after the frame, untimed, and comes back on the same paint;
+- one that raises, taking in an interruption or stepping, is stopped for the rest of the run, and so is one that
+  overruns: a step, timed whole on the paint's clock, that runs past its budget (`SHADOW_BUDGET`; its catch-up on its
+  own deadlines stops partway once it has), or a worker with its backlog already waiting. A step that overran, or that
+  finished after its shadow was stopped, comes back late, and is discarded. The paint says so once (`Painted.stopped`),
+  an overrun by its counts alone: its comparison with the board is unusable from that step's instant. Stopping, rather
+  than starting it afresh or skipping steps, keeps a fault that would recur on the same input from costing every frame,
+  and bounds what a slow shadow takes from the frame thread's share of the interpreter; a fresh shadow would decide from
+  none of the board's history, and a thinned one from part of it, so neither's comparison would be usable.
 """
 
 from __future__ import annotations
@@ -136,6 +147,7 @@ from omni.tower.board import (
     BoardCue,
     BoardFrame,
     BoardHealth,
+    BoardInput,
     BoardNote,
     BoardPayload,
     BoardPolicy,
@@ -145,7 +157,7 @@ from omni.tower.board import (
     SourceHealth,
 )
 from omni.tower.interruption import Interruption, InterruptionPolicy, InterruptionWatch
-from omni.tower.shadow import Overdue, ShadowLane, ShadowOverran, ShadowStep
+from omni.tower.shadow import ShadowLane, ShadowOverran, ShadowStep
 from omni.tower.lane import ChangeKind, LaneChange, earliest
 from omni.tower.segment import Surface
 from omni.policy.names import PolicyName
@@ -156,6 +168,7 @@ from omni.tower.decisions import PolicyDecision
 __all__ = [
     "FRESH_PAST_DUE",
     "OFFLINE_AFTER",
+    "SHADOW_BACKLOG",
     "SHADOW_BUDGET",
     "UNSHOWN_AFTER",
     "AppLoop",
@@ -169,6 +182,7 @@ __all__ = [
     "ShadowFault",
     "ShadowStopped",
     "TickResult",
+    "WatcherStopped",
 ]
 
 # How long past when a read of the schedule was due the board waits for an answer before it takes its cards down
@@ -182,10 +196,13 @@ FRESH_PAST_DUE = timedelta(minutes=2)
 # A frame sent to a display that confirms what it shows, unconfirmed this long after it was sent, is given up on.
 UNSHOWN_AFTER = timedelta(seconds=30)
 
-# The longest a shadow's work in one paint may run on the frame thread before its catch-up stops: five frames at 10 a
-# second. A shadow kept up by a paint every tenth of a second has a deadline or none to catch up on, its turns being
-# seconds long.
+# The longest one of a shadow's steps may run, whole, before the shadow is stopped: five frames at 10 a second. A shadow
+# kept up by a paint every tenth of a second has a deadline or none to catch up on, its turns being seconds long.
 SHADOW_BUDGET = timedelta(milliseconds=500)
+
+# The most of a shadow's steps that may wait for its worker: its budget's worth of frames at 10 a second. A worker with
+# that many waiting is behind the board by its budget, and is stopped as a step past its budget is.
+SHADOW_BACKLOG = 5
 
 # Why a quota is holding a scope's asks back, while it is: e.g. "quota: NFLMeta rows 8% left, background slowed".
 QuotaNote = Callable[[PollScope], str | None]
@@ -236,7 +253,7 @@ class ShadowFault(StrEnumMixin, str, Enum):
 
     INTERRUPTION = "taking in an interruption failed"
     STEP = "its step failed"
-    OVERRAN = "it ran past its time"
+    OVERRAN = "it ran past its time"  # a step past its budget, or its worker's backlog full
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -245,10 +262,19 @@ class ShadowStopped:
 
     policy: PolicyName
     base: PolicyName | None  # the policy it layered over
-    at: datetime  # the paint it stopped in
+    at: datetime  # the paint whose step it stopped in, its first step not to come back
     fault: ShadowFault
-    error: str  # what it raised
+    error: str  # what it raised; for an overrun, how far over it was, in counts alone
     generation: int  # the board's input it was deciding from
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WatcherStopped:
+    """A panel watcher stopped for the rest of the run, because it raised: which one, by its class, and the type of what
+    it raised. Nothing more, so nothing of what the panel showed, or of the failure's words, reaches the trace."""
+
+    watcher: str  # its class's name
+    error: str  # the type of what it raised
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -269,9 +295,10 @@ class Painted:
     interrupted: tuple[Interruption, ...] = ()  # interruptions the board took in this paint
     resumed: Interruption | None = None  # the paint's first frame up is the first since this interruption
     unknown_display: timedelta = timedelta(0)  # display time unknown after output losses, so far
-    shadows: tuple[ShadowStep, ...] = ()  # what each shadow beside the board decided this paint
-    generation: int = 0  # the board's input its cue was decided from (`BoardInput.generation`); each shadow step's too
+    shadows: tuple[ShadowStep, ...] = ()  # the steps the shadows beside the board finished since the last paint
+    generation: int = 0  # the board's input its cue was decided from (`BoardInput.generation`); a shadow step, its own
     stopped: tuple[ShadowStopped, ...] = ()  # shadows stopped this paint, each for the rest of the run
+    watchers_stopped: tuple[WatcherStopped, ...] = ()  # panel watchers stopped this paint, each for the rest of the run
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -299,8 +326,8 @@ class InterruptibleSource(Protocol):
 
 class PanelWatcher(Protocol):
     """Told what the panel showed, for a record of it: each frame the display said it showed, at the reading it counts
-    from, drawn stale or not; and each interruption the board takes in, as the card up comes down. It decides nothing
-    and never raises."""
+    from, drawn stale or not; and each interruption the board takes in, as the card up comes down. It decides nothing.
+    One that raises is told nothing more for the rest of the run, and the board paints on without it."""
 
     def shown(self, payload: BoardPayload, at: ClockReading, *, stale: bool) -> None: ...
 
@@ -316,6 +343,149 @@ class _Sent:
     lanes: _ShownLines  # its lines' starts
     context: RenderContext  # how it was drawn
     drawn: ClockReading
+
+
+@dataclass(frozen=True, slots=True)
+class _ShadowJob:
+    """One paint's step for a shadow: the input the board's cue was decided from, the paint's reading, the interruptions
+    the board took in since the shadow's last step, and the paint's clock to time the step on (None: untimed). Each is
+    immutable, the input whole as one refresh published it, so a shadow on its worker shares nothing the frame thread
+    changes."""
+
+    input: BoardInput
+    at: ClockReading
+    gaps: tuple[Interruption, ...]
+    clock: Clock | None
+
+
+class _Timer:
+    """A step's time from its start, on the clock its paint was given, against its budget."""
+
+    def __init__(self, clock: Clock, budget: timedelta) -> None:
+        self._read = clock.monotonic
+        self._started = self._read()
+        self._until = self._started + budget
+
+    def past(self) -> timedelta | None:
+        """How long the step has run, once that's past its budget; None while it's within it."""
+        now = self._read()
+        return now.since(self._started) if now >= self._until else None
+
+    def overdue(self) -> bool:
+        return self.past() is not None
+
+
+def _step(shadow: ShadowLane, job: _ShadowJob, budget: timedelta) -> ShadowStep | ShadowStopped:
+    """``shadow``'s step for ``job``, the interruptions since its last step first: what it decided, or why it stopped.
+    On the job's clock the whole step is timed from its start: a catch-up stops partway once it's past ``budget``, and a
+    step that ran past it by any other part (taking the board's input, its last decision) is stopped all the same, what
+    it decided discarded. Untimed without a clock."""
+    timer = _Timer(job.clock, budget) if job.clock is not None else None
+    overdue = timer.overdue if timer is not None else None
+    fault = ShadowFault.INTERRUPTION
+    try:
+        for interruption in job.gaps:
+            shadow.interrupted(interruption, overdue=overdue)
+        fault = ShadowFault.STEP
+        step = shadow.step(job.input, job.at, overdue=overdue)
+    except ShadowOverran as exc:
+        return _shadow_stopped(shadow, job, ShadowFault.OVERRAN, f"{type(exc).__name__}: {exc}")
+    except Exception as exc:
+        return _shadow_stopped(shadow, job, fault, f"{type(exc).__name__}: {exc}")
+    ran = timer.past() if timer is not None else None
+    if ran is not None:
+        return _shadow_stopped(shadow, job, ShadowFault.OVERRAN, f"its step ran {_ms(ran)}, past its {_ms(budget)}")
+    return step
+
+
+def _shadow_stopped(shadow: ShadowLane, job: _ShadowJob, fault: ShadowFault, error: str) -> ShadowStopped:
+    return ShadowStopped(
+        policy=shadow.policy,
+        base=shadow.base,
+        at=job.at.utc,
+        fault=fault,
+        error=error,
+        generation=job.input.generation,
+    )
+
+
+def _ms(span: timedelta) -> str:
+    return f"{span / timedelta(milliseconds=1):.0f} ms"
+
+
+class _ShadowWorker:
+    """One shadow's steps, on a daemon thread of its own, in the order their paints handed them over.
+
+    The frame thread hands over each step (`submit`) and takes what was decided since (`decided`), and never waits on
+    the worker for either: the two share only a lock held for a list's append or swap, never across a step. A worker
+    with its backlog already waiting is stopped as the step is handed over, from the first step it hasn't finished: the
+    one under way, or else the oldest waiting. A step that overran, or one that finished after its shadow was stopped,
+    decided too late: it's discarded, and nothing after a stop comes back. Once stopped, the thread ends as soon as it's
+    out of the step under way. A step that never returns keeps its thread for the life of the process, holding no lock,
+    though one that keeps computing still takes its turns of the interpreter."""
+
+    def __init__(self, shadow: ShadowLane, *, budget: timedelta, backlog: int) -> None:
+        self._shadow = shadow
+        self._budget = budget
+        self._backlog = backlog
+        self._lock = threading.Lock()
+        self._ready = threading.Condition(self._lock)  # a step is waiting
+        self._waiting: deque[_ShadowJob] = deque()  # handed over, not yet begun, oldest first
+        self._working: _ShadowJob | None = None  # the step under way
+        self._done: list[ShadowStep | ShadowStopped] = []  # decided and not yet taken, oldest first; a stop last
+        self._stopped = False
+        self._thread = threading.Thread(target=self._run, name="shadow", daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def submit(self, job: _ShadowJob) -> None:
+        """Hand ``job`` over, without waiting: with the backlog already waiting, the shadow is stopped instead."""
+        with self._lock:
+            if self._stopped:
+                return
+            if len(self._waiting) >= self._backlog:
+                behind = self._working if self._working is not None else self._waiting[0]
+                error = f"{len(self._waiting)} of its steps waiting, its most"
+                self._stop(_shadow_stopped(self._shadow, behind, ShadowFault.OVERRAN, error))
+                return
+            self._waiting.append(job)
+            self._ready.notify()
+
+    def decided(self) -> list[ShadowStep | ShadowStopped]:
+        """What it decided since it was last asked, oldest first, without waiting; a stop, if any, last."""
+        with self._lock:
+            done, self._done = self._done, []
+            return done
+
+    def _stop(self, stopped: ShadowStopped) -> None:
+        """Stop for the rest of the run: ``stopped`` is the last thing it says, and nothing waiting is stepped."""
+        self._stopped = True
+        self._waiting.clear()
+        self._done.append(stopped)
+
+    def _run(self) -> None:
+        while self._work():
+            pass
+
+    def _work(self) -> bool:
+        """Take the next step, waiting for one, and decide it; whether to go on."""
+        with self._lock:
+            while not self._waiting and not self._stopped:
+                self._ready.wait()
+            if self._stopped:
+                return False
+            job = self._working = self._waiting.popleft()
+        outcome = _step(self._shadow, job, self._budget)
+        with self._lock:
+            self._working = None
+            if self._stopped:
+                return False  # stopped while it stepped: what it decided came too late
+            if isinstance(outcome, ShadowStopped):
+                self._stop(outcome)
+                return False
+            self._done.append(outcome)
+            return True
 
 
 class AppLoop:
@@ -350,10 +520,13 @@ class AppLoop:
         interruptions: InterruptionPolicy | None = None,
         shadows: Sequence[ShadowLane] = (),
         shadow_budget: timedelta = SHADOW_BUDGET,
+        shadow_backlog: int = SHADOW_BACKLOG,
         watchers: Sequence[PanelWatcher] = (),
     ) -> None:
         if not schedules:
             raise ValueError("a board needs at least one schedule source")
+        if shadow_backlog < 1:
+            raise ValueError("a shadow's worker needs room for a step to wait")
         # What the user set about how the board shares its airtime. None keeps the scheduler's bands
         # (omni-board-policy/1), as a replay or a test that predates the policy decides.
         self._settings = settings if settings is not None else PolicySettings(policy=PolicyName.BOARD_V1)
@@ -395,12 +568,15 @@ class AppLoop:
         self._board = BoardSession(queue, sink.profile, policy=policy, settings=settings, favorites=favorites)
         self._shadows = list(shadows)  # policies beside the board, for the trace alone, while they run
         self._shadow_budget = shadow_budget
+        self._shadow_backlog = shadow_backlog
+        self._workers: dict[ShadowLane, _ShadowWorker] = {}  # each running shadow's, from the first paint given a clock
         self._shadow_gaps: list[Interruption] = []  # interruptions the board took in, for the shadows' next step
-        self._shadowed: tuple[ShadowStep, ...] = ()  # what they decided this paint
+        self._shadowed: tuple[ShadowStep, ...] = ()  # what they decided since the last paint
         self._stopped: list[ShadowStopped] = []  # the shadows stopped since the last paint
         self._frames = BoardFrameRenderer()
         self._health_changes_at: MonotonicTime | None = None  # when a league's health next changes by itself
-        self._watchers = tuple(watchers)  # told what the panel showed, for a record of it
+        self._watchers = list(watchers)  # told what the panel showed, for a record of it, until one raises
+        self._unwatched: list[WatcherStopped] = []  # the watchers stopped since the last paint
 
     @property
     def settings(self) -> PolicySettings:
@@ -459,8 +635,11 @@ class AppLoop:
         The frame counts from when the display showed it. A display that confirms what it shows books each frame
         when its word arrives, at the instant it was heard. Otherwise the commit shows the frame: ``clock``, when
         given, is read again once the commit returns, and that reading starts a card's dwell, books it and starts
-        its lines. Without one (a replay, a test), no time passes between the two. ``clock`` also times each
-        shadow's work against its budget; without one, it's untimed.
+        its lines. Without one (a replay, a test), no time passes between the two.
+
+        Given ``clock``, the shadows step on their workers from this paint on, each step timed on the clock it was
+        handed over with, and the paint never waits on them; without one, before any paint was given one, each steps
+        here after the frame, untimed.
         """
         self._observe(at)
         self._interrupt_board()  # a host's gap first: a frame sent before it books nothing after it
@@ -526,45 +705,34 @@ class AppLoop:
 
     def _step_shadows(self, cue: BoardCue, at: ClockReading, clock: Clock | None) -> None:
         """Step each running shadow at ``at`` on the input ``cue`` was decided from, the interruptions the board took
-        in since its last step first. Each runs on its own: one that raises, or whose catch-up runs past its budget,
-        is stopped for the rest of the run, and the paint says so."""
-        gaps, self._shadow_gaps = self._shadow_gaps, []
+        in since its last step first. From the first paint given ``clock``, each step is handed to the shadow's worker,
+        and what the workers decided since comes back, neither waited on; before then, each shadow steps here. Each runs
+        on its own: one that raises or overruns is stopped for the rest of the run, and the paint says so."""
+        job = _ShadowJob(cue.input, at, tuple(self._shadow_gaps), clock)
+        self._shadow_gaps = []
+        if clock is not None and not self._workers:
+            self._workers = {shadow: self._worker(shadow) for shadow in self._shadows}
         steps: list[ShadowStep] = []
         for shadow in tuple(self._shadows):
-            fault = ShadowFault.INTERRUPTION
-            overdue = self._overdue(clock)
-            try:
-                for interruption in gaps:
-                    shadow.interrupted(interruption, overdue=overdue)
-                fault = ShadowFault.STEP
-                steps.append(shadow.step(cue.input, at, overdue=overdue))
-            except ShadowOverran as exc:
-                self._stop(shadow, ShadowFault.OVERRAN, exc, at, cue)
-            except Exception as exc:
-                self._stop(shadow, fault, exc, at, cue)
+            worker = self._workers.get(shadow)
+            if worker is None:  # no paint has been given a clock: it steps here
+                outcomes = [_step(shadow, job, self._shadow_budget)]
+            else:
+                worker.submit(job)
+                outcomes = worker.decided()
+            for outcome in outcomes:
+                if isinstance(outcome, ShadowStopped):  # from its instant, nothing it decides compares with the board
+                    self._shadows.remove(shadow)
+                    self._workers.pop(shadow, None)
+                    self._stopped.append(outcome)
+                else:
+                    steps.append(outcome)
         self._shadowed = tuple(steps)
 
-    def _overdue(self, clock: Clock | None) -> Overdue | None:
-        """Whether a shadow's work, starting now, has run past its budget, on ``clock``; untimed without one."""
-        if clock is None:
-            return None
-        read = clock.monotonic
-        until = read() + self._shadow_budget
-        return lambda: read() >= until
-
-    def _stop(self, shadow: ShadowLane, fault: ShadowFault, exc: Exception, at: ClockReading, cue: BoardCue) -> None:
-        """Stop ``shadow`` for the rest of the run: from ``at``, nothing it decides compares with the board."""
-        self._shadows.remove(shadow)
-        self._stopped.append(
-            ShadowStopped(
-                policy=shadow.policy,
-                base=shadow.base,
-                at=at.utc,
-                fault=fault,
-                error=f"{type(exc).__name__}: {exc}",
-                generation=cue.input.generation,
-            )
-        )
+    def _worker(self, shadow: ShadowLane) -> _ShadowWorker:
+        worker = _ShadowWorker(shadow, budget=self._shadow_budget, backlog=self._shadow_backlog)
+        worker.start()
+        return worker
 
     def _credit(self, at: ClockReading) -> None:
         """Book what the display confirmed since it was last asked, as of ``at``: each confirmed frame's cue, at the
@@ -604,8 +772,7 @@ class AppLoop:
         its card up or continued it): a voided frame starts no caption and times no panel, nor does a frame credited
         on a display's say-so."""
         payload = cue.payload
-        for watcher in self._watchers:
-            watcher.shown(payload, shown, stale=cue.stale)
+        self._tell(lambda watcher: watcher.shown(payload, shown, stale=cue.stale))
         outcome = self._board.committed(cue, shown, confirmed=confirmed)
         if confirmed and outcome.stands and not isinstance(payload, BoardFrame):
             if self._football is not None:
@@ -624,6 +791,16 @@ class AppLoop:
                 treatment=_treatment(payload, context),
                 contrast=context.contrast,
             )
+
+    def _tell(self, tell: Callable[[PanelWatcher], None]) -> None:
+        """Tell each watcher still told, through ``tell``. One that raises, its own failure's handling included, is told
+        nothing more for the rest of the run, and the paint says so by its class and the type of what it raised."""
+        for watcher in tuple(self._watchers):
+            try:
+                tell(watcher)
+            except Exception as exc:  # a record of the panel never takes the panel down
+                self._watchers.remove(watcher)
+                self._unwatched.append(WatcherStopped(watcher=type(watcher).__name__, error=type(exc).__name__))
 
     def _painted(self, at: ClockReading, cue: BoardCue) -> Painted:
         """What this paint did: the frame or card it drew and handed over, and what the board did meanwhile."""
@@ -649,9 +826,10 @@ class AppLoop:
             "shadows": self._shadowed,
             "generation": cue.input.generation,
             "stopped": tuple(self._stopped),
+            "watchers_stopped": tuple(self._unwatched),
         }
         self._presented, self._confirmed, self._interrupted, self._resumed = None, [], [], None
-        self._shadowed, self._stopped = (), []
+        self._shadowed, self._stopped, self._unwatched = (), [], []
         return said
 
     def _failed(self, at: ClockReading, cue: BoardCue, exc: Exception) -> Painted:
@@ -686,8 +864,7 @@ class AppLoop:
         for interruption in self._take(self._for_paint):
             self._sent.clear()  # sent before the interruption: its word renews nothing
             self._board.interrupted(interruption)
-            for watcher in self._watchers:
-                watcher.interrupted(interruption)
+            self._tell(lambda watcher: watcher.interrupted(interruption))
             self._shadow_gaps.append(interruption)  # the shadows take it in before their next step, after the frame
             self._resuming = interruption
             self._interrupted.append(interruption)
