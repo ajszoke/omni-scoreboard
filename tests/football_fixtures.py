@@ -6,9 +6,11 @@ from datetime import datetime, timezone
 
 from omni.cards.base import CardId, CardKind, CardPriority, DedupeKey, DisplayTiming, LayoutSupport, ScoreboardCard
 from omni.cards.football import LiveFootballCardPayload, StripPanel
+from omni.core.colors import RGBColor
 from omni.core.enum import DisplayPriority, GameStatus, League, PanelProfile
 from omni.core.ids import LeagueScopedId, SourceRef
 from omni.core.time import DurationSeconds
+from omni.domain.base import LogoAsset
 from omni.domain.baseball import WinProbability
 from omni.domain.basketball import BySide
 from omni.domain.contest import TeamGame
@@ -37,6 +39,37 @@ def nfl_game(away: str = "PIT", home: str = "CIN", raw: str = "22920") -> TeamGa
         scheduled_start=T,
         away=nfl_team(away),
         home=nfl_team(home),
+    )
+
+
+def invented_club(code: str, primary: RGBColor, secondary: RGBColor) -> Team:
+    """A made-up club in no registry, for tests whose input must be invented alone; its tile is never drawn."""
+    name = code.title()
+    return Team(
+        id=LeagueScopedId(League.NFL, SOURCE, f"club-{code.lower()}"),
+        league=League.NFL,
+        display_name=f"{name} Club",
+        short_name=f"{name}s",
+        abbreviation=code,
+        primary_color=primary,
+        secondary_color=secondary,
+        logo=LogoAsset(key=f"invented-{code.lower()}", path=f"invented/{code.lower()}.png"),
+    )
+
+
+AAA = invented_club("AAA", RGBColor(200, 40, 40), RGBColor(250, 250, 250))
+BBB = invented_club("BBB", RGBColor(30, 60, 200), RGBColor(240, 200, 0))
+
+
+def invented_game(raw: str, *, start: datetime = T) -> TeamGame:
+    """A made-up game, AAA at BBB, scheduled for ``start``."""
+    return TeamGame(
+        id=LeagueScopedId(League.NFL, SOURCE, raw),
+        league=League.NFL,
+        status=GameStatus.LIVE,
+        scheduled_start=start,
+        away=AAA,
+        home=BBB,
     )
 
 

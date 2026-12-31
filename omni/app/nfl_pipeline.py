@@ -59,7 +59,11 @@ the game for its phase:
     (`NflCardPolicy.must_show_hold`), so it stays up through the turn it went up in. The lines behind it wait their
     turn, oldest first: another must-show holds its place the same way, and the newest play's line comes last,
     replaced by a newer play as ever. A must-show beside a newer field than its own answer's is history, and airs
-    whatever that field's score. Past its 5 minutes it gives way, as any line would.
+    whatever that field's score, unless that score took points back. Past its 5 minutes it gives way, as any line
+    would.
+    - **Taken back.** A newer answer's field with less on either side than the line's own answer showed has had a
+      score corrected, maybe the line's own play, with no ruling to say so: beside it the line would tell what the
+      score no longer has, so it goes at once, held or not (`CaptionMiss.TAKEN_BACK`).
     - **Superseded.** So a held line never contradicts the field beside it, it gives way once the game has moved past
       it: a score once a newer score is released (its own try is none), a turnover once the ball has changed hands
       again (a punt, a kickoff after a score, another turnover; `FootballEvent.scored`, `changes_hands`). One the
@@ -269,6 +273,7 @@ class CaptionMiss(StrEnumMixin, str, Enum):
     NEWER_SCORE = "superseded: a newer score"  # a held score, once a newer one cleared the delay
     HANDS_CHANGED = "superseded: the ball changed hands again"  # a held turnover, once a play gave the ball over
     RULED_OUT = "ruled out: a ruling changed the call"  # a held play, once a ruling on it changed what it was
+    TAKEN_BACK = "taken back: the score fell below its play's"  # a newer field took back points its answer showed
     FINAL_OVER = "its final's window is over"  # the drain brought the deciding play after its final had gone
     FINAL_DECIDED = "its final already names the play that decided it"
 
@@ -977,12 +982,18 @@ class LiveFootballPipeline:
         good at its hard end, or once a newer answer's field has moved on from its own answer's, unless it's a
         must-show holding its place. While the feed is quiet, in a break, or before the field that agrees with its
         score is released, the card shows the field alone; a line beside a newer answer's field is history, and its
-        score needn't agree. A play that clears the delay early, by a credible write time, captions nothing until its
-        own answer's field has cleared too (`PlayContext.settled`), since its score is that field's. A line that goes
-        before a confirmed frame carried it is said to have gone unseen.
+        score needn't agree, unless that field has taken back points the line's own answer showed: then the line goes,
+        held or not (`_taken_back`). A play that clears the delay early, by a credible write time, captions nothing
+        until its own answer's field has cleared too (`PlayContext.settled`), since its score is that field's. A line
+        that goes before a confirmed frame carried it is said to have gone unseen.
         """
         now = at.monotonic
         lines = live.lines
+        taken = [_taken_back(shown, line) for line in lines]
+        for line, gone in zip(lines, taken):
+            if gone:
+                self._gone(game, line, CaptionMiss.TAKEN_BACK, out)
+        lines[:] = [line for line, gone in zip(lines, taken) if not gone]
         while len(lines) > 1 and not self._holding(lines[0], now):
             self._gone(game, lines.pop(0), CaptionMiss.TOO_LATE, out)
         if lines:
@@ -1639,6 +1650,14 @@ def _standing(event: FootballEvent) -> tuple[bool, bool, bool]:
     """What a play stands as, for whether a ruling changed the call: whether it scored, gave the ball over, and was a
     score or a turnover at all (`FootballEvent.must_show`)."""
     return event.scored, event.changes_hands, event.scored_or_turned_over
+
+
+def _taken_back(shown: Held[_Field], line: _Caption) -> bool:
+    """Whether a newer answer's field than the one a line's play left has less on either side than that answer's
+    score. A score falls only through a correction, which may have taken the line's own play back."""
+    own, state = line.play.score, shown.value.state
+    newer = shown.arrival.received.monotonic > line.play.answer
+    return own is not None and newer and (state.away_score < own[0] or state.home_score < own[1])
 
 
 def _moved(shown: Held[_Field], line: _Caption) -> bool:

@@ -202,8 +202,9 @@ class _Drawn(RendererRegistry):
 
 
 def test_a_promotion_on_the_board_draws_its_own_play_however_many_plays_came_while_it_waited() -> None:
-    """`AppLoop` under `omni-board-policy/3`: play 52's promotion (at 53) starts the 60 s cooldown, so play 57's waits
-    until 113, by when the live card's caption is play 59. Each promoted frame shows its own play."""
+    """`AppLoop` under `omni-board-policy/3`: play 52's promotion (at 54, once the line the live card started at 50 has
+    had its 4 s) starts the 60 s cooldown, so play 57's waits until 114, by when the live card's caption is play 59.
+    Each promoted frame shows its own play."""
     clock = FakeClock(T)
     feeds = FakeNflFeeds()
     queue = InterleavedCardQueue()
@@ -246,4 +247,4 @@ def test_a_promotion_on_the_board_draws_its_own_play_however_many_plays_came_whi
             caption = drawn.card.payload.last_play
             promoted.append((second, caption.headline if caption is not None else None))
         clock.advance(timedelta(seconds=1))
-    assert promoted == [(53, "play 52"), (113, "play 57")]
+    assert promoted == [(54, "play 52"), (114, "play 57")]

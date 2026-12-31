@@ -153,7 +153,9 @@ def test_a_lone_nfl_card_shows_its_line_on_consecutive_turns_in_one_frame() -> N
     card = _football("1", "PIT", "CIN", caption=_FIRST)
     run = _alone(card, when=30)
     assert [(up.at, up.down) for up in run.ups] == [(0.0, None)]  # its game won again: its frame stayed up
-    assert _lines(run, card, 0, 30) == [(0, _FIRST), (8, _FIRST), (12, _FIRST), (24, _FIRST)]  # turns at 0, 12, 24
+    # Turns at 0, 12 and 24, each with its own minimum (to 8, and to 20): a frame at each turn's start and its
+    # minimum's end.
+    assert _lines(run, card, 0, 30) == [(0, _FIRST), (8, _FIRST), (12, _FIRST), (20, _FIRST), (24, _FIRST)]
 
 
 _STAGED = StagedCaption(play=PlayRef("run", "run", 0), latest_start=MonotonicTime(300), hard_end=MonotonicTime(330))
@@ -218,7 +220,7 @@ def test_a_newer_play_without_the_runway_opens_the_next_turn_while_the_line_up_s
 
 def test_a_newer_play_past_its_latest_start_never_takes_the_place_of_the_line_up() -> None:
     card, run = _newer(2, _next(2, latest=1), until=25)  # 10 s of the turn left, but it may no longer first go up
-    assert _lines(run, card, 0, 25) == [(0, _FIRST), (2, _FIRST), (8, _FIRST), (12, None), (24, None)]
+    assert _lines(run, card, 0, 25) == [(0, _FIRST), (2, _FIRST), (8, _FIRST), (12, None), (20, None), (24, None)]
 
 
 @pytest.mark.parametrize(
@@ -259,7 +261,8 @@ def test_a_line_starts_no_turn_from_its_latest_start_but_one_up_by_then_holds_to
     staged = StagedCaption(play=PlayRef("p", "p", 0), latest_start=MonotonicTime(6), hard_end=MonotonicTime(36))
     card = _football("1", "PIT", "CIN", caption=_FIRST, staged=staged)
     run = _alone(card, when=30)
-    assert _lines(run, card, 0, 30) == [(0, _FIRST), (8, _FIRST), (12, None), (24, None)]  # turns at 0, 12, 24
+    # Turns at 0, 12 and 24, each with its own minimum (to 8, and to 20).
+    assert _lines(run, card, 0, 30) == [(0, _FIRST), (8, _FIRST), (12, None), (20, None), (24, None)]
 
 
 # --- A favorite's break and its guests -----------------------------------------------------------------------------

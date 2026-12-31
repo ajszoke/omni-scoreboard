@@ -104,7 +104,7 @@ def _favorite_and_play(worth: float, *, model: bool = True, profile: PanelProfil
 
 
 @pytest.mark.parametrize("profile", PROFILES)
-def test_a_mound_visit_releasing_at_18_takes_an_action_qualified_cut_in_at_18_to_30(profile: PanelProfile) -> None:
+def test_a_mound_visit_releasing_at_18_takes_an_action_qualified_cut_in_at_20_to_32(profile: PanelProfile) -> None:
     run = _favorite_and_play(1.2, profile=profile)
     atl = games(1)[0]
 
@@ -115,14 +115,15 @@ def test_a_mound_visit_releasing_at_18_takes_an_action_qualified_cut_in_at_18_to
     run.on(18, visit)
     run.run(0, 60)
     play = "mlb:mlb_statsapi:g01:bigplay:p1"
-    assert run.shown(play) == [(18.0, 30.0)]
-    assert run.ups[0].key == _key(live(atl)) and run.ups[0].down == 18.0  # cut after its minimum, mid-turn
+    # The Braves won again at 12: that turn has its own minimum, to 20, before the promotion may cut in.
+    assert run.shown(play) == [(20.0, 32.0)]
+    assert run.ups[0].key == _key(live(atl)) and run.ups[0].down == 20.0  # cut after its minimum, mid-turn
     [promoted] = run.of(PromotionNote)
     assert promoted.why == "Angels at D-backs: late winner; Braves in mound visit"
     assert run.board.decisions() == []
     # The visit hosts one guest: once the promotion has had it, the board goes back to the Braves.
     returned = [note for note in run.of(BaseTurnNote) if note.reason is BaseReason.RETURN]
-    assert returned[0].at.monotonic.seconds == 30.0
+    assert returned[0].at.monotonic.seconds == 32.0
 
 
 def test_with_no_break_a_1_2_event_starts_at_24_and_a_0_78_one_never_starts_in_action() -> None:
@@ -139,8 +140,8 @@ def test_with_no_break_a_1_2_event_starts_at_24_and_a_0_78_one_never_starts_in_a
     waits = [(note.at.monotonic.seconds, note.reason) for note in weak.of(WaitNote)]
     assert waits == [
         (0.0, PromotionRefusal.BELOW_BAR),
-        (114.0, PromotionRefusal.RETIRED),
-    ]  # the first decision past +108
+        (116.0, PromotionRefusal.RETIRED),
+    ]  # the first ask past +108, once the Braves' turn renewed at 108 has had its minimum
 
 
 @pytest.mark.parametrize("profile", PROFILES)

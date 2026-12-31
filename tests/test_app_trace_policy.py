@@ -37,7 +37,7 @@ def test_a_promotion_in_a_mound_visit_is_written_with_its_value_bar_hold_cooldow
         run.publish()
 
     run.on(18, visit)
-    run.run(0, 31)
+    run.run(0, 33)
     assert _lines(run.notes) == [
         "wait 23:00:00: mlb:mlb_statsapi:g01 play 9 r0 (holding) | bar 1.10 action",
         "base 23:00:00 omni-board-policy/3: mlb:mlb_statsapi:g00:live (weighted) | G 0.400 proxy F 4.00 T 1.000"
@@ -47,13 +47,14 @@ def test_a_promotion_in_a_mound_visit_is_written_with_its_value_bar_hold_cooldow
         " T 1.000 Q 0.500 | target 80.00% (league 100.00%, 80.00% within) | actual 100.00% | debt -2.40s"
         " (league +0.00s) | why: Braves: favorite",
         "lease 23:00:18: opened mlb:mlb_statsapi:g00 mlb mound visit @ b1 | 36.0s left | 1 guest",
-        "promotion 23:00:18 omni-board-policy/3: mlb:mlb_statsapi:g01:bigplay:p1 (major) | I 1.200 late winner on"
-        " model | bar 0.85 micro_break | hold until 23:00:24 | cooldown until 23:01:18"
+        # The Braves' turn renewed at 12 is protected for its minimum: the promotion comes at 20, not with the visit.
+        "promotion 23:00:20 omni-board-policy/3: mlb:mlb_statsapi:g01:bigplay:p1 (major) | I 1.200 late winner on"
+        " model | bar 0.85 micro_break | hold until 23:00:24 | cooldown until 23:01:20"
         " | guest of mlb:mlb_statsapi:g00 | why: Angels at D-backs: late winner; Braves in mound visit",
-        "guest 23:00:18: admitted mlb:mlb_statsapi:g01:bigplay:p1 in mlb:mlb_statsapi:g00",
-        "guest 23:00:30: refused mlb:mlb_statsapi:g01:live in mlb:mlb_statsapi:g00 (turns_spent)",
-        "base 23:00:30 omni-board-policy/3: mlb:mlb_statsapi:g00:live (return) | G 0.400 proxy F 4.00 T 1.000"
-        " Q 0.500 | target 80.00% (league 100.00%, 80.00% within) | actual 100.00% | debt -3.60s (league +0.00s)"
+        "guest 23:00:20: admitted mlb:mlb_statsapi:g01:bigplay:p1 in mlb:mlb_statsapi:g00",
+        "guest 23:00:32: refused mlb:mlb_statsapi:g01:live in mlb:mlb_statsapi:g00 (turns_spent)",
+        "base 23:00:32 omni-board-policy/3: mlb:mlb_statsapi:g00:live (return) | G 0.400 proxy F 4.00 T 1.000"
+        " Q 0.500 | target 80.00% (league 100.00%, 80.00% within) | actual 100.00% | debt -4.00s (league +0.00s)"
         " | why: Braves: favorite, back before its break ends",
     ]
 
