@@ -617,10 +617,15 @@ Provider modules own raw API shape. The rest of the system never sees raw JSON. 
   gets a `RETENTION.json` with its delete-by date, and the expiry sweep (`omni/app/expiry.py`) mines an
   overdue NFLMeta folder into `build/telemetry/` (`omni/telemetry/`), then deletes it.
   - **Who sweeps:** `tools/recordings_due.py --expire`, the NFL runner at start and at exit, and the shared app
-    (`ExpirySweeper`) at start, every hour and at exit. The roots are the checkout's own `build/` folders.
+    (`ExpirySweeper`) as soon as its log is open, every hour and at exit. The roots are the checkout's own `build/`
+    folders, each swept on its own, so one that can't be read leaves the rest to be.
   - **What the sweep covers:** NFLMeta's recordings (`build/recordings/`), the NFL runner's run logs
     (`build/logs/nflmeta/`) and the shared app's log (`build/logs/shared/`, written by `omni/app/app_log.py` with
-    `--log-dir`: a stamped folder before the first byte, a new one every day).
+    `--log-dir`: a stamped folder before the first byte, a new one every day). A `--log-dir` outside its root is
+    refused before anything opens.
+  - **What has no stamp to read** (none, one cut short, one renamed): in a log root, or under a source's folder in
+    the recordings, it's dated by its name and due its source's retention later, or at once with no date in it. One
+    whose source can't be told, or whose terms allow no recording, is left by hand; the sweep's line counts them all.
   - **What it passes by:** a recording of a source whose terms allow keeping it is stamped to keep. BALLDONTLIE's
     are: the standalone recorder's nights, and the shared app's own NBA recording under
     `build/recordings/balldontlie/nba/board/` (`omni/providers/balldontlie_recording.py` records what NBA reads,

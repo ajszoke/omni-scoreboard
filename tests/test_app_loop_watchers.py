@@ -20,6 +20,7 @@ from omni.app.nba_recording import NbaPanelRecorder
 from omni.app.runner import build_loop
 from omni.app.trace import DecisionTracer
 from omni.core.clock import ClockReading, FakeClock
+from omni.core.log_line import log_time
 from omni.core.time import DurationSeconds
 from omni.providers.balldontlie_recording import NightFolders
 from omni.tower.board import BoardPayload
@@ -90,7 +91,7 @@ def _trace(*painted: Painted) -> list[str]:
 
 
 def _clock(seconds: float) -> str:
-    return f"{_at(seconds).utc.astimezone(None):%H:%M:%S}"
+    return log_time(_at(seconds).utc)
 
 
 def _unwatched(painted: Painted) -> Painted:

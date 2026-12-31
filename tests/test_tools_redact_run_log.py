@@ -3,8 +3,9 @@ closed on anything it can't vouch for.
 
 The gate is tried on a clean review bundle (copies of the repo under ``repo/``, a day's digest and its summary, a
 redacted log and a plan allowed by hand), as a folder and as a zip, and then on each kind of file it must refuse:
-suffixes that could hide a log, raw and shared-app logs, digests and summaries that aren't ours, links, special
-files, and archives past their limits. Its output names files and reason codes, never what a file says.
+suffixes that could hide a log, raw and shared-app logs, digests and summaries that aren't ours, repo copies that
+aren't committed, links, special files, and archives past their limits. Its output names files and reason codes, never
+what a file says. The repo copies are vouched for by a git repo of the tests' own, never this checkout's history.
 """
 
 from __future__ import annotations
@@ -12,7 +13,9 @@ from __future__ import annotations
 import os
 import shutil
 import stat
+import subprocess
 import zipfile
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -28,6 +31,44 @@ from tools import redact_run_log as tool
 REDACTED = "\n".join(redact(NIGHT_TWO).lines) + "\n"
 RAW = "\n".join(NIGHT_TWO) + "\n"
 SHARED = f"omni.app: quad_128x64, leagues nfl\nup 20:15:00: nfl:nflmeta:4021:live (rotation)\n{PHRASE}\n"
+# The invented repo files the bundles below copy under repo/, committed in the tests' own repo.
+COMMITTED = {
+    "AGENTS.md": "# AGENTS.md\n",
+    "omni/app/loop.py": "x = 1\n",
+    "docs/BACKLOG.yaml": "items: []\n",
+    "pyproject.toml": "[tool.black]\n",
+    "ok.yml": "a: 1\n",
+    "ok.md": "fine\n",
+    "twenty.md": "x" * 20,
+}
+
+
+def _git(repo: Path, *args: str) -> None:
+    environment = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    identity = ["-c", "user.name=tests", "-c", "user.email=tests@example.invalid", "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", "-C", str(repo), *identity, *args], check=True, capture_output=True, env=environment)
+
+
+def _repo(root: Path, files: Mapping[str, str], *, object_format: str = "sha1") -> Path:
+    """A git repo at ``root`` with ``files`` committed."""
+    root.mkdir(parents=True)
+    _git(root, "init", "-q", f"--object-format={object_format}")
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "invented files")
+    return root
+
+
+@pytest.fixture(scope="module")
+def committed(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return _repo(tmp_path_factory.mktemp("committed") / "repo", COMMITTED)
+
+
+@pytest.fixture(autouse=True)
+def _vouched_by_the_tests_own_repo(committed: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tool, "_ROOT", committed)
 
 
 # --- writing -----------------------------------------------------------------------------------------------------
@@ -219,6 +260,75 @@ def test_repo_copies_pass_only_as_text_with_a_reviewed_suffix(
         f"{root}/repo/binary.md": "not-text",
         f"{root}/repo/nul.py": "not-text",
         f"{root}/repo/requirements.txt": "unvetted-type",
+    }
+
+
+def test_a_repo_copy_passes_only_byte_for_byte_a_file_the_repo_committed_and_never_by_hand(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = tmp_path / "sources" / "repo"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "AGENTS.md").write_text("# AGENTS.md\n")  # committed, under any name
+    (repo / "docs" / "renamed.yaml").write_text("items: []\n")
+    (repo / "docs" / "notes.md").write_text(f"# AGENTS.md\n{SHARED}")  # a log under a doc's name
+    (repo / "loop.py").write_text("x = 1\n\n")  # one byte more than the committed file
+    calls: list[Sequence[str]] = []
+
+    def git(command: Sequence[str]) -> bytes:
+        calls.append(command)
+        return tool._git(command)
+
+    sources = tmp_path / "sources"
+    assert tool.main(["--check", str(sources), "--allow", "repo/docs/notes.md"], git=git) == 1
+    root = sources.as_posix()
+    assert _refusals(capsys) == {f"{root}/repo/docs/notes.md": "not-committed", f"{root}/repo/loop.py": "not-committed"}
+    assert len(calls) == 2 and all(["-c", "protocol.allow=never"] == list(call[3:5]) for call in calls)  # asked once
+    calls.clear()
+    (repo / "docs" / "notes.md").unlink()
+    (repo / "loop.py").unlink()
+    assert tool.main(["--check", str(sources)], git=git) == 0
+    assert capsys.readouterr().out == "checked 2 files: 0 can't be vouched for\n"
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "plain" / "day.redacted.log").write_text(REDACTED)
+    assert tool.main(["--check", str(tmp_path / "plain"), "--allow", "day.redacted.log"], git=git) == 0
+    assert len(calls) == 2  # no repo copy, no git
+    capsys.readouterr()
+
+
+def test_a_file_only_staged_isn_t_committed_and_a_sha256_repo_vouches_by_its_own_ids(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    own = _repo(tmp_path / "own", {"kept.md": "kept\n"}, object_format="sha256")
+    (own / "staged.md").write_text("staged only\n")
+    _git(own, "add", "staged.md")  # in the object store, on no branch
+    repo = tmp_path / "sources" / "repo"
+    repo.mkdir(parents=True)
+    (repo / "kept.md").write_text("kept\n")
+    (repo / "staged.md").write_text("staged only\n")
+    assert tool.main(["--check", str(tmp_path / "sources")], repo=own) == 1
+    assert _refusals(capsys) == {f"{(repo / 'staged.md').as_posix()}": "not-committed"}
+
+
+@pytest.mark.parametrize("answer", ["not a repo", "no git", "timed out", "unknown ids", "garbled"])
+def test_when_git_can_t_list_the_repo_s_history_no_repo_copy_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], answer: str
+) -> None:
+    repo = tmp_path / "sources" / "repo"
+    repo.mkdir(parents=True)
+    (repo / "AGENTS.md").write_text("# AGENTS.md\n")
+
+    def git(command: Sequence[str]) -> bytes:
+        if answer == "not a repo":
+            return tool._git([*command[:2], str(tmp_path / "nowhere"), *command[3:]])
+        if answer == "no git":
+            raise FileNotFoundError("git")
+        if answer == "timed out":
+            raise subprocess.TimeoutExpired(list(command), 120)
+        return b"sha512\n" if answer == "unknown ids" else b"\xff\xfe"
+
+    assert tool.main(["--check", str(tmp_path / "sources")], git=git) == 1
+    assert _refusals(capsys) == {
+        f"{(repo / 'AGENTS.md').as_posix()}": "not-committed (git couldn't list the repo's history)"
     }
 
 

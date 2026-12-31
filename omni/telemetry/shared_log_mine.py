@@ -115,8 +115,10 @@ class AppLineKind(StrEnumMixin, str, Enum):
     OTHER = "other"
 
 
-_CLOCK = r"\d{2}:\d{2}:\d{2}"
-# A trace line: its word, its local time of day, then the rest (the time is read past, never kept).
+# A trace line's time: its date, time of day and offset from UTC (`omni.core.log_line.log_time`), or the time of day
+# alone in a log written before lines were dated.
+_CLOCK = r"(?:\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2})?"
+# A trace line: its word, its time, then the rest (the time is read past, never kept).
 _STAMPED = re.compile(rf"(?P<word>[a-z]+) {_CLOCK}(?P<rest>[: ].*)")
 _WORDS = {
     kind.value: kind

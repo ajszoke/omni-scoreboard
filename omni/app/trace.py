@@ -4,10 +4,15 @@ One line per change, so a running board's log reads as a story rather than a hea
 
     versions: policy omni-board-policy/1 | config omni-config/1 ee88362b3fae | rules omni-rules/2026.1 | ...
     config ee88362b3fae: delay=45s;favorites=mlb:ATL,mlb:COL;meter=off;odds=on;profile=quad_128x64;...
-    refresh 19:05:12 in 0.0s: source fresh | next 19:05:31
-    up 19:05:12: mlb:mlb_statsapi:745123:live (rotation) | away COL base tile meter #C4CED4 | home LAD ...
-    down 19:05:24: mlb:mlb_statsapi:745123:live (ran its time, 12.0s)
-    frame 19:31:40: idle (nothing eligible)
+    refresh 2026-06-17 19:05:12-04:00 in 0.0s: source fresh | next 2026-06-17 19:05:31-04:00
+    up 2026-06-17 19:05:12-04:00: mlb:mlb_statsapi:745123:live (rotation) | away COL base tile meter #C4CED4 | ...
+    down 2026-06-17 19:05:24-04:00: mlb:mlb_statsapi:745123:live (ran its time, 12.0s)
+    frame 2026-06-17 19:31:40-04:00: idle (nothing eligible)
+
+Each time is written with its date and its offset from UTC, in the board's zone (`omni.core.log_line.log_time`); the
+examples below show the time of day alone. A line that can't be written (a full disk) is counted and dropped, never
+raised, so the trace never stops the board, and the first line written after says how many went (``trace: 3 lines
+couldn't be written``).
 
 - A **versions** line names what the run decides with (`omni.app.versions`): when the run starts, and again
   only if any of it changes. A **config** line under it spells out the settings its digest stands for,
@@ -97,6 +102,7 @@ from omni.app.versions import ShadowVersion, Versions
 from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.colors import RGBColor
 from omni.core.enum import League, StrEnumMixin
+from omni.core.log_line import log_time, try_log
 from omni.policy.ledger import DebtClamp
 from omni.renderers.visual_treatment import MarkTreatment
 from omni.tower.board import BoardFrame, BoardPayload
@@ -145,7 +151,8 @@ class DecisionTracer:
     """Writes the app's refreshes and the board's changes as one-line traces, each when something changes."""
 
     def __init__(self, log: Callable[[str], None], *, timezone: tzinfo | None = None) -> None:
-        self._log = log
+        self._write = log
+        self._unwritten = 0  # lines dropped since the last one written
         self._timezone = timezone
         self._last_refresh: tuple[object, ...] | None = None
         self._quotas: dict[League, str | None] = {}  # each league's quota word, as last written
@@ -157,6 +164,19 @@ class DecisionTracer:
         self._drawn = 0  # for the ended line: frames drawn and handed over, those the display confirmed, cards put up
         self._confirmed = 0
         self._cards = 0
+
+    @property
+    def unwritten(self) -> int:
+        """How many lines were dropped, unwritten, that no line has yet said went."""
+        return self._unwritten
+
+    def _log(self, line: str) -> None:
+        """Write ``line``, never raising: a write that fails is counted and dropped, so a full disk never stops the
+        thread tracing (the frame loop's, the refresh worker's). The first line written after says how many went."""
+        if self._unwritten and try_log(self._write, f"trace: {self._unwritten} lines couldn't be written"):
+            self._unwritten = 0
+        if not try_log(self._write, line):
+            self._unwritten += 1
 
     def versions(self, versions: Versions) -> None:
         """Write what the run decides with: the first time, and after that only when any of it changed."""
@@ -421,7 +441,7 @@ class DecisionTracer:
         return line
 
     def _clock(self, instant: datetime) -> str:
-        return f"{instant.astimezone(self._timezone):%H:%M:%S}"
+        return log_time(instant, self._timezone)
 
 
 def _guest(hosts: tuple[object, ...]) -> str:

@@ -48,7 +48,7 @@ from zoneinfo import ZoneInfo
 from omni.core.clock import Pacer, SystemClock
 from omni.app.football_board import FootballBoard
 from omni.app.football_feed import BackgroundFeed, GameFeed
-from omni.app.expiry import NFLMETA_RUN_LOGS, RECORDINGS, expire
+from omni.app.expiry import NFLMETA_RUN_LOGS, RECORDINGS, contained, expire
 from omni.app.quota import HttpAnswer, NflMetaPlan
 from omni.app.run_log import LogLine, RunLog
 from omni.app.versions import DecisionConfig, PolicyName, SourceRevision, Versions, read_source_revision
@@ -149,7 +149,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--log-dir",
         type=Path,
         default=_LOG_DIR,
-        help="where each run's full log goes, in a folder stamped to expire (default build/logs/nflmeta)",
+        help="where each run's full log goes, in a folder stamped to expire: build/logs/nflmeta (the default) or a"
+        " folder in it, the root the expiry sweep covers; any other is refused",
     )
     return parser.parse_args(argv)
 
@@ -194,6 +195,10 @@ def _halftime_hold(args: argparse.Namespace) -> timedelta:
 
 def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives the network and a display
     args = _parse_args(argv)
+    try:  # before anything is written: a run's log outside the sweep's root would never be deleted
+        args.log_dir = contained(args.log_dir, NFLMETA_RUN_LOGS)
+    except ValueError as exc:
+        raise SystemExit(f"omni.app.football: {exc}") from None
     profile = PanelProfile(args.profile)
 
     from omni.app.display import DisplaySink, MatrixDevice, MatrixDisplaySink

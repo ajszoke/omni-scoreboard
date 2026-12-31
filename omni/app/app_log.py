@@ -10,10 +10,12 @@ So with ``--log-dir`` the app writes its own log (`AppLog`): it makes a folder f
 the first byte is written, when NFL is among the leagues, and points the process's stdout and stderr at
 ``app.log`` in it. Pointing the file descriptors, not just Python's streams, takes in everything the process and
 its children write: every log line, a traceback, the display process's own complaints over SSH. Every day
-(`ROTATE_EVERY`) it moves to a new folder, so no folder outlives its stamp while the app still writes to it. The
-expiry sweep (`omni.app.expiry`) covers ``build/logs/shared/``, the root the launch names, and mines each folder's
-counts before it deletes it (`omni.telemetry.shared_log_mine`). A run without NFL has nothing of NFLMeta's in its
-log, so its folders aren't stamped.
+(`ROTATE_EVERY`) it moves to a new folder, so no folder outlives its stamp while the app still writes to it; a move
+that fails, or a line about it that can't be written, never stops the moves that follow. The root must be
+``build/logs/shared/`` or a folder in it, the root the expiry sweep (`omni.app.expiry`) covers, which mines each
+folder's counts before it deletes it (`omni.telemetry.shared_log_mine`); the launch refuses any other before this
+opens anything. A run without NFL has nothing of NFLMeta's in its log, so its folders aren't stamped, and the sweep
+dates them by their names.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from omni.core.clock import Clock
+from omni.core.log_line import try_log
 from omni.providers.rights import DataSource, RetentionStamp, stamp_recording
 
 __all__ = ["APP_LOG_FILE", "ROTATE_EVERY", "AppLog", "log_folder"]
@@ -51,7 +54,8 @@ class AppLog:
 
     `open` moves the output now; `start` moves it again every ``every`` on a thread of its own until `stop`. Each
     move says where the log now is through ``say``, which writes to the new log. A move that fails keeps the log
-    where it was, and says so by the failure's type.
+    where it was, and says so by the failure's type; a line that can't be written (a full disk) is dropped, so the
+    thread lives on to move the log again.
     """
 
     def __init__(
@@ -95,7 +99,7 @@ class AppLog:
             os.close(written)
         self.path, self.stamp = path, stamp
         due = "not stamped" if stamp is None else f"deleted by {stamp.delete_by:%Y-%m-%d}"
-        self._say(f"omni.app: this log is {path}, {due}")
+        try_log(self._say, f"omni.app: this log is {path}, {due}")  # the move is made, whether or not this is written
         return path
 
     def start(self) -> None:
@@ -112,5 +116,7 @@ class AppLog:
         while not self._stopped.wait(self._every.total_seconds()):
             try:
                 self.open()
-            except OSError as exc:  # the log stays where it is; the board carries on
-                self._say(f"omni.app: couldn't move the log to a new folder ({type(exc).__name__}); kept it here")
+            except Exception as exc:  # the log stays where it is; the board carries on, and the next move tries again
+                try_log(
+                    self._say, f"omni.app: couldn't move the log to a new folder ({type(exc).__name__}); kept it here"
+                )

@@ -84,16 +84,27 @@ it starts, packs a night or stops.
 **Leagues:** add `mlb` to `--leagues` in season. NFL needs `NFLMETA_API_KEY` and NBA needs `BALLDONTLIE_API_KEY`,
 both read from the git-ignored `.env`. Never read or print that file; the app reads it.
 
-**After launch,** check the log (the newest folder's):
+**After launch,** check the log (the newest folder's) by its startup lines and counts alone. Its `up`, `field:`,
+`try:` and decision lines carry NFLMeta's game and play ids with the time, and whatever a command prints lands in
+the session's transcript, a copy no sweep deletes. So never `head`, `tail`, `cat`, `less` or plain `grep` the log;
+print only the content-free lines and counts below:
 ```bash
-cd /opt/omni-scoreboard && log="$(ls -d build/logs/shared/*/ | tail -1)app.log" && echo "$log" && head -5 "$log"
+cd /opt/omni-scoreboard && log="$(ls -d build/logs/shared/*/ | tail -1)app.log" && echo "$log" \
+    && grep -m1 '^omni\.app: this log is ' "$log"; grep -m1 '^versions: ' "$log"
+grep -m1 -E '^omni\.app: [a-z0-9_]+, leagues ' "$log"; grep -m1 -E '^omni\.app: .* (runs|isn.t running) in shadow' "$log"
+for kind in '^up [0-9]' '^up .* \| away .* meter #[0-9A-F]{6} \| home .* meter #[0-9A-F]{6}' '^refresh [0-9]' \
+    '^(refresh|paint) failed' '^shadow (stopped|untraced)' '^expiry' '^Traceback'; do
+  printf '%7d  %s\n' "$(grep -c -E "$kind" "$log")" "$kind"; done
 ```
-Its first line says where it is and when it's deleted by. The `omni.app:` line naming the leagues should say
-`meter on` for every league, and the `versions` line `policy omni-board-policy/4`,
-`models NFL wp-fastr-2.1.0@… [shadow:td-ref]` and
+The first line says where the log is and when it's deleted by. The leagues line should say `meter on` for every
+league, and the `versions` line `policy omni-board-policy/4`, `models NFL wp-fastr-2.1.0@… [shadow:td-ref]` and
 `| shadow omni-board-policy/5 over omni-board-policy/4`. A model that fails its checks at startup is left out with a
 line saying why (`… isn't running in shadow: its model didn't pass its checks`), and the board runs /4 as before.
-Then check that cards go `up` with a meter color for each side (`tail -f "$log" | grep '^up '`).
+A few minutes on, run the counts again: cards should be going `up`, nearly every one with a meter color for each
+side (the second count), and the failure and `Traceback` counts should stay 0. An `expiry` count is the sweep's
+own lines (folders deleted, or ones it found with no readable stamp); they name folders and counts, never content.
+No new folder at all means the app refused to start: a `--log-dir` outside `build/logs/shared` is refused before
+anything opens, with the reason on the launch's stderr, which the launch line sends to `/dev/null`.
 
 **Stop** gracefully. The sink blanks the panel as the stream ends.
 ```bash

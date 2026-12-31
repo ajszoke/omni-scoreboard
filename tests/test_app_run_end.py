@@ -35,7 +35,9 @@ def test_the_end_line_counts_frames_drawn_and_confirmed_and_cards_up() -> None:
     lines.clear()
     tracer.ended(RunEnd.STOPPED, T + timedelta(minutes=10))
     (ended,) = lines
-    assert ended.startswith("ended 23:10") and ended.endswith(": stopped | frames drawn 3, confirmed 3 | cards up 1")
+    assert ended.startswith("ended 2026-06-17 23:10") and ended.endswith(
+        ": stopped | frames drawn 3, confirmed 3 | cards up 1"
+    )
 
 
 def test_a_run_stopped_or_exited_or_returned_ended_as_stopped_and_one_an_error_ended_as_failed() -> None:
@@ -73,7 +75,7 @@ def test_an_interrupted_run_ends_its_trace_after_the_refresh_under_way_and_the_i
             raise KeyboardInterrupt
     assert not refresher.running
     assert lines[0] == "the refresh's line"
-    assert lines[1].startswith("ended 23:00") and lines[1].endswith(
+    assert lines[1].startswith("ended 2026-06-17 23:00") and lines[1].endswith(
         ": stopped | frames drawn 0, confirmed 0 | cards up 0"
     )
     assert len(lines) == 2

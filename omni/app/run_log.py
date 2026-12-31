@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from omni.core.log_line import log_line
+from omni.core.log_line import log_line, log_time
 from omni.providers.rights import DataSource, RetentionStamp, stamp_recording
 
 __all__ = ["RUN_LOG_FILE", "LogLine", "RunLog", "print_telemetry"]
@@ -60,9 +60,9 @@ class RunLog:
 
     def __call__(self, line: LogLine | str, *, at: datetime | None = None) -> None:
         """Log ``line``: a `LogLine`, or a line of our own telemetry. With ``at``, each part is prefixed with
-        its local time of day."""
+        its local date, time of day and offset from UTC (`omni.core.log_line.log_time`)."""
         entry = line if isinstance(line, LogLine) else LogLine(line)
-        prefix = f"{at.astimezone():%H:%M:%S}  " if at is not None else ""
+        prefix = f"{log_time(at)}  " if at is not None else ""
         with self._lock:
             self._out(prefix + entry.telemetry)
             self._file.write(prefix + entry.full + "\n")

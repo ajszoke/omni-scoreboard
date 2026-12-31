@@ -22,7 +22,10 @@ can vouch for it, and it exits 1 naming each file it can't with a reason code, n
 - a ``.json`` passes only as a day's digest of our counts (`omni.telemetry.digest`: ``not-a-digest``), and a ``.md``
   beside one only as that digest's own summary (``summary-mismatch``);
 - a ``.md``, ``.py``, ``.yaml``, ``.yml`` or ``.toml`` under a ``repo/`` folder passes as a copy of the repo's docs
-  or source, if it's text (``not-text``);
+  or source only when it's text (``not-text``) and byte for byte a file committed in the repo's history
+  (``not-committed``): its blob's id among those git lists from the repo's branches, tags and HEAD, read with no
+  network. When git can't list them, every such copy fails, and naming one with ``--allow`` never passes it: a
+  copy that isn't committed could be anything;
 - any other file named with ``--allow`` (its path as the check prints it, past the folder or archive given, or as
   given) passes as reviewed by hand;
 - every other file fails (``unvetted-type``): a ``.txt``, ``.gz``, ``.jsonl``, ``.csv``, a file with no suffix.
@@ -36,14 +39,16 @@ that's missing or can't be read (``missing``, ``unreadable``) fail too.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import os
 import stat
+import subprocess
 import sys
 import zipfile
 import zlib
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
@@ -84,6 +89,7 @@ class Refusal(str, Enum):
     NOT_A_DIGEST = "not-a-digest"
     SUMMARY_MISMATCH = "summary-mismatch"
     NOT_TEXT = "not-text"
+    NOT_COMMITTED = "not-committed"
     UNVETTED_TYPE = "unvetted-type"
     SYMLINK = "symlink"
     SPECIAL_FILE = "special-file"
@@ -98,7 +104,12 @@ class Refusal(str, Enum):
     ZIP_UNSAFE_NAME = "zip-unsafe-name"
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    repo: Path | None = None,
+    git: Callable[[Sequence[str]], bytes] | None = None,
+) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("log", nargs="?", type=Path, help="the runner's log to redact")
     parser.add_argument("--out", type=Path, help="where the redacted log goes; never overwritten")
@@ -119,7 +130,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.check is not None:
         if args.log is not None or args.out is not None or args.first_date is not None:
             parser.error("--check takes only the paths to check, and --allow")
-        return _check(args.check, frozenset(args.allow))
+        committed = _Committed(repo if repo is not None else _ROOT, git if git is not None else _git)
+        return _check(args.check, frozenset(args.allow), committed)
     if args.allow:
         parser.error("--allow goes with --check")
     if args.log is None or args.out is None:
@@ -168,14 +180,53 @@ class _Budget:
         self.spent = 0
 
 
-def _check(paths: Sequence[Path], allow: frozenset[str]) -> int:
+def _git(command: Sequence[str]) -> bytes:
+    """What git prints for ``command``; `subprocess.CalledProcessError` when it fails. It never asks the network: no
+    transport is allowed (``-c protocol.allow=never``), and an object a partial clone lacks stays missing."""
+    environment = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"}
+    return subprocess.run(command, capture_output=True, check=True, timeout=120, env=environment).stdout
+
+
+class _Committed:
+    """Whether a file is byte for byte one the repo has committed: whether its blob's id is among the objects
+    reachable from the repo's branches, tags, remotes' branches and HEAD, which git lists once, when first asked."""
+
+    def __init__(self, repo: Path, git: Callable[[Sequence[str]], bytes]) -> None:
+        self._repo = repo
+        self._git = git
+        self._asked = False
+        self._history: tuple[str, frozenset[str]] | None = None
+
+    def holds(self, data: bytes) -> bool | None:
+        """Whether ``data`` is a committed blob; None when git couldn't list the repo's history."""
+        if not self._asked:
+            self._asked = True
+            self._history = self._listed()
+        if self._history is None:
+            return None
+        algorithm, ids = self._history
+        return hashlib.new(algorithm, b"blob %d\x00" % len(data) + data).hexdigest() in ids
+
+    def _listed(self) -> tuple[str, frozenset[str]] | None:
+        git = ["git", "-C", str(self._repo), "-c", "protocol.allow=never"]
+        try:
+            algorithm = self._git([*git, "rev-parse", "--show-object-format"]).decode("ascii").strip()
+            listed = self._git([*git, "rev-list", "--objects", "--branches", "--tags", "--remotes", "HEAD"])
+        except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+            return None
+        if algorithm not in ("sha1", "sha256"):
+            return None
+        return algorithm, frozenset(line.split(b" ", 1)[0].decode("ascii") for line in listed.splitlines())
+
+
+def _check(paths: Sequence[Path], allow: frozenset[str], committed: _Committed) -> int:
     checked = failing = 0
     for path in paths:
         found = list(_found(path))
         siblings = {item.rel: item.data for item in found}
         for item in found:
             checked += 1
-            refusal, detail = _vet(item, siblings, allow)
+            refusal, detail = _vet(item, siblings, allow, committed)
             if refusal is not None:
                 failing += 1
                 print(f"{item.name}: {refusal.value}{detail}")
@@ -297,7 +348,9 @@ def _unpack(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes | Refusal:
         return Refusal.ZIP_UNREADABLE
 
 
-def _vet(item: _Found, siblings: Mapping[str, bytes | Refusal], allow: frozenset[str]) -> tuple[Refusal | None, str]:
+def _vet(
+    item: _Found, siblings: Mapping[str, bytes | Refusal], allow: frozenset[str], committed: _Committed
+) -> tuple[Refusal | None, str]:
     """Whether a file passes, and a detail for one that doesn't (a count, never its content)."""
     if isinstance(item.data, Refusal):
         return item.data, ""
@@ -308,10 +361,15 @@ def _vet(item: _Found, siblings: Mapping[str, bytes | Refusal], allow: frozenset
         if refusal is None and item.rel not in allow:  # clean, but still a game's timeline
             return Refusal.REDACTED_LOG, " (allow it by name only for a bundle deleted within the week)"
         return refusal, detail
+    if _REPO in path.parts[:-1] and suffix in _REVIEWED:  # vouched for by the repo's history alone, never by hand
+        if not _is_text(item.data):
+            return Refusal.NOT_TEXT, ""
+        held = committed.holds(item.data)
+        if held:
+            return None, ""
+        return Refusal.NOT_COMMITTED, "" if held is False else " (git couldn't list the repo's history)"
     if item.rel in allow:
         return None, ""
-    if _REPO in path.parts[:-1] and suffix in _REVIEWED:
-        return (None if _is_text(item.data) else Refusal.NOT_TEXT), ""
     if suffix == ".json":
         return (None if _digest(item.data) is not None else Refusal.NOT_A_DIGEST), ""
     if suffix == ".md":

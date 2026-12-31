@@ -85,9 +85,9 @@ NFLMeta key, free unless you say otherwise. On Builder every live NFL game's pla
 timeouts, challenges and play line; on Free only a favorite's are.
 
 The app runs the expiry sweep (`omni.app.expiry.ExpirySweeper`) over ``build/recordings/``, the NFL runner's log
-folder and the shared app's as it starts, every hour while it runs, and as it stops: each stamped folder past its
-delete-by is mined into our own counts, then deleted, with a line naming it. A sweep that fails is logged, and the
-board carries on.
+folder and the shared app's as soon as its log is open, before anything else, every hour while it runs, and as it
+stops: each stamped folder past its delete-by is mined into our own counts, then deleted, with a line naming it. A
+sweep that fails is logged, and the board carries on.
 
 While NBA reads BALLDONTLIE live, the app records what it read and what the board showed of NBA unless
 ``--no-nba-recording`` turns it off: every answer the NBA source gets, in the standalone recorder's format, with no
@@ -101,7 +101,9 @@ The log names NFLMeta's games and plays and the time of day, so it's a copy of N
 its recordings. ``--log-dir build/logs/shared`` has the app write it itself (`omni.app.app_log`): before anything else
 it points its stdout and stderr at ``app.log`` in a new folder under the root, stamped to expire with NFLMeta's
 recordings when NFL is among the leagues, and moves to a new folder every day. Never append its output to a file of
-your own: nothing sweeps it. A root outside the sweep's gets a line saying the folders are the user's to delete.
+your own: nothing sweeps it. The root, resolved from the working directory through any link or ``..``, must be the
+sweep's ``build/logs/shared`` or a folder in it: the app refuses any other on the launcher's own stderr and exits
+(status 2) having opened nothing.
 """
 
 from __future__ import annotations
@@ -110,6 +112,7 @@ import argparse
 import functools
 import os
 import shlex
+import sys
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import timedelta
@@ -122,7 +125,7 @@ from omni.core.clock import SystemClock
 from omni.app.app_log import AppLog
 from omni.app.background import Repeating
 from omni.app.display import MatrixDevice, MatrixDisplaySink
-from omni.app.expiry import EXPIRY_ROOTS, ExpirySweeper
+from omni.app.expiry import SHARED_LOGS, ExpirySweeper, contained
 from omni.app.frame_stream import StreamDisplay, StreamDisplaySink, stream_display
 from omni.app.planned_mlb import MarketReader
 from omni.app.planned_nfl import PLAY_MARKET_POLICY
@@ -196,7 +199,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         type=Path,
         default=None,
         help="write the log to app.log in a new folder under this root, stamped to expire when NFL is on, and a new"
-        " folder every day (use build/logs/shared, the root the expiry sweep covers; default: stdout)",
+        " folder every day (build/logs/shared or a folder in it, the root the expiry sweep covers: any other is"
+        " refused; default: stdout)",
     )
     display = parser.add_mutually_exclusive_group()
     display.add_argument("--emulated", action="store_true", help="render on the RGBMatrixEmulator (the default)")
@@ -405,9 +409,27 @@ def _log_args(argv: Sequence[str] | None) -> tuple[Path | None, bool]:
     return known.log_dir, stamped
 
 
-def _swept(root: Path, roots: Iterable[Path] = EXPIRY_ROOTS) -> bool:
-    """Whether the expiry sweep covers log folders under ``root``."""
-    return root.resolve() in {swept.resolve() for swept in roots}
+def _open_log(
+    log_dir: Path | None,
+    sweeper: ExpirySweeper,
+    make_log: Callable[[Path], AppLog],
+    *,
+    managed: Path = SHARED_LOGS,
+) -> AppLog | None:
+    """The run's own log, when ``--log-dir`` names a root, opened before anything else is written; then the sweep's
+    first pass at once, so whatever came due while the app was down goes before the rest of its setup.
+
+    The root is resolved from the working directory, through every link and ``..``, and one outside ``managed``
+    raises `ValueError` (`omni.app.expiry.contained`) before anything is opened, so nothing is written where no
+    sweep would find it. The log (``make_log``) moves to a new folder every day, and the sweep runs every hour from
+    here."""
+    app_log = None
+    if log_dir is not None:
+        app_log = make_log(contained(log_dir, managed))
+        app_log.open()
+        app_log.start()
+    sweeper.start()
+    return app_log
 
 
 def _policy_flag(flag: str, *, note: Callable[[AppliedMigration], None]) -> str:
@@ -592,13 +614,13 @@ def _board_policy(args: argparse.Namespace) -> BoardPolicy:
 
 def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives the live emulator + network
     log_dir, stamped = _log_args(argv)
-    app_log = None
-    if log_dir is not None:
-        app_log = AppLog(log_dir, SystemClock(), stamped=stamped, say=log_line)
-        app_log.open()  # before anything else is written, so all of it lands in the stamped folder
-        app_log.start()
-        if stamped and not _swept(log_dir):
-            log_line(f"omni.app: the sweep doesn't cover {log_dir}: delete its folders by hand within the week")
+    clock = SystemClock()
+    sweeper = ExpirySweeper(clock, log=log_line)
+    try:  # before anything else is written, so all of it lands in the stamped folder
+        app_log = _open_log(log_dir, sweeper, lambda root: AppLog(root, clock, stamped=stamped, say=log_line))
+    except ValueError as exc:  # nothing is open yet, so the launcher's own stderr hears why
+        print(f"omni.app: {exc}", file=sys.stderr)
+        return 2
     args = _parse_args(argv)
     profile = PanelProfile(args.profile)
     keys = _keys(args.leagues)
@@ -614,7 +636,6 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
     from omni.app.quota_store import default_state_dir, open_ledger
     from omni.app.runner import NbaSource, board_plan, planned_nba_source, planned_nfl_source
 
-    clock = SystemClock()
     state_dir = args.state_dir if args.state_dir is not None else default_state_dir(os.environ, Path.home())
     tier = BalldontliePlan(args.balldontlie_plan)
     ledger = open_ledger(
@@ -748,8 +769,6 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - drives
     elif League.NBA in leagues:
         log_line("omni.app: NBA isn't recorded (--no-nba-recording)")
     packer = _packer(recording, clock)
-    sweeper = ExpirySweeper(clock, log=log_line)
-    sweeper.start()  # a sweep now, then every hour until the exit's
     if board is not None:
         board.start()
     try:

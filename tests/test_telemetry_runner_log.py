@@ -10,6 +10,7 @@ fake player and description, and NFLMeta's ids are numbers no other part of a li
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -447,3 +448,15 @@ def test_a_line_only_like_the_2026_11_19_runner_s_own_is_not_placed(line: str) -
 @pytest.mark.parametrize("headline", ["INJURY", "INJURY BAL", "INJURY OFF", "INJURY OFF BAL"])
 def test_an_injury_and_a_return_from_one_both_read_as_injuries(headline: str) -> None:
     assert read_line(f"18:22:03    > {headline} | {PHRASE}, returned").event is FootballEventKind.INJURY
+
+
+def _dated(lines: list[str]) -> list[str]:
+    """``lines`` as the runner writes them since each stamp carries its date and offset from UTC."""
+    return [re.sub(r"^(\d{2}:\d{2}:\d{2})  ", r"2026-11-15 \1-07:00  ", line) for line in lines]
+
+
+def test_a_stamp_with_its_date_and_offset_reads_as_its_time_of_day_alone() -> None:
+    logs = NIGHT_ONE + NIGHT_TWO + NIGHT_THREE
+    assert _dated(logs) != logs and _dated(NOV_19) != NOV_19
+    assert mine_log(_dated(logs), FIRST) == mine_log(logs, FIRST)
+    assert mine_log(_dated(NOV_19), NOV_19_DATE) == mine_log(NOV_19, NOV_19_DATE)

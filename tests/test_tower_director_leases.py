@@ -261,7 +261,10 @@ def test_the_trace_says_each_refusal_s_age_and_guard_where_a_guest_was_refused_a
     _publish(late, feed, 16)
     late.step(16)
     refused = [note for note in late.of(LeaseNote) if note.event is LeaseEvent.REFUSED]
-    written = "lease 23:00:16: refused mlb:mlb_statsapi:700001 mlb mound visit @ at-bat 41 event 5 (backfill)"
+    written = (
+        "lease 2026-09-20 23:00:16+00:00: refused mlb:mlb_statsapi:700001 mlb mound visit @ at-bat 41 event 5"
+        " (backfill)"
+    )
     assert _lines(refused) == [written + " | age 12.0s same_source | 28.0s of its ceiling gone"]
     assert [policy_line(note) for note in refused] == [
         "lease   refused mlb:mlb_statsapi:700001 mlb mound visit @ at-bat 41 event 5  (backfill)"
@@ -287,7 +290,8 @@ def test_the_trace_says_each_refusal_s_age_and_guard_where_a_guest_was_refused_a
     swap.board.committed(cue, at(16))
     guests = [note for note in swap.board.decisions() if isinstance(note, GuestNote) and note.refusal is not None]
     assert _lines(guests) == [
-        "guest 23:00:16: refused mlb:mlb_statsapi:g01:live in mlb:mlb_statsapi:700001 (no_room at its first frame)"
+        "guest 2026-09-20 23:00:16+00:00: refused mlb:mlb_statsapi:g01:live in mlb:mlb_statsapi:700001 (no_room at its"
+        " first frame)"
     ]
     assert policy_line(guests[0]).endswith("(no_room at its first frame)")
 
