@@ -309,6 +309,12 @@ milestones:
         notes:
           - "ContestStore replaces all contests per update; the loop has one supervisor and one baseball pipeline; card keys use only the raw game id; favorites match bare abbreviations, which collide across leagues (DET, MIN, KC)."
           - "Round 4 H5 (gates mixed-league operation): partition snapshots by provider, league and coverage scope, and handle partial or failed reads without removals. Use full typed ids in storage, scheduling and market joins (14 abbreviations collide between the MLB and NFL registries). Make the contest-to-market mapping an explicit join, not a slug guess. Settle ProviderUpdate.events (L5): never filled or read today. Test simultaneous favorites, a repeated burst in one league, a final against a decisive play, and an outage in one league."
+      - id: M6-005
+        title: "Quiet-time NFL duels: running backs and receivers after the quarterbacks"
+        labels: [nfl, rendering, board, p3]
+        notes:
+          - "The owner, 2026-12-29, a work item for eventually: 'another idea for secondary cards (to show if we're idling and waiting on a real update card: after the dueling-QB scroll, we can do dueling-RB and dueling-WR scrolls while, for instance, showing fewer repeats of the quarter-linescore card.'"
+          - "It belongs to /6's quiet-time rotation (BOARD_POLICY.md, 'The versions ahead'): a secondary card fills quiet time and yields to any real update."
 
   - id: M7
     name: nba_support

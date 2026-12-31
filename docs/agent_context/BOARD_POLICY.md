@@ -11,6 +11,30 @@ default, not policy constants, so `/3` and `/4` keep their names: the config lin
 (`postseason_buff=on;preseason_nerf=on`). A config line without a key predates its setting: its run ranked a preseason
 game as any other, and weighed a postseason game's stakes as the buff on does.
 
+**Presentation within a turn, grandfathered (the owner's ruling, 2026-12-28, after review round 12).** Three changes
+edited §6's presentation rows under `/4` with no new name: #167 (a newer play needs a start's runway to take a line's
+place), #173 (the NFL quad's stat panels in the strip and its matchup rows) and #176 (NBA's stat lines and the
+`|+/-|` duel). They stay under `/4` as a named exception: each changed what a card draws within its turn, under fixed
+scheduling. The replays bear that out. #167 and #173 changed no replay fixture. #176 changed only the NBA replay's
+`panel` lines (which panel a card draws), and #178 (NBA's score steps with its captions), the other change to touch
+it, only its `skip` lines (which captions are set aside). Every `up`, `down`, `card`, `base`, `break`, `lease`,
+`guest` and `final` line is the same, so no choice, length, lease or credit moved.
+
+**What bumps the version, from now on.** Any changed rule that can change service or credit gets a new name. Once a
+showing's length comes from what it draws (`/6`), that includes a new mandatory lane, a phrase template that changes
+length, font metrics, precedence, a fallback that changes duration, visibility credit, and ranking, admission or
+scheduling constants. A palette change with the same metrics, a longer name in the feed, or a speed some version
+already names needs none. A correctness or rights repair applies to every selectable version, recorded as a new
+implementation revision; a new scheduling rule is never shipped as a repair. `/6`'s versions line pins the effective
+inputs: the policy and its effective base, the config digest, the layout and metrics version, the profile, the speed,
+the plan schema and the build.
+
+**The versions ahead (the owner's ladder, 2026-12-28).** `/5`, the red-zone factor, stays in shadow (§3.6). `/6` is
+full life over `/4`: a showing's time comes from what it draws, each phase at least 5 s and one full pass of its
+longest lane, a showing at most 30 s. `/7` is the closing turn on `/6`'s timing, with its accepted contents and the
+3-minute final rule. Then `/8` partial information, `/9` pregame and `/10` NFL big plays. `/11`, a shadow experiment
+with the leverage weight `G` (§3.1) within nonfavorite opportunities, comes only if warranted.
+
 **`omni-board-policy/3`:** v2's design with the 60–90% favorite floor (§3.4), adopted 2026-11-28.
 - **Why a new name:** the floor rose from 30–70% to 60–90% on 2026-11-22 (#129), and the name stayed
   `omni-board-policy/2`, so a /2 trace can't say which floor made it. `/2` is retired: its traces still read
@@ -653,7 +677,8 @@ recovery survives an outage, and a short or failed one stays owed.
 A policy feature the owner wants is on by default, with an opt-out flag (the owner's rule, 2026-12-10).
 
 A team mute excludes the contest even when the other team is a favorite. Everything else in this document
-is the versioned policy.
+is the versioned policy, except the presentation the preamble grandfathers under `/4`; the preamble also says what
+bumps the version.
 
 **Applying config** (designed in H5; there's no reload yet):
 - **The safe boundary:** on the decision thread, after one refresh returns and before the next starts.

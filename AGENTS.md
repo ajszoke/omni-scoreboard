@@ -109,7 +109,7 @@ Ratified 2026-11-28. It replaces "local config and credentials" and "a board mus
 
 > Omni is a cloud-backed scoreboard for an invited friends-and-family fleet. A local setup portal provisions Wi-Fi and supports recovery. The browser dashboard handles pairing, settings and maintenance. Wi-Fi credentials and device credentials stay on the device. The cloud stores desired settings and their bounded revision history. Boards render and schedule released data locally, enforce a local sleep and brightness schedule, and provide a physical control and signed `systemd` updates with rollback. During loss of service, show the prescribed last-safe and offline states. Support all three profiles.
 
-Setup is QR-first, with no button: boards are assigned at an in-person handoff, and owners manage their own authorized browsers, which use passkeys (`docs/design/family-service-2026-11.md`, settled 2026-11-29).
+Setup is QR-first and paperless: boards are assigned at an in-person handoff, and owners manage their own authorized browsers; a fresh passkey guards only the Danger Zone (Wi-Fi and networking, hardware admin, identity). Every board has a recessed RESET button, the proof of physical presence: a 3–6 s hold opens Wi-Fi repair, and a 10 s hold factory-resets it (`docs/design/family-service-2026-11.md`, settled 2026-11-30).
 
 ## Never do these without explicit human approval
 
