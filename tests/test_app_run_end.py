@@ -35,7 +35,9 @@ def test_the_end_line_counts_frames_drawn_and_confirmed_and_cards_up() -> None:
     lines.clear()
     tracer.ended(RunEnd.STOPPED, T + timedelta(minutes=10))
     (ended,) = lines
-    assert ended.startswith("ended 2026-06-17 23:10") and ended.endswith(": stopped | frames drawn 3, confirmed 3 | cards up 1")
+    assert ended.startswith("ended 2026-06-17 23:10") and ended.endswith(
+        ": stopped | frames drawn 3, confirmed 3 | cards up 1"
+    )
 
 
 def test_a_run_stopped_or_exited_or_returned_ended_as_stopped_and_one_an_error_ended_as_failed() -> None:
