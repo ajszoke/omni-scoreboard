@@ -24,8 +24,9 @@ it, only its `skip` lines (which captions are set aside). Every `up`, `down`, `c
 showing's length comes from what it draws (`/6`), that includes a new mandatory lane, a phrase template that changes
 length, font metrics, precedence, a fallback that changes duration, visibility credit, and ranking, admission or
 scheduling constants. A palette change with the same metrics, a longer name in the feed, or a speed some version
-already names needs none. A correctness or rights repair applies to every selectable version, recorded as a new
-implementation revision; a new scheduling rule is never shipped as a repair. `/6`'s versions line pins the effective
+already names needs none. A correctness or rights repair applies to every selectable version, as a new
+implementation revision (the versions line's `source` commit names it), and its PR records any replay baseline it
+moves as historical drift; a new scheduling rule is never shipped as a repair. `/6`'s versions line pins the effective
 inputs: the policy and its effective base, the config digest, the layout and metrics version, the profile, the speed,
 the plan schema and the build.
 
