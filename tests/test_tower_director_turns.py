@@ -14,6 +14,7 @@ Every game is invented: two made-up clubs, AAA and BBB, and made-up plays, field
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -284,6 +285,29 @@ def test_at_a_turn_s_end_an_overdue_rescue_goes_before_a_waiting_promotion() -> 
     ]
     assert rescues == [(24.0, TWO.id)]
     assert run.promotions() == [(32.0, _key(alert))]  # then the promotion, once the rescue has had its minimum
+
+
+def test_a_final_taking_its_live_card_s_place_at_the_turn_s_end_leaves_the_turn_counted_in_full() -> None:
+    rules = DirectorPolicy(
+        name=V4.policy, allocation=AllocationPolicy(rescue_turns=0.3, debt_limit=timedelta(seconds=1))
+    )
+    described = (facts(ONE, 1.0), facts(TWO, 0.0), facts(THREE, 0.0))
+    run = _board(_live(ONE), _live(TWO), _live(THREE), described=described, rules=rules)
+
+    def ending() -> None:  # as ONE's turn renewed at 12 ends, its final takes its live card's place, and THREE goes
+        run.queue.remove(_key(_live(ONE)))
+        run.queue.remove(_key(_live(THREE)))
+        run.stage(dataclasses.replace(_final(ONE, ended=23), replaces=_live(ONE).dedupe_key), when=24)
+        del run.facts[THREE.id]
+
+    run.publish_at(24, ending)
+    run.publish()
+    run.run(0, 24)
+    run.run(25, 30)  # the board's next cue
+    rescues = [(note.at.monotonic.seconds, note.contest) for note in run.of(BaseTurnNote) if note.rescue is not None]
+    # ONE's turns 0-12 and 12-24 are TWO's two misses, the second counted though the pool changed as it ended: TWO
+    # is rescued now, not after another turn of ONE's.
+    assert rescues == [(25.0, TWO.id)]
 
 
 # --- A display's loss heard late ----------------------------------------------------------------------------------
