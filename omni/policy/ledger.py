@@ -19,6 +19,9 @@ first. A league is overdue at ``max(6, L, ceil(2/Q_l))`` misses and a game at ``
 misses, a game's misses counting its own league's turns. Only completed full turns while eligible count; a
 confirmed turn of any length resets the shown items.
 
+**Taking credit back:** a display's loss can be heard after a turn was credited, its last word before the credit's
+end (`withdraw`). The time past that word is taken back, and a turn it had made full makes no one a miss.
+
 **Breaks and endings:** a frozen game (a confirmed break) neither accrues, ages nor misses, and freezing
 clears its streak. A final, a mute, an expiry or a lost service retires a game; after an outage it starts
 again at zero.
@@ -312,6 +315,50 @@ class AirtimeLedger:
             entry.wait = 0.0
             entry.misses = 0
         self._last = contest
+        clamps = self._clamp()
+        self._clamps.extend(clamps)
+        return clamps
+
+    def withdraw(
+        self, targets: Targets, contest: LeagueScopedId, aired: timedelta, *, completed: bool
+    ) -> tuple[DebtClamp, ...]:
+        """Take back ``aired`` of what `served` credited ``contest`` under ``targets``: time the display turned out not
+        to have shown. ``completed`` says that credit counted the turn as full, and so each other item's miss for it
+        goes too. The shown items' wait and misses stay as any credit leaves them, an account that has ended since
+        stays ended, and no wait, airtime or miss count goes below zero. Returns the debts it clamped."""
+        seconds = aired.total_seconds()
+        if seconds < 0:
+            raise ValueError("airtime can't be negative")
+        if seconds == 0:
+            return ()
+        shown, missed = contest.league, 1 if completed else 0
+        for league in targets.leagues:
+            entry = self._leagues.get(league.league)
+            if entry is None:
+                continue
+            entry.debt -= league.share * seconds
+            entry.eligible = max(entry.eligible - seconds, 0.0)
+            if league.league is not shown:
+                entry.wait = max(entry.wait - seconds, 0.0)
+                entry.misses = max(entry.misses - missed, 0)
+        for game in targets.games:
+            entry = self._games.get(game.contest)
+            if entry is None:
+                continue
+            entry.eligible = max(entry.eligible - seconds, 0.0)
+            if entry.frozen:
+                continue
+            other = game.contest != contest
+            if other:
+                entry.wait = max(entry.wait - seconds, 0.0)
+            if game.league is shown:
+                entry.debt -= game.within_league * seconds
+                if other:
+                    entry.misses = max(entry.misses - missed, 0)
+        for each in (self._leagues.get(shown), self._games.get(contest)):
+            if each is not None:
+                each.debt += seconds
+                each.airtime = max(each.airtime - seconds, 0.0)
         clamps = self._clamp()
         self._clamps.extend(clamps)
         return clamps

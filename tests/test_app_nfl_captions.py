@@ -20,7 +20,7 @@ from omni.app.contest_store import ContestStore
 from omni.app.display import RecordingDisplaySink
 from omni.app.loop import AppLoop
 from omni.app.nfl_pipeline import LiveFootballPipeline
-from omni.app.pipeline import LiveBaseballPipeline
+from omni.app.pipeline import LiveBaseballPipeline, PipelineResult
 from omni.cards.base import ScoreboardCard
 from omni.cards.factory import CardFactory
 from omni.cards.football import LiveFootballCardPayload, PlayRef, StagedCaption
@@ -45,6 +45,7 @@ from omni.queue.scheduler import InterleavedCardQueue
 from omni.tower.decisions import BaseTurnNote
 from tests.test_app_loop_nfl import _Board, _mlb_feed, nfl_slate
 from tests.test_app_nfl_final_drain import TIED, WON
+from tests.football_fixtures import invented_game
 from tests.test_app_nfl_pipeline import Board, FakeNflFeeds, T, drive, nfl_game, play
 from tests.test_app_nfl_play_cards import _Drawn
 
@@ -558,6 +559,43 @@ def test_a_held_line_a_frame_carried_gives_way_to_a_newer_score_without_a_word()
     board.at(100, GAME)
     board.show(GAME)  # carried at 100: it would hold its place to 130
     assert board.at(115, GAME).skipped == () and board.caption(GAME) == "FIELD GOAL GOOD"
+
+
+# --- a field that took points back ------------------------------------------------------------------------------
+
+_INVENTED = invented_game("9001", start=T)  # AAA at BBB, both made up
+
+
+def _touchdown_then(field: FootballGameState, *, shown: bool) -> tuple[Board, PipelineResult]:
+    """With no delay: AAA's touchdown answered at 1 beside 7-0 (a frame carrying it at 2 when ``shown``), and at 5 an
+    answer with ``field``, no newer play and no ruling."""
+    board = Board(lag=0)
+    board.answer(_INVENTED, drive())
+    board.at(0, _INVENTED)
+    board.to(1)
+    board.answer(_INVENTED, drive(7, to_go=75), events=(play("td", T + S, major=True, headline="TOUCHDOWN AAA"),))
+    board.refresh(_INVENTED)
+    if shown:
+        board.to(2)
+        board.show(_INVENTED)
+        board.refresh(_INVENTED)
+    board.to(5)
+    board.answer(_INVENTED, field)
+    return board, board.refresh(_INVENTED)
+
+
+@pytest.mark.parametrize("shown", [True, False], ids=["shown", "never-shown"])
+def test_a_line_beside_a_field_that_took_back_its_points_goes_at_once_held_or_not(shown: bool) -> None:
+    taken_back = drive(to_go=75)  # 0-0: a correction took the points away, and no ruling has said so yet
+    board, result = _touchdown_then(taken_back, shown=shown)
+    assert board.caption(_INVENTED) is None and board.payload(_INVENTED).state == taken_back  # the field alone
+    unseen = f"{_INVENTED.id}: major play unseen (taken back: the score fell below its play's)"
+    assert result.skipped == (() if shown else (unseen,))
+
+
+def test_a_held_line_beside_a_newer_field_that_keeps_its_score_holds_its_place() -> None:
+    board, result = _touchdown_then(drive(7, down=2, to_go=70), shown=False)  # the next snap, still 7-0
+    assert result.skipped == () and board.caption(_INVENTED) == "TOUCHDOWN AAA"
 
 
 # --- a ruling on a held play -------------------------------------------------------------------------------------------

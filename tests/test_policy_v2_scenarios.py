@@ -120,12 +120,13 @@ def test_a_new_bid_is_reminded_when_new_then_after_each_60_open_seconds_three_ti
     profile: PanelProfile,
 ) -> None:
     """The bid clears the delay at 345. Its reminders air then, and 60 s after each one shows (at the first legal
-    boundary: a base turn's minimum), and never a fourth, though the bid stands until 1545."""
+    boundary: a base turn's minimum), and never a fourth, though the bid stands until 1545. The third, due at 469, waits
+    for the minimum of the turn that renewed at 465."""
     timeline = Timeline(frames=tuple(_bid().frames + _other().frames))
     decided = _decided(timeline, until=1600, profile=profile)
     shown = _when(decided, "promote", "sf-sd:nohitter", "(reminder)")
-    assert shown == [345.0, 409.0, 469.0]
-    assert [later - earlier for earlier, later in zip(shown, shown[1:])] == [64.0, 60.0]  # 60 s, then the boundary
+    assert shown == [345.0, 409.0, 473.0]
+    assert [later - earlier for earlier, later in zip(shown, shown[1:])] == [64.0, 64.0]  # 60 s, then the boundary
 
 
 def test_a_bid_is_never_reminded_into_a_favorite_s_action_and_waits_for_open_time() -> None:
@@ -328,7 +329,8 @@ def test_an_official_timeout_from_the_feed_s_own_row_lends_one_12_s_guest_not_a_
     leases = [(at, rest) for at, kind, rest in decided if kind == "lease"]
     assert leases[:2] == [
         (345.0, "opened nfl:nflmeta:404 nfl official timeout @ play 9 | 30.0s left | 1 guest"),
-        (375.0, "lapsed nfl:nflmeta:404 nfl official timeout @ play 9"),
+        # It ends at 375, within the minimum of the Panthers' turn that renewed at 369.3: noted once that's up.
+        (377.3, "lapsed nfl:nflmeta:404 nfl official timeout @ play 9"),
     ]
     assert not any("tv timeout" in rest for _, rest in leases)
     [admitted] = _when(decided, "guest", "admitted", "in nfl:nflmeta:404")

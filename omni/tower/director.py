@@ -19,15 +19,19 @@ suspension is a status card, not a pool entry. A stale game is set aside from th
 account ends: its dim card airs only when nothing fresh can, as the last safe frame (`CardRole.FALLBACK`), with no
 base turn, credit or wait.
 
-**A legal decision** comes once the card on air has had its minimum. A base turn's protection runs from the first
-frame of its game's card, so a game that wins again keeps its frame without a new minimum, and the base card that
-follows an unpromoted big play within its turn inherits the turn's. At each:
+**A legal decision** comes once the card on air has had its minimum. A turn's protection runs from its start: a
+game that wins again keeps its frame, and its new turn starts at the decision that renewed it, protected from there
+(never dated back to the last turn's end, nor protected by the last turn's). It still ends where the card's turns
+fall, counted from its first frame as the panels drawn under it count theirs, except that a base turn, which a
+promotion may cut, runs to its minimum; and its time is accounted from where the last turn's credit stopped, since the
+frame never left. The base card that follows an unpromoted big play within its turn inherits the turn's. At each:
 - a guest of a favorite's break that has closed gives the board back (`yield_after_break`);
 - an unpromoted big play, first in its game's turn, hands over to the game's base card at its own minimum;
-- a promotion may cut into a base turn, unless it's the reserved recovery;
-- once a turn has run its length, the ladder (`choose_rung`) picks what's next: an owed recovery, an overdue
-  rescue, a promotion, an initial final in end order, a due pregame, status or repeat, then the weighted base.
-  With nothing live to weigh, the cards on hand rotate at neutral weight, the longest unseen first.
+- a promotion may cut into a base turn before its end, unless it's the reserved recovery;
+- once a turn has run its length, it's credited first, and then the ladder (`choose_rung`) picks what's next, a
+  waiting promotion in its place among the rest: an owed recovery, an overdue rescue, a promotion, an initial final
+  in end order, a due pregame, status or repeat, then the weighted base. With nothing live to weigh, the cards on
+  hand rotate at neutral weight, the longest unseen first.
 
 **A final's turns** follow one path with or without a live game: its initial turn in end order, then at most two
 repeats, at 5 and 15 minutes after its first physical start, each in a context that permits it and only if its whole
@@ -35,12 +39,15 @@ turn ends by the final's hard end, 30 minutes after confirmation. Between them i
 or the clock.
 
 **Base turns** go by debt (`targets`, `AirtimeLedger.choose`), league first, then game; the same game winning again
-keeps its frame. When favorites are in breaks and none is in action, another game's card is their guest: it must
-fit what's left of each lease with the return margin, or the board goes back to the favorite. A base turn is
-credited with its confirmed time when it ends or is cut short; nothing accrues during other cards. When the games
-eligible for it change mid-turn (a favorite's break begins or ends, a game leaves), the time so far is credited to
-the eligible games as they were, and the rest of the turn to them as they are now: a favorite in its break accrues
-nothing from the moment the board sees it, and nothing is credited back for a break once it ends.
+keeps its frame. When favorites are in breaks and none is in action, another game's card is their guest: it must fit
+what's left of each lease with the return margin, or the board goes back to the favorite. A base turn is credited with
+its confirmed time when it ends or is cut short; nothing accrues during other cards. A display's loss stops the
+accounting at its last word, even when it's heard after a turn was credited past it (an unchanged frame is confirmed on
+the display's say-so until its silence is noticed): what was credited past that word is taken back, the turn wasn't full
+after all, and a recovery it discharged is owed again. When the games eligible for it change mid-turn (a favorite's
+break begins or ends, a game leaves), the time so far is credited to the eligible games as they were, and the rest of
+the turn to them as they are now: a favorite in its break accrues nothing from the moment the board sees it, and nothing
+is credited back for a break once it ends.
 
 **Promotions** reach the broker as the view offers them. The broker says when one may start (the bars, the 24 s
 hold, lifetimes, the 60 s cooldown); the director adds what the broker leaves to the board: protected minimums,
@@ -73,11 +80,14 @@ keeps its protected minimum, then gives the board back. On an outage the lease b
 released play, while the pipeline still pairs it with the field) on every turn that may start it: before the line's
 latest start (`StagedCaption.latest_start`, while it's recent) and with `DirectorPolicy.line_runway` of the turn left.
 Once up, it holds to the turn's end; the turn's end, the card leaving, or the card no longer carrying a line ends it.
-A newer play the card brings takes its place on a start's terms. Without the runway, the line that's up stays beside
-the newer field and the newer play waits for the card's next turn, so no frame credits it with a moment's showing (the
-pipeline's `presented`); a ruling on the play that's up, which may have reversed it, leaves the field alone instead. A
-line that may not start leaves the card drawn as the field alone (its payload without ``last_play``). Any other card, a
-play's own among them, is drawn as it is.
+A line that starts on a card already up keeps the card up for its runway, within the turn, so no promotion cuts it
+after a frame or two. A newer play the card brings takes its place on a start's terms. Without the runway, the line
+that's up stays beside the newer field and the newer play waits for the card's next turn, so no frame credits it with a
+moment's showing (the pipeline's `presented`); a ruling on the play that's up, which may have reversed it, leaves the
+field alone instead, as does a newer field with less on either side than the field the line went up beside (a score
+falls only through a correction, which may have taken the line's play back). A line that may not start leaves the card
+drawn as the field alone (its payload without ``last_play``). Any other card, a play's own among them, is drawn as it
+is.
 
 **The red-zone factor** (`omni-board-policy/5` only, `DirectorPolicy.name`): each pool game's factor comes from its
 released measurement (`GameFacts.red_zone`) through the board's `RedZoneGate`: held at 1 while the game is stale, can't
@@ -104,7 +114,7 @@ from omni.core.enum import League, PanelProfile
 from omni.core.ids import LeagueScopedId
 from omni.domain.breaks import BreakId
 from omni.domain.contest import Contest, TeamGame
-from omni.domain.football import PlaySummary
+from omni.domain.football import FootballGameState, PlaySummary
 from omni.policy.allocation import AllocationPolicy, AllocationSettings, SetAsideReason, Targets, targets
 from omni.policy.interrupts import BarContext
 from omni.policy.ladder import (
@@ -177,6 +187,9 @@ __all__ = ["Air", "DirectorPolicy", "PolicyDirector", "Turn", "v5_rules"]
 _ZERO = timedelta(0)
 _BASE_RUNGS = (Rung.BASE_RECOVERY, Rung.RESCUE, Rung.BASE)
 _SHORT = frozenset({LeaseRefusal.NO_ROOM, LeaseRefusal.TURNS_SPENT})  # the break is on, but can't fit the card now
+# How long a base turn's credit stays open to a display's loss that shows the display stopped before the credit's end:
+# the link notices 8 s of silence within a pass or two, so a loss heard later than this can't reach back to it.
+_OPEN_TO_LOSS = timedelta(seconds=30)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -289,7 +302,9 @@ class Air:
     turn: Turn
     since: MonotonicTime | None = None  # its first confirmed frame
     protected: MonotonicTime | None = None  # until when nothing ordinary may take its place
-    line_up: bool = False  # a live football card in a base turn: its game's line is up, until the turn ends
+    # A live football card in a base turn, while its game's line is up (until the turn ends): the line as it went up,
+    # beside its field, which a newer field must keep the score of for the line to stay.
+    line_up: LiveFootballCardPayload | None = None
     summary: ResultSummary | None = None  # a final first presented as its unseen deciding play's story
 
     @property
@@ -357,6 +372,20 @@ class _Option:
     air: Air
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Credit:
+    """A base turn's credit, kept while a display's loss may yet show that the display stopped before its end: whom
+    it credited under which targets, from when to when, whether it counted the turn as full, and whether that cleared an
+    owed recovery."""
+
+    targets: Targets
+    contest: LeagueScopedId
+    since: MonotonicTime
+    until: MonotonicTime
+    completed: bool
+    discharged: bool = False
+
+
 class PolicyDirector:
     """The policy's state for one board, and its answers at each decision."""
 
@@ -386,6 +415,7 @@ class PolicyDirector:
         self._leases = LeaseBook(policy.leases)
         self._run = NonBaseRun()
         self._recovery_owed = False
+        self._credits: list[_Credit] = []  # base turns' credits a loss heard later may still take back
         self._cards: CardView | None = None
         self._view = PolicyView()
         self._offline = False
@@ -508,7 +538,9 @@ class PolicyDirector:
             air.protected = turn.started + turn.minimum
             self._card_noted(turn, air, at)
         self._showing(air, now)
-        air.line_up = turn.base and _line(air.shown) is not None  # drawn with its line: it holds to the turn's end
+        air.line_up = _line(air.shown) if turn.base else None  # drawn with its line: it holds to the turn's end
+        if air.line_up is not None:
+            self._protect_line(air, now)
         return True
 
     def review(self, air: Air, view: CardView, at: ClockReading, *, skip: frozenset[str]) -> EndReason | None:
@@ -536,28 +568,39 @@ class PolicyDirector:
             return EndReason.RAN_ITS_TIME
         if now < air.protected:
             return None
-        if turn.base and turn.reason is not BaseReason.RECOVERY and self._settings.promotions:
-            promotion = self._promotion(self._scene(view, at, skip))
-            if promotion is not None:
-                self._next = promotion.air
-                return EndReason.NEXT_WAITING
-        if now < turn.started + turn.length:
+        ends = turn.started + turn.length
+        if now < ends:
+            if turn.base and turn.reason is not BaseReason.RECOVERY and self._settings.promotions:
+                promotion = self._promotion(self._scene(view, at, skip))
+                if promotion is not None:
+                    self._next = promotion.air
+                    return EndReason.NEXT_WAITING
             return None
-        self._end(turn, at)  # it ran its turn: credit it, then decide again
+        # It ran its turn: it's credited before anything is chosen, and then a waiting promotion takes its place on
+        # the ladder, after an owed recovery and an overdue rescue.
+        self._end(turn, at)
         option = self._decide(self._scene(view, at, skip))
         if option is None:
             return EndReason.RAN_ITS_TIME
         if option.air.card.dedupe_key != air.card.dedupe_key:
             self._next = option.air
             return EndReason.RAN_ITS_TIME
-        # The same card again (its game won again, or a lone card): its frame stays, and a new turn begins.
+        # The same card again (its game won again, or a lone card): its frame stays, and a new turn begins now, at the
+        # decision, protected from here. It still ends where the card's turns fall, counted from its first frame as the
+        # panels drawn under it count theirs, except that a base turn, which a promotion may cut, runs to its minimum.
         renewed, role = option.air.turn, option.air.role
         again = role is air.role and role in _ROTATING  # the same card rotating on its own says nothing new
-        air.turn, air.role, air.summary = renewed, role, option.air.summary
-        start = turn.started + turn.length
-        self._begin(renewed, air, at, start, again=again)
-        self._showing(air, start)  # its new turn counts as a showing: a repeat, a status's mark, its last airing
-        air.line_up = False  # the line the last turn held ends with it: this one starts it afresh, or a newer one
+        air.turn, air.role, air.summary, air.minimum = renewed, role, option.air.summary, option.air.minimum
+        renewed.length = (ends + renewed.length).since(now)
+        if renewed.base:
+            renewed.length = max(renewed.length, air.minimum)
+        air.protected = now + min(air.minimum, renewed.length)
+        self._begin(renewed, air, at, now, again=again)
+        if turn.targets is not None and renewed.base:
+            # The frame never left: the time since the last turn's credit stopped is this one's.
+            renewed.accounted = ends
+        self._showing(air, now)  # its new turn counts as a showing: a repeat, a status's mark, its last airing
+        air.line_up = None  # the line the last turn held ends with it: this one starts it afresh, or a newer one
         air.shown = self._present(air, air.card, now)
         return None
 
@@ -1005,23 +1048,34 @@ class PolicyDirector:
         line = _line(card)
         turn = air.turn
         if line is None or not turn.base:
-            air.line_up = False
+            air.line_up = None
             return card  # no line, or it isn't the game's base turn: drawn as it is
-        up = _line(air.shown) if air.line_up else None
+        up = air.line_up
         if up is not None and _entry(up) == _entry(line):
             return card  # up: it holds to the turn's end
         started = turn.started if turn.started is not None else now
         runway = (started + turn.length).since(now)
         recent = line.caption is None or now < line.caption.latest_start
         if recent and runway >= self._policy.line_runway:
-            air.line_up = air.since is not None  # up already: the line starts now, or the newer play takes its place
+            if air.since is not None:  # up already: the line starts now, or the newer play takes its place
+                air.line_up = line
+                self._protect_line(air, now)
             return card
-        if up is not None and not _rules_on(line, up):
+        if up is not None and not _rules_on(line, up) and _keeps(line.state, up.state):
             # A newer play this turn can't start: a frame or two of it would read as a flash, and would count as its
             # showing. The line that's up stays beside the newer field, and the play waits for the card's next turn.
             return replace(card, payload=replace(line, last_play=up.last_play, caption=up.caption))
-        air.line_up = False  # none was up, or a ruling on its play may have reversed it: no line stays
+        # None was up; or a ruling on its play, or a field that took back points the line's own field had, may have
+        # reversed it: no line stays.
+        air.line_up = None
         return replace(card, payload=replace(line, last_play=None))  # the field alone
+
+    def _protect_line(self, air: Air, now: MonotonicTime) -> None:
+        """A line starting at ``now`` on a card that's up keeps the card up for its runway, within its turn: cut after
+        a frame or two, it would read as a flash, and its first confirmed frame counts as its showing."""
+        turn = air.turn
+        assert air.protected is not None and turn.started is not None  # a line starts only on a card that's up
+        air.protected = max(air.protected, min(now + self._policy.line_runway, turn.started + turn.length))
 
     def _begin(self, turn: Turn, air: Air, at: ClockReading, start: MonotonicTime, *, again: bool = False) -> None:
         """A turn's first frame (or its card's frame staying up for it): the run, its guests, the trace. A card
@@ -1076,8 +1130,9 @@ class PolicyDirector:
             return
         completed = at.monotonic.since(turn.started) >= turn.length
         self._credit(turn, at, completed=completed)
-        if completed:
+        if completed and self._recovery_owed:
             self._recovery_owed = False
+            self._credits[-1] = replace(self._credits[-1], discharged=True)  # a loss that shortens it owes it again
 
     def _split(self, pool: Targets, at: ClockReading) -> None:
         """The games eligible for the base turn on air are changing: credit its time so far to them as they were, and
@@ -1093,15 +1148,43 @@ class PolicyDirector:
             turn.targets = pool
 
     def _credit(self, turn: Turn, at: ClockReading, *, completed: bool) -> None:
-        """Credit a base turn's confirmed time from where it was last accounted up to ``at`` (never past its length)."""
+        """Credit a base turn's confirmed time from where it was last accounted up to ``at`` (never past its length),
+        and keep the credit open to a display's loss heard later (`_withdraw`)."""
         assert turn.targets is not None and turn.started is not None and turn.accounted is not None
-        end = min(at.monotonic, turn.started + turn.length)
-        aired = max(end.since(turn.accounted), _ZERO)
-        turn.accounted = max(end, turn.accounted)
-        clamps = self._ledger.served(turn.targets, turn.contest, aired, completed=completed)
+        since = turn.accounted
+        end = max(min(at.monotonic, turn.started + turn.length), since)
+        turn.accounted = end
+        clamps = self._ledger.served(turn.targets, turn.contest, end.since(since), completed=completed)
         self._accounts |= {game.contest for game in turn.targets.games}
+        now = at.monotonic
+        self._credits = [credit for credit in self._credits if now < credit.until + _OPEN_TO_LOSS]
+        self._credits.append(
+            _Credit(
+                targets=turn.targets,
+                contest=turn.contest,
+                since=since,
+                until=end,
+                completed=completed,
+            )
+        )
         if clamps:
             self._note(ClampNote(at=at, clamps=clamps))
+
+    def _withdraw(self, interruption: Interruption) -> None:
+        """An interruption says the display was last known to show its frame at ``interruption.before``: what base
+        turns were credited past it is taken back (a display's unchanged frames are confirmed on its say-so until its
+        silence is noticed), so none of them ran in full, and a recovery one of them discharged is owed again."""
+        word = interruption.before.monotonic
+        for credit in self._credits:
+            if credit.until <= word:
+                continue
+            unshown = credit.until.since(max(word, credit.since))
+            clamps = self._ledger.withdraw(credit.targets, credit.contest, unshown, completed=credit.completed)
+            if clamps:
+                self._note(ClampNote(at=interruption.after, clamps=clamps))
+            if credit.discharged:
+                self._recovery_owed = True
+        self._credits.clear()
 
     def _restart(self, at: ClockReading) -> None:
         """An outage: old leases and every ledger account are void, and the turn on air isn't credited (a non-base
@@ -1118,6 +1201,7 @@ class PolicyDirector:
         for contest in sorted(self._accounts, key=str):
             self._ledger.retire(contest)
         self._accounts.clear()
+        self._credits.clear()  # their accounts are gone: nothing to take back from
         self._frozen.clear()
         self._games.clear()
         self._cards = None
@@ -1541,8 +1625,10 @@ class PolicyDirector:
         the last moment its display is known to have shown it, credited to there; nothing queued carries over. After
         a host's gap (a sleep, a stall) what the policy read before it is history: its leases close, its action markers
         go, and the promotions waiting are withdrawn. An output loss keeps them, and keeps what the policy has decided:
-        cooldowns, debt and an owed recovery."""
+        cooldowns, debt and an owed recovery. Either way, no turn keeps credit past ``interruption.before``, however
+        late the loss was heard (`_withdraw`)."""
         self._next = None
+        self._withdraw(interruption)
         current = self._current
         if current is not None:
             started = current.started
@@ -1628,6 +1714,12 @@ def _line(card: ScoreboardCard[Any]) -> LiveFootballCardPayload | None:
 def _entry(line: LiveFootballCardPayload) -> PlayRef | PlaySummary | None:
     """Which line a card carries: its play-feed entry, or its words when it isn't staged."""
     return line.caption.play if line.caption is not None else line.last_play
+
+
+def _keeps(field: FootballGameState, beside: FootballGameState) -> bool:
+    """Whether a newer field keeps the score of the field a line went up beside: neither side has less. A score falls
+    only through a correction, which may have taken the line's own play back."""
+    return field.away_score >= beside.away_score and field.home_score >= beside.home_score
 
 
 def _rules_on(newer: LiveFootballCardPayload, up: LiveFootballCardPayload) -> bool:

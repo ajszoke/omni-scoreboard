@@ -12,7 +12,7 @@ import pytest
 from omni.core.clock import MonotonicTime
 from omni.core.enum import League
 from omni.core.ids import LeagueScopedId, SourceRef
-from omni.policy.allocation import AllocationSettings, Targets, targets
+from omni.policy.allocation import AllocationPolicy, AllocationSettings, Targets, targets
 from omni.policy.ledger import AirtimeLedger, BaseChoice, ChoiceReason, DebtClamp
 from omni.policy.leverage import Leverage, ModelStatus
 from omni.policy.pool import PoolEntry, Stakes
@@ -284,6 +284,93 @@ def test_a_league_is_rescued_after_missing_its_threshold_of_full_turns() -> None
     choice = _choose(ledger, result)
     assert (choice.contest.raw, choice.reason) == ("atl", ChoiceReason.RESCUE)
     assert choice.rescue is not None and (choice.rescue.contest, choice.rescue.misses) == (None, 6)
+
+
+# --- taking credit back -------------------------------------------------------------------------------------------
+
+
+def _standing(ledger: AirtimeLedger) -> list[tuple[object, ...]]:
+    """Every account's standing, its seconds to the nanosecond."""
+    snapshot = ledger.snapshot()
+    return [
+        (each.league, each.contest, round(each.debt, 9), each.misses, round(each.wait, 9))
+        + (round(each.airtime, 9), round(each.eligible, 9), each.frozen)
+        for each in (*snapshot.leagues, *snapshot.games)
+    ]
+
+
+def _two_leagues() -> Targets:
+    return targets([_entry(League.MLB, "a", 0.4), _entry(League.MLB, "b", 0.4), _entry(League.NFL, "c", 0.4)])
+
+
+@pytest.mark.parametrize("completed", [True, False], ids=["a-full-turn", "a-short-one"])
+def test_taking_back_a_turn_s_last_seconds_leaves_every_account_as_the_shorter_turn_would_have(completed: bool) -> None:
+    result, a = _two_leagues(), _id(League.MLB, "a")
+    taken = AirtimeLedger()
+    taken.served(result, a, _TURN, completed=completed)
+    assert taken.withdraw(result, a, timedelta(seconds=4), completed=completed) == ()
+    shorter = AirtimeLedger()
+    shorter.served(result, a, timedelta(seconds=8), completed=False)  # a turn cut short costs no one a miss
+    assert _standing(taken) == _standing(shorter)
+
+
+def test_taking_credit_back_leaves_a_frozen_game_s_debt_wait_and_misses_as_they_were() -> None:
+    result = targets([_entry(League.MLB, "a", 0.4), _entry(League.MLB, "b", 0.4)])
+    a, b = _id(League.MLB, "a"), _id(League.MLB, "b")
+    ledger = AirtimeLedger()
+    ledger.freeze(b)
+    ledger.served(result, a, _TURN, completed=True)
+    ledger.withdraw(result, a, timedelta(seconds=4), completed=True)
+    frozen = ledger.snapshot().game(b)
+    assert frozen is not None and (frozen.debt, frozen.wait, frozen.misses, frozen.eligible) == (0.0, 0.0, 0, 8.0)
+
+
+def test_taking_credit_back_from_accounts_that_ended_since_leaves_them_ended() -> None:
+    result = _two_leagues()
+    a, b, c = _id(League.MLB, "a"), _id(League.MLB, "b"), _id(League.NFL, "c")
+    ledger = AirtimeLedger()
+    ledger.served(result, a, _TURN, completed=True)
+    ledger.retire(a)
+    ledger.retire(b)  # the shown game and its league are gone
+    ledger.withdraw(result, a, timedelta(seconds=4), completed=True)
+    snapshot = ledger.snapshot()
+    assert snapshot.league(League.MLB) is None and snapshot.game(a) is None and snapshot.game(b) is None
+    nfl, other = snapshot.league(League.NFL), snapshot.game(c)
+    assert nfl is not None and (nfl.wait, nfl.misses, nfl.eligible) == (8.0, 0, 8.0)
+    assert other is not None and (other.wait, other.eligible) == (8.0, 8.0)
+
+
+def test_taking_back_more_than_was_credited_stops_every_count_at_zero() -> None:
+    result = targets([_entry(League.MLB, "a", 0.4), _entry(League.MLB, "b", 0.4)])
+    a, b = _id(League.MLB, "a"), _id(League.MLB, "b")
+    ledger = AirtimeLedger()
+    ledger.served(result, a, timedelta(seconds=2), completed=False)
+    ledger.withdraw(result, a, timedelta(seconds=5), completed=True)
+    shown, other = ledger.snapshot().game(a), ledger.snapshot().game(b)
+    assert shown is not None and other is not None
+    assert (shown.airtime, shown.eligible, other.wait, other.misses, other.eligible) == (0.0, 0.0, 0.0, 0, 0.0)
+
+
+def test_taking_back_no_time_changes_nothing_and_negative_time_is_refused() -> None:
+    result, a = _two_leagues(), _id(League.MLB, "a")
+    ledger = AirtimeLedger()
+    _serve(ledger, result, a)
+    before = ledger.snapshot()
+    assert ledger.withdraw(result, a, timedelta(0), completed=True) == ()
+    assert ledger.snapshot() == before
+    with pytest.raises(ValueError, match="negative"):
+        ledger.withdraw(result, a, timedelta(seconds=-1), completed=True)
+
+
+def test_a_debt_that_taking_credit_back_pushes_past_the_limit_is_held_there_and_reported() -> None:
+    result = targets([_entry(League.MLB, "a", 0.4), _entry(League.MLB, "b", 0.4)])
+    a, b = _id(League.MLB, "a"), _id(League.MLB, "b")
+    ledger = AirtimeLedger(policy=AllocationPolicy(debt_limit=timedelta(seconds=4)))
+    _serve(ledger, result, b)  # a held at +4, b at -4
+    ledger.served(result, a, 2 * _TURN, completed=True)  # a held at -4, b at +4: the credit was cut at the limit
+    clamps = ledger.withdraw(result, a, 2 * _TURN, completed=True)  # none of it showed after all
+    assert clamps == (DebtClamp(League.MLB, a, 8.0, 4.0), DebtClamp(League.MLB, b, -8.0, -4.0))
+    assert _choose(ledger, result).clamps[-2:] == clamps  # reported at the next choice, as any clamp is
 
 
 # --- breaks and endings ----------------------------------------------------------------------------------------
