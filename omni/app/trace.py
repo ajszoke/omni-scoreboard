@@ -41,6 +41,10 @@ One line per change, so a running board's log reads as a story rather than a hea
   whether its clock is trusted), a process stall or an output loss, how long the gap ran, the display's sessions
   either side, its last confirmed frame and the frames in flight. A **resumed** line names the first frame up after
   it (the up or frame line before it names what), and the display time unknown after output losses so far.
+- An **ended** line closes the trace, once, as the run ends (`RunEnd`): stopped, or failed when an error ended it;
+  then counts alone: the frames drawn and handed over, those the display confirmed, and the cards put up
+  (``ended 23:10:05: stopped | frames drawn 41230, confirmed 41228 | cards up 312``). A trace with no ended line
+  was cut off: a kill, a hard crash or a pulled plug, so what came after its last line is unknown.
 
 Under `omni-board-policy/3` the board's decisions (`omni.tower.decisions`) are written too, one line each, with
 the policy's factors as fields and the "why this card" sentence last:
@@ -86,12 +90,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta, tzinfo
+from enum import Enum
 
 from omni.app.loop import Painted, Presentation, Refresh, ShadowStopped
 from omni.app.versions import ShadowVersion, Versions
 from omni.core.clock import ClockReading, MonotonicTime
 from omni.core.colors import RGBColor
-from omni.core.enum import League
+from omni.core.enum import League, StrEnumMixin
 from omni.policy.ledger import DebtClamp
 from omni.renderers.visual_treatment import MarkTreatment
 from omni.tower.board import BoardFrame, BoardPayload
@@ -121,7 +126,19 @@ from omni.tower.decisions import (
 from omni.tower.lane import ChangeKind, LaneChange
 from omni.tower.shadow import ShadowStep
 
-__all__ = ["DecisionTracer"]
+__all__ = ["DecisionTracer", "RunEnd"]
+
+
+class RunEnd(StrEnumMixin, str, Enum):
+    """How a run's trace ended, on its ended line."""
+
+    STOPPED = "stopped"  # asked to stop: an interrupt, as the owner's stop sends, or an exit
+    FAILED = "failed"  # an error ended the run
+
+    @classmethod
+    def of(cls, error: BaseException | None) -> RunEnd:
+        """How a run that ended with ``error`` ended (None: it returned)."""
+        return cls.FAILED if isinstance(error, Exception) else cls.STOPPED
 
 
 class DecisionTracer:
@@ -137,6 +154,9 @@ class DecisionTracer:
         self._versions: Versions | None = None
         self._shadows: set[ShadowVersion] = set()  # each shadow policy whose name is written
         self._untraced: set[ShadowVersion] = set()  # each shadow policy whose lines couldn't be written
+        self._drawn = 0  # for the ended line: frames drawn and handed over, those the display confirmed, cards put up
+        self._confirmed = 0
+        self._cards = 0
 
     def versions(self, versions: Versions) -> None:
         """Write what the run decides with: the first time, and after that only when any of it changed."""
@@ -184,6 +204,9 @@ class DecisionTracer:
             self._log(f"  unconfirmed: {game} (final on the schedule; its feed hasn't said so)")
 
     def painted(self, painted: Painted) -> None:
+        if painted.render_error is None:
+            self._drawn += 1
+        self._confirmed += len(painted.confirmed)
         for interruption in painted.interrupted:
             self._log(self._interruption(interruption))
         for change in painted.changes:
@@ -281,6 +304,13 @@ class DecisionTracer:
     def failed(self, exc: Exception) -> None:
         self._log(f"refresh failed: {type(exc).__name__}: {exc}")
 
+    def ended(self, how: RunEnd, at: datetime) -> None:
+        """Close the trace: how the run ended, then counts alone. A trace with this line wasn't cut off."""
+        self._log(
+            f"ended {self._clock(at)}: {how.value} | frames drawn {self._drawn}, confirmed {self._confirmed}"
+            f" | cards up {self._cards}"
+        )
+
     def decided(self, decisions: Iterable[PolicyDecision]) -> None:
         """Write what the board's policy decided, one line each."""
         for decision in decisions:
@@ -368,10 +398,9 @@ class DecisionTracer:
         if change.kind is ChangeKind.UP:
             if isinstance(payload, BoardFrame):
                 self._log(f"frame {at}: {payload.kind.value} ({payload.reason})")
-            elif painted.presented is not None:
-                self._log(self._presented(painted.presented))
-            else:
-                self._log(f"up {at}: {name}")
+                return
+            self._cards += 1
+            self._log(self._presented(painted.presented) if painted.presented is not None else f"up {at}: {name}")
             return
         reason = change.reason.value if change.reason is not None else "-"
         if change.kind is ChangeKind.DOWN:

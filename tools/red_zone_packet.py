@@ -8,12 +8,17 @@ ranks their afternoon games as policy 3 does) and the synthetic pathologies decl
 key, no network, no recording, and no NFLMeta data. The
 committed copy of the report is checked against the replay by the tests, so a change to the policy, the model or the
 red-zone factor shows up as a diff in it.
+
+The report goes to stdout whatever the verdict; the verdict goes to stderr, in a line that says which way it went,
+and sets the exit status: 0 when the packet holds, 1 when the guard fails over the candidate's base, and 2 when the
+evidence is insufficient (a material slate missing, or without support or a bump), so nothing was compared.
 """
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import MappingProxyType
 
 _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT))  # so `omni` and the committed fixtures resolve when this script is run directly
@@ -21,11 +26,20 @@ sys.path.insert(0, str(_ROOT))  # so `omni` and the committed fixtures resolve w
 from omni.policy.names import PolicyName  # noqa: E402
 from omni.policy.settings import PolicySettings  # noqa: E402
 from omni.preferences.favorites import Favorites  # noqa: E402
-from omni.replay.red_zone import SCENARIOS, PacketRun, packet_report, run_day, run_scenario  # noqa: E402
+from omni.replay.red_zone import (  # noqa: E402
+    SCENARIOS,
+    GuardOutcome,
+    PacketRun,
+    judge_packet,
+    packet_report,
+    run_day,
+    run_scenario,
+)
 from tests.mixed_slate_v2 import FAVORITES, mixed_slate_v2  # noqa: E402
 from tests.test_replay_mixed import mixed_slate  # noqa: E402
 
 _OWNER = PolicySettings(policy=PolicyName.BOARD_V4)  # the owner's board
+EXIT = MappingProxyType({GuardOutcome.HOLDS: 0, GuardOutcome.FAILS: 1, GuardOutcome.INSUFFICIENT: 2})
 
 
 def days() -> tuple[PacketRun, ...]:
@@ -50,8 +64,12 @@ def days() -> tuple[PacketRun, ...]:
 
 
 def main() -> int:
-    sys.stdout.write(packet_report(days(), tuple(run_scenario(scenario) for scenario in SCENARIOS)))
-    return 0
+    committed = days()
+    scenarios = tuple(run_scenario(scenario) for scenario in SCENARIOS)
+    sys.stdout.write(packet_report(committed, scenarios))
+    verdict = judge_packet((*committed, *scenarios))
+    sys.stderr.write(f"red_zone_packet: the packet {verdict.summary()}\n")
+    return EXIT[verdict.outcome]
 
 
 if __name__ == "__main__":
